@@ -115,11 +115,20 @@ import { GlobalAiChatbotWidget } from './components/GlobalAiChatbotWidget';
 import { ProductionLaunchCockpit } from './components/ProductionLaunchCockpit';
 import { MultiEntityAccessHub } from './components/MultiEntityAccessHub';
 import { TaxDeadlineAlertBell } from './components/TaxDeadlineAlertBell';
+import { TaxRegimeLiveSyncHub } from './components/TaxRegimeLiveSyncHub';
 import { auditTransaction } from './utils/sarsPreAuditEngine';
 import { TransactionPreAuditResult } from './types';
 import { IUserRepository } from './types/user';
 import { TeamMemberUserRepository, mapTeamStatusToUserStatus } from './services/userRepository';
 import { systemBus, downloadBlobFile, generateSubmissionRef } from './utils/systemBridge';
+import { sarsUpdatesFeed } from './data/mockData';
+import {
+  createBaselineTaxRegimeSnapshot,
+  hydrateRulesFromWire,
+  SaTaxRegimeSnapshot,
+  TaxRegimeFieldDiff,
+} from './utils/taxRegimeSync';
+import { fetchCurrentTaxRegime } from './services/api';
 
 type NavTab =
   | 'launch'
@@ -153,7 +162,8 @@ type NavTab =
   | 'repo_health'
   | 'backend_errors'
   | 'literacy_hub'
-  | 'gamification';
+  | 'gamification'
+  | 'tax_regime_sync';
 
 export default function App() {
   // 1. Multi-Entity Workspaces, Team Access & Submission Approval Queue
@@ -352,6 +362,115 @@ export default function App() {
       trustLoans: typeof action === 'function' ? action(ent.trustLoans) : action
     }));
   };
+
+  const [ocrVatAdjustmentsByEntity, setOcrVatAdjustmentsByEntity] = useState<
+    Record<string, { capitalVatAdded: number; operationalVatAdded: number }>
+  >({});
+
+  // Live South African Tax Law & Regime Sync State
+  const [activeTaxRegime, setActiveTaxRegime] = useState<SaTaxRegimeSnapshot>(() =>
+    createBaselineTaxRegimeSnapshot(sarsUpdatesFeed)
+  );
+  const [autoApplyRegimeUpdates, setAutoApplyRegimeUpdates] = useState<boolean>(true);
+  const [regimeSseConnected, setRegimeSseConnected] = useState<boolean>(false);
+  const [regimeDiffs, setRegimeDiffs] = useState<TaxRegimeFieldDiff[]>([]);
+
+  const applyIncomingRegimeSnapshot = (
+    incoming: SaTaxRegimeSnapshot,
+    summary?: string,
+    announce: boolean = false
+  ) => {
+    const hydrated: SaTaxRegimeSnapshot = {
+      ...incoming,
+      rules: hydrateRulesFromWire(incoming.rules),
+    };
+    setActiveTaxRegime((prev) => {
+      if (prev.checksum === hydrated.checksum && prev.lastCheckedAt === hydrated.lastCheckedAt) {
+        return prev;
+      }
+      if (hydrated.recentDiffs && hydrated.recentDiffs.length > 0) {
+        setRegimeDiffs(hydrated.recentDiffs);
+      } else if (prev.checksum !== hydrated.checksum && hydrated.source === 'BASELINE') {
+        setRegimeDiffs([]);
+      }
+      return hydrated;
+    });
+    if (announce && summary) {
+      setBanner({ visible: true, message: `⚡ SA Tax Law Auto-Sync: ${summary}` });
+    }
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchCurrentTaxRegime()
+      .then((res) => {
+        if (!cancelled && res?.snapshot) {
+          applyIncomingRegimeSnapshot(res.snapshot);
+        }
+      })
+      .catch(() => {
+        // Retain local baseline gracefully if server hasn't responded yet
+      });
+
+    let es: EventSource | null = null;
+    if (typeof window !== 'undefined' && typeof EventSource !== 'undefined') {
+      es = new EventSource('/api/tax-regime/stream');
+      es.onopen = () => {
+        if (!cancelled) setRegimeSseConnected(true);
+      };
+      es.addEventListener('regime_snapshot', (evt: MessageEvent) => {
+        try {
+          const payload = JSON.parse(evt.data);
+          if (!cancelled && payload?.snapshot) {
+            applyIncomingRegimeSnapshot(payload.snapshot);
+          }
+        } catch {}
+      });
+      es.addEventListener('regime_update', (evt: MessageEvent) => {
+        try {
+          const payload = JSON.parse(evt.data);
+          if (!cancelled && payload?.snapshot) {
+            applyIncomingRegimeSnapshot(payload.snapshot, payload.summary, Boolean(payload.changed));
+          }
+        } catch {}
+      });
+      es.addEventListener('regime_reset', (evt: MessageEvent) => {
+        try {
+          const payload = JSON.parse(evt.data);
+          if (!cancelled && payload?.snapshot) {
+            applyIncomingRegimeSnapshot(payload.snapshot, payload.summary, true);
+          }
+        } catch {}
+      });
+      es.addEventListener('regime_checked', (evt: MessageEvent) => {
+        try {
+          const payload = JSON.parse(evt.data);
+          if (!cancelled && payload?.snapshot) {
+            applyIncomingRegimeSnapshot(payload.snapshot);
+          }
+        } catch {}
+      });
+      es.onerror = () => {
+        if (!cancelled) setRegimeSseConnected(false);
+      };
+    }
+
+    const pollTimer = window.setInterval(() => {
+      fetchCurrentTaxRegime()
+        .then((res) => {
+          if (!cancelled && res?.snapshot) {
+            applyIncomingRegimeSnapshot(res.snapshot);
+          }
+        })
+        .catch(() => {});
+    }, 60000);
+
+    return () => {
+      cancelled = true;
+      es?.close();
+      window.clearInterval(pollTimer);
+    };
+  }, []);
 
   const getInitialTab = (): NavTab => {
     if (typeof window !== 'undefined') {
@@ -873,10 +992,10 @@ export default function App() {
     return isRoleAuthorized(currentUserRole, actionOrRole as string, activePermissions);
   };
 
-  // Live Tax Calculation Snapshot
+  // Live Tax Calculation Snapshot (dynamically reacts to SA tax regime updates)
   const liveSnapshot = useMemo(() => {
-    return generateLiveTaxSnapshot(transactions, invoices, profile);
-  }, [transactions, invoices, profile]);
+    return generateLiveTaxSnapshot(transactions, invoices, profile, activeTaxRegime.rules);
+  }, [transactions, invoices, profile, activeTaxRegime.rules]);
 
   // Entity Profile composite for sub-components
   const entityProfile: EntityProfile = useMemo(() => ({
@@ -897,32 +1016,66 @@ export default function App() {
   );
 
   // Handle invoice approval from OCR (RBAC Guarded: Owner and Accountant only)
-  const handleApproveInvoice = (inv: Partial<InvoiceRecord> & Record<string, any>) => {
+  const handleApproveInvoice = (
+    inv: Partial<InvoiceRecord> & Record<string, any>,
+    meta?: { vat201Box?: string; claimableVatAmount?: number; deductiblePercentage?: number; estimatedTaxShieldZAR?: number }
+  ) => {
     if (!checkPermission('canApproveInvoices')) {
       showBanner(`⛔ Access Denied: Role "${currentUserRole}" cannot approve tax invoices. Requires Owner or Accountant.`);
       addAuditLog('ACCESS_DENIED_APPROVE_INVOICE', `Unauthorized attempt by role ${currentUserRole} to approve tax invoice #${inv.invoiceNumber || 'NEW'}.`, 'warn');
       return;
     }
+
+    const totalAmt = Number(inv.totalAmount || 0);
+    const vatAmt = Number(inv.vatAmount || 0);
+    const netAmt = inv.netAmount !== undefined ? Number(inv.netAmount) : Math.max(0, totalAmt - vatAmt);
+    const isVatClaimable = inv.isVatClaimable !== undefined
+      ? Boolean(inv.isVatClaimable)
+      : inv.vatCompliant !== undefined
+      ? Boolean(inv.vatCompliant)
+      : vatAmt > 0;
+    const isDeductible = inv.isDeductible !== undefined ? Boolean(inv.isDeductible) : true;
+    const deductiblePct = isDeductible
+      ? meta?.deductiblePercentage !== undefined
+        ? Number(meta.deductiblePercentage)
+        : 100
+      : 0;
+    const costBaseZAR = isVatClaimable ? netAmt : totalAmt;
+    const taxShieldZAR = meta?.estimatedTaxShieldZAR !== undefined
+      ? Number(meta.estimatedTaxShieldZAR)
+      : isDeductible
+      ? Math.round(costBaseZAR * (deductiblePct / 100) * (profile.taxBracketRate || 0.27) * 100) / 100
+      : 0;
+
     const completeInv: InvoiceRecord = {
       id: inv.id || `INV-${Date.now()}`,
       supplierName: inv.supplierName || 'Unknown Vendor',
-      vatNumber: inv.vatNumber || inv.supplierVatNumber || '4000000000',
+      vatNumber: inv.vatNumber || inv.supplierVatNumber || '0000000000',
+      merchantRegNo: inv.merchantRegNo,
       invoiceNumber: inv.invoiceNumber || `INV-${Math.floor(Math.random() * 90000)}`,
       date: inv.date || new Date().toISOString().substring(0, 10),
       category: inv.category || 'General Supplies',
-      totalAmount: inv.totalAmount || 0,
-      vatAmount: inv.vatAmount || 0,
-      netAmount: (inv.totalAmount || 0) - (inv.vatAmount || 0),
-      sarsSection: 'Section 11(a) General Deduction',
-      isVatClaimable: inv.vatCompliant !== undefined ? Boolean(inv.vatCompliant) : true,
-      isDeductible: true,
+      totalAmount: totalAmt,
+      vatAmount: vatAmt,
+      netAmount: netAmt,
+      sarsSection: inv.sarsSection || 'Section 11(a) General Deduction',
+      isVatClaimable,
+      isDeductible,
+      taxRate: inv.taxRate,
+      accountingClassification: inv.accountingClassification || 'Input Tax',
+      isFullTaxInvoiceRequired: inv.isFullTaxInvoiceRequired,
+      hasFullTaxInvoiceFields: inv.hasFullTaxInvoiceFields,
+      buyerCompanyName: inv.buyerCompanyName,
+      buyerAddress: inv.buyerAddress,
+      buyerVatNumber: inv.buyerVatNumber,
+      isPetrolInvoice: inv.isPetrolInvoice,
       explanation: inv.description || inv.explanation || 'Scanned invoice verified under VAT Act Section 20.',
-      confidence: 0.98,
+      confidence: inv.confidence ?? 0.95,
       syncedToSarsReport: true
     };
     setInvoices(prev => [completeInv, ...prev]);
 
-    // Automatically synchronize into transactions ledger so charts, projections, and reports alight!
+    // Automatically synchronize into transactions ledger so charts, projections, and reports align!
     const correspondingTx: TaxTransaction = {
       id: `TX-INV-${completeInv.id}`,
       date: completeInv.date,
@@ -932,12 +1085,12 @@ export default function App() {
       category: completeInv.category || 'Operating Expenses',
       vatIncluded: completeInv.isVatClaimable,
       vatAmount: completeInv.vatAmount,
-      sarsSection: 'Section 11(a)',
+      sarsSection: completeInv.sarsSection,
       isDeductible: completeInv.isDeductible,
-      deductiblePercentage: 100,
-      taxPositionImpactZAR: -completeInv.netAmount * (profile.taxBracketRate || 0.27),
-      explanation: `Automatically synchronized from approved OCR Invoice #${completeInv.invoiceNumber}.`,
-      status: 'classified'
+      deductiblePercentage: deductiblePct,
+      taxPositionImpactZAR: -taxShieldZAR,
+      explanation: completeInv.explanation,
+      status: deductiblePct > 0 && deductiblePct < 100 ? 'flagged_mixed_use' : 'classified'
     };
 
     setTransactions(prev => {
@@ -948,7 +1101,38 @@ export default function App() {
     });
 
     systemBus.publish('INVOICE_APPROVED', 'VatOcrScannerPanel', 'INVOICE_APPROVED', { invoice: completeInv });
-    addAuditLog('INVOICE_APPROVED', `Invoice #${completeInv.invoiceNumber} (${completeInv.supplierName}) approved into VAT201 schedule and synchronized to general ledger.`);
+
+    const claimableVatForBox = completeInv.isVatClaimable
+      ? Number(meta?.claimableVatAmount ?? completeInv.vatAmount ?? 0)
+      : 0;
+    if (claimableVatForBox > 0) {
+      const box =
+        meta?.vat201Box ||
+        (completeInv.category === 'Equipment' || completeInv.category === 'Capital'
+          ? 'BOX_14_CAPITAL'
+          : 'BOX_15_OPERATIONAL');
+      setOcrVatAdjustmentsByEntity(prev => {
+        const cur = prev[activeEntity.id] || { capitalVatAdded: 0, operationalVatAdded: 0 };
+        return {
+          ...prev,
+          [activeEntity.id]: {
+            capitalVatAdded:
+              box === 'BOX_14_CAPITAL'
+                ? Math.round((cur.capitalVatAdded + claimableVatForBox) * 100) / 100
+                : cur.capitalVatAdded,
+            operationalVatAdded:
+              box === 'BOX_15_OPERATIONAL'
+                ? Math.round((cur.operationalVatAdded + claimableVatForBox) * 100) / 100
+                : cur.operationalVatAdded
+          }
+        };
+      });
+    }
+
+    addAuditLog(
+      'INVOICE_APPROVED',
+      `Invoice #${completeInv.invoiceNumber} (${completeInv.supplierName}) classified under ${completeInv.sarsSection} (${deductiblePct}% deductible, VAT ${completeInv.isVatClaimable ? formatZAR(completeInv.vatAmount) : 'R0.00'}) and synchronized to ledger.`
+    );
     showBanner(`✅ Invoice #${completeInv.invoiceNumber} recorded for VAT201 & synchronized to ledger!`);
   };
 
@@ -1175,6 +1359,17 @@ export default function App() {
               <span>{session.token.substring(0, 6)}...</span>
             </button>
 
+            {/* Live SA Tax Law & Regime Sync Status Pill */}
+            <button
+              onClick={() => handleTabChange('tax_regime_sync')}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 text-cyan-200 text-xs font-mono font-medium transition cursor-pointer"
+              title={`Active SA Tax Regime: ${activeTaxRegime.fiscalYear} (${activeTaxRegime.checksum})`}
+              id="header-tax-regime-sync-btn"
+            >
+              <span className={`w-2 h-2 rounded-full ${regimeSseConnected ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}`} />
+              <span>SA Law {activeTaxRegime.fiscalYear} · VAT {Number(((activeTaxRegime.rules.vatRate ?? 0.15) * 100).toFixed(2))}%</span>
+            </button>
+
             {/* Persistent Upcoming Tax Deadlines Alert Bell */}
             <TaxDeadlineAlertBell
               activeEntity={activeEntity}
@@ -1323,7 +1518,9 @@ export default function App() {
           >
             <Receipt className="w-3.5 h-3.5 text-emerald-400" />
             <span>VAT201 Lodgement</span>
-            <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-emerald-500/30 text-emerald-300 font-bold">15%</span>
+            <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-emerald-500/30 text-emerald-300 font-bold">
+              {Number(((activeTaxRegime.rules.vatRate ?? 0.15) * 100).toFixed(2))}%
+            </span>
           </button>
 
           <button
@@ -1604,6 +1801,22 @@ export default function App() {
           >
             <Award className="w-3.5 h-3.5" />
             <span>Compliance Quest</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('tax_regime_sync')}
+            className={`px-3 py-1.5 rounded-lg font-medium transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              activeTab === 'tax_regime_sync'
+                ? 'bg-gradient-to-r from-cyan-500/30 to-emerald-500/30 text-cyan-200 border border-cyan-400/50 shadow-sm font-bold'
+                : 'text-slate-400 hover:text-white hover:bg-white/5'
+            }`}
+            id="nav-tax-regime-sync-btn"
+          >
+            <Scale className="w-3.5 h-3.5 text-cyan-400" />
+            <span>SA Law & Regime Sync</span>
+            <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-cyan-500/30 text-cyan-200 font-bold">
+              {regimeDiffs.length > 0 ? `${regimeDiffs.length} LIVE` : 'SYNC'}
+            </span>
           </button>
 
         </div>
@@ -1901,7 +2114,7 @@ export default function App() {
         {/* VAT201 RETURN CALCULATOR & ELECTRONIC LODGEMENT CENTER */}
         {activeTab === 'vat201_lodgement' && (
           <VatFilingCenter
-            key={activeEntity.id}
+            key={`${activeEntity.id}-vat201`}
             profile={profile}
             setProfile={setProfile}
             currentUserRole={currentUserRole}
@@ -1909,6 +2122,12 @@ export default function App() {
             addAuditLog={addAuditLog}
             showBanner={showBanner}
             onSubmitForApproval={handleVatSubmitForApproval}
+            existingInvoices={invoices}
+            categorizationRules={categorizationRules}
+            ocrVatAdjustments={ocrVatAdjustmentsByEntity[activeEntity.id]}
+            onRecordApprovedInvoice={handleApproveInvoice}
+            initialView="lodgement"
+            taxRules={activeTaxRegime.rules}
           />
         )}
 
@@ -2040,7 +2259,7 @@ export default function App() {
         {activeTab === 'vat_invoices' && (
           <div className="space-y-6 animate-fadeIn">
             <VatFilingCenter
-              key={activeEntity.id}
+              key={`${activeEntity.id}-vat-invoices`}
               profile={profile}
               setProfile={setProfile}
               currentUserRole={currentUserRole}
@@ -2048,6 +2267,12 @@ export default function App() {
               addAuditLog={addAuditLog}
               showBanner={showBanner}
               onSubmitForApproval={handleVatSubmitForApproval}
+              existingInvoices={invoices}
+              categorizationRules={categorizationRules}
+              ocrVatAdjustments={ocrVatAdjustmentsByEntity[activeEntity.id]}
+              onRecordApprovedInvoice={handleApproveInvoice}
+              initialView="ocr_invoices"
+              taxRules={activeTaxRegime.rules}
             />
           </div>
         )}
@@ -2077,6 +2302,7 @@ export default function App() {
               formatZAR={formatZAR}
               addAuditLog={addAuditLog}
               showBanner={showBanner}
+              taxRules={activeTaxRegime.rules}
             />
           </div>
         )}
@@ -2261,6 +2487,27 @@ export default function App() {
               hasLogbook={true}
             />
           </div>
+        )}
+
+        {/* 17B. SOUTH AFRICA TAX LAW & REGIME AUTO-SYNC ENGINE */}
+        {activeTab === 'tax_regime_sync' && (
+          <TaxRegimeLiveSyncHub
+            snapshot={activeTaxRegime}
+            recentDiffs={regimeDiffs}
+            sseConnected={regimeSseConnected}
+            autoApplyEnabled={autoApplyRegimeUpdates}
+            setAutoApplyEnabled={setAutoApplyRegimeUpdates}
+            onRegimeUpdated={(nextSnap, summary) => {
+              applyIncomingRegimeSnapshot(nextSnap, summary, false);
+              if (nextSnap.recentDiffs) {
+                setRegimeDiffs(nextSnap.recentDiffs);
+              }
+            }}
+            currentUserRole={currentUserRole}
+            addAuditLog={addAuditLog}
+            showBanner={showBanner}
+            formatZAR={formatZAR}
+          />
         )}
 
         {/* 18. TAX PROFESSIONAL CONNECT & PERMISSION-BASED DATA SHARING */}

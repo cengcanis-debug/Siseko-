@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { 
   Receipt, 
   Send, 
@@ -25,10 +25,10 @@ import {
   Camera,
   Banknote
 } from 'lucide-react';
-import { UserTaxProfile, RoleType, Vat201Declaration, InvoiceRecord } from '../types';
-import { formatZAR } from '../utils/taxCalculations';
+import { UserTaxProfile, RoleType, Vat201Declaration, InvoiceRecord, CategorizationRule } from '../types';
+import { formatZAR, TaxRulesConfig } from '../utils/taxCalculations';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
-import { VatOcrScannerPanel } from './VatOcrScannerPanel';
+import { VatOcrScannerPanel, ApprovedInvoiceClassificationMeta } from './VatOcrScannerPanel';
 import { VatRefundManager } from './VatRefundManager';
 
 interface VatFilingCenterProps {
@@ -39,6 +39,15 @@ interface VatFilingCenterProps {
   addAuditLog: (action: string, details: string, severity?: 'info' | 'warn' | 'crit') => void;
   showBanner: (msg: string) => void;
   onSubmitForApproval?: (details: { taxPeriod: string; netAmount: number }) => void;
+  existingInvoices?: InvoiceRecord[];
+  categorizationRules?: CategorizationRule[];
+  ocrVatAdjustments?: { capitalVatAdded: number; operationalVatAdded: number };
+  onRecordApprovedInvoice?: (
+    invoice: Partial<InvoiceRecord>,
+    meta?: ApprovedInvoiceClassificationMeta
+  ) => void;
+  initialView?: 'lodgement' | 'ocr_invoices' | 'vat_refund';
+  taxRules?: TaxRulesConfig;
 }
 
 export const VatFilingCenter: React.FC<VatFilingCenterProps> = ({
@@ -47,7 +56,13 @@ export const VatFilingCenter: React.FC<VatFilingCenterProps> = ({
   checkPermission,
   addAuditLog,
   showBanner,
-  onSubmitForApproval
+  onSubmitForApproval,
+  existingInvoices = [],
+  categorizationRules = [],
+  ocrVatAdjustments,
+  onRecordApprovedInvoice,
+  initialView = 'lodgement',
+  taxRules
 }) => {
   // VAT Registration State
   const [vatNumber, setVatNumber] = useState<string>(profile.vatNumber || '4920184719');
@@ -63,33 +78,93 @@ export const VatFilingCenter: React.FC<VatFilingCenterProps> = ({
   const [exemptSupplies, setExemptSupplies] = useState<number>(45000); // Box 3
 
   // Input Tax Fields
-  const [inputCapitalGoods, setInputCapitalGoods] = useState<number>(18500); // Box 14
-  const [inputOperationalGoods, setInputOperationalGoods] = useState<number>(64200); // Box 15
+  const [inputCapitalGoods, setInputCapitalGoods] = useState<number>(
+    () => Math.round((18500 + (ocrVatAdjustments?.capitalVatAdded || 0)) * 100) / 100
+  ); // Box 14
+  const [inputOperationalGoods, setInputOperationalGoods] = useState<number>(
+    () => Math.round((64200 + (ocrVatAdjustments?.operationalVatAdded || 0)) * 100) / 100
+  ); // Box 15
+  const prevAdjustmentsRef = useRef<{ capitalVatAdded: number; operationalVatAdded: number }>({
+    capitalVatAdded: ocrVatAdjustments?.capitalVatAdded || 0,
+    operationalVatAdded: ocrVatAdjustments?.operationalVatAdded || 0
+  });
+
+  useEffect(() => {
+    const nextCap = ocrVatAdjustments?.capitalVatAdded || 0;
+    const nextOp = ocrVatAdjustments?.operationalVatAdded || 0;
+    const deltaCap = nextCap - prevAdjustmentsRef.current.capitalVatAdded;
+    const deltaOp = nextOp - prevAdjustmentsRef.current.operationalVatAdded;
+    if (deltaCap !== 0) {
+      setInputCapitalGoods(prev => Math.round((prev + deltaCap) * 100) / 100);
+    }
+    if (deltaOp !== 0) {
+      setInputOperationalGoods(prev => Math.round((prev + deltaOp) * 100) / 100);
+    }
+    prevAdjustmentsRef.current = { capitalVatAdded: nextCap, operationalVatAdded: nextOp };
+  }, [ocrVatAdjustments?.capitalVatAdded, ocrVatAdjustments?.operationalVatAdded]);
+
   const [apportionmentRatio, setApportionmentRatio] = useState<number>(100); // Section 17(1) Turnover Apportionment
   const [badDebtRelief, setBadDebtRelief] = useState<number>(3450); // Section 22(1)
   const [customsVatPaid, setCustomsVatPaid] = useState<number>(7800); // Customs SAD500
 
   // Submission & Lodgement State
-  const [activeVatView, setActiveVatView] = useState<'lodgement' | 'ocr_invoices' | 'vat_refund'>('lodgement');
+  const [activeVatView, setActiveVatView] = useState<'lodgement' | 'ocr_invoices' | 'vat_refund'>(initialView);
+  useEffect(() => {
+    setActiveVatView(initialView);
+  }, [initialView]);
   const [isLodging, setIsLodging] = useState<boolean>(false);
   const [showConfirmModal, setShowConfirmModal] = useState<boolean>(false);
   const [lodgedDeclaration, setLodgedDeclaration] = useState<Vat201Declaration | null>(null);
 
-  // Seamless OCR Approval handler: adds input VAT directly into VAT201 return
-  const handleApproveOcrInvoice = (scannedInvoice: Partial<InvoiceRecord>) => {
+  // Seamless OCR Approval handler: routes claimable input VAT to Box 14/15 and forwards to ledger
+  const handleApproveOcrInvoice = (
+    scannedInvoice: Partial<InvoiceRecord>,
+    meta?: ApprovedInvoiceClassificationMeta
+  ) => {
     if (!checkPermission('canApproveInvoices')) {
       showBanner(`⛔ Access Denied: Role "${currentUserRole}" cannot approve scanned invoices.`);
       addAuditLog('ACCESS_DENIED_APPROVE_INVOICE', `Unauthorized attempt by ${currentUserRole} to approve scanned invoice ${scannedInvoice.invoiceNumber || 'NEW'}.`, 'warn');
       return;
     }
-    const vatAmount = Number(scannedInvoice.vatAmount || 0);
-    if (scannedInvoice.category === 'Equipment' || scannedInvoice.category === 'Capital') {
-      setInputCapitalGoods(prev => Math.round((prev + vatAmount) * 100) / 100);
+
+    const claimableVat = meta
+      ? Number(meta.claimableVatAmount || 0)
+      : scannedInvoice.isVatClaimable === false
+      ? 0
+      : Number(scannedInvoice.vatAmount || 0);
+
+    const targetBox =
+      meta?.vat201Box ||
+      (claimableVat <= 0
+        ? 'NOT_CLAIMABLE'
+        : scannedInvoice.category === 'Equipment' || scannedInvoice.category === 'Capital'
+        ? 'BOX_14_CAPITAL'
+        : 'BOX_15_OPERATIONAL');
+
+    if (onRecordApprovedInvoice) {
+      onRecordApprovedInvoice(scannedInvoice, {
+        vat201Box: targetBox,
+        claimableVatAmount: claimableVat,
+        deductiblePercentage: meta?.deductiblePercentage ?? (scannedInvoice.isDeductible === false ? 0 : 100),
+        estimatedTaxShieldZAR: meta?.estimatedTaxShieldZAR ?? 0
+      });
     } else {
-      setInputOperationalGoods(prev => Math.round((prev + vatAmount) * 100) / 100);
+      if (targetBox === 'BOX_14_CAPITAL' && claimableVat > 0) {
+        setInputCapitalGoods(prev => Math.round((prev + claimableVat) * 100) / 100);
+      } else if (targetBox === 'BOX_15_OPERATIONAL' && claimableVat > 0) {
+        setInputOperationalGoods(prev => Math.round((prev + claimableVat) * 100) / 100);
+      }
+      showBanner(
+        claimableVat > 0
+          ? `✅ Approved Tax Invoice ${scannedInvoice.invoiceNumber || 'INV'}! Added ${formatZAR(claimableVat)} to VAT201 ${targetBox === 'BOX_14_CAPITAL' ? 'Box 14 (Capital)' : 'Box 15 (Operational)'}.`
+          : `✅ Recorded Invoice ${scannedInvoice.invoiceNumber || 'INV'} (${scannedInvoice.sarsSection || 'Income Tax Ledger'}) — R0.00 Input VAT claimed.`
+      );
+      addAuditLog(
+        'VAT_INVOICE_APPROVED_IN_FILING_CENTER',
+        `Approved invoice ${scannedInvoice.invoiceNumber || 'INV'} -> ${targetBox} (Claimable VAT: ${formatZAR(claimableVat)}).`
+      );
     }
-    showBanner(`✅ Approved Tax Invoice ${scannedInvoice.invoiceNumber || 'INV'}! Added ${formatZAR(vatAmount)} to VAT201 Input Tax.`);
-    addAuditLog('VAT_INVOICE_APPROVED_IN_FILING_CENTER', `Approved invoice ${scannedInvoice.invoiceNumber || 'INV'} (${formatZAR(vatAmount)} VAT input) into VAT201.`);
+
     setActiveVatView('lodgement');
   };
 
@@ -98,7 +173,10 @@ export const VatFilingCenter: React.FC<VatFilingCenterProps> = ({
   const isVatValid = useMemo(() => cleanVat.length === 10 && cleanVat.startsWith('4'), [cleanVat]);
 
   // Derived VAT Calculations (VAT Act No. 89 of 1991)
-  const outputStandardVat = useMemo(() => Math.round(standardRatedSupplies * 0.15 * 100) / 100, [standardRatedSupplies]);
+  const activeVatRate = taxRules?.vatRate ?? 0.15;
+  const activeVatPctLabel = `${Number((activeVatRate * 100).toFixed(2))}%`;
+  const activeFullInvoiceThreshold = taxRules?.fullTaxInvoiceThresholdZAR ?? 5000;
+  const outputStandardVat = useMemo(() => Math.round(standardRatedSupplies * activeVatRate * 100) / 100, [standardRatedSupplies, activeVatRate]);
   const totalSupplies = useMemo(() => standardRatedSupplies + zeroRatedSupplies + exemptSupplies, [standardRatedSupplies, zeroRatedSupplies, exemptSupplies]);
   const totalOutputTax = outputStandardVat;
 
@@ -119,11 +197,11 @@ export const VatFilingCenter: React.FC<VatFilingCenterProps> = ({
   const invoiceRequirements = [
     { id: 1, title: 'Prescribed Heading', detail: 'The words "TAX INVOICE", "VAT INVOICE", or "INVOICE" in prominent view', compliant: true },
     { id: 2, title: 'Vendor Details', detail: 'Supplier legal name, address, and 10-digit VAT registration number (starting with 4)', compliant: isVatValid },
-    { id: 3, title: 'Recipient Details', detail: 'Recipient name, address, and recipient VAT number (mandatory for amounts > R5,000)', compliant: true },
+    { id: 3, title: 'Recipient Details', detail: `Recipient name, address, and recipient VAT number (mandatory for amounts > R${activeFullInvoiceThreshold.toLocaleString('en-ZA')})`, compliant: true },
     { id: 4, title: 'Serialized Number', detail: 'Individual serialized number and full date upon which invoice is issued', compliant: true },
     { id: 5, title: 'Proper Description', detail: 'Full, proper description of goods supplied or services rendered', compliant: true },
     { id: 6, title: 'Volume / Quantity', detail: 'Quantity or volume of goods supplied or units of services provided', compliant: true },
-    { id: 7, title: 'Value & Consideration', detail: 'Either value of supply plus 15% VAT, or total consideration with tax stated', compliant: true },
+    { id: 7, title: 'Value & Consideration', detail: `Either value of supply plus ${activeVatPctLabel} VAT, or total consideration with tax stated`, compliant: true },
     { id: 8, title: 'Currency Specification', detail: 'All values expressed in official South African Rands (ZAR)', compliant: true },
     { id: 9, title: '5-Year Prescription', detail: 'Input tax claimed within 5 years of the tax invoice date (Section 16(2))', compliant: true },
     { id: 10, title: 'Section 17 Apportionment', detail: 'Turnover apportionment ratio applied to mixed taxable/exempt operational supplies', compliant: apportionmentRatio === 100 || apportionmentRatio > 0 }
@@ -448,6 +526,10 @@ export const VatFilingCenter: React.FC<VatFilingCenterProps> = ({
             currentUserRole={currentUserRole}
             checkPermission={(role, action) => checkPermission(action)}
             profile={profile}
+            existingInvoices={existingInvoices}
+            categorizationRules={categorizationRules}
+            taxRules={taxRules}
+            vatApportionmentRatioPct={apportionmentRatio}
           />
         </div>
       ) : (
@@ -571,7 +653,7 @@ export const VatFilingCenter: React.FC<VatFilingCenterProps> = ({
             <div>
               <div className="flex justify-between mb-1">
                 <label className="text-[10px] text-white/60 font-semibold">Box 1: Standard Rated Supplies (excl. VAT)</label>
-                <span className="font-mono text-white/40">15% Standard</span>
+                <span className="font-mono text-white/40">{activeVatPctLabel} Standard</span>
               </div>
               <input
                 type="number"

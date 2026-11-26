@@ -11,6 +11,7 @@ import {
   Download
 } from 'lucide-react';
 import { EntityProfile } from '../types';
+import { DEFAULT_TAX_RULES, TaxRulesConfig } from '../utils/taxCalculations';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
 
 interface SbcAdvisoryWizardProps {
@@ -18,13 +19,15 @@ interface SbcAdvisoryWizardProps {
   formatZAR: (val: number) => string;
   addAuditLog?: (action: string, details: string) => void;
   showBanner?: (msg: string) => void;
+  taxRules?: TaxRulesConfig;
 }
 
 export const SbcAdvisoryWizard: React.FC<SbcAdvisoryWizardProps> = ({
   profile,
   formatZAR,
   addAuditLog,
-  showBanner
+  showBanner,
+  taxRules
 }) => {
   const [sbcGrossIncome, setSbcGrossIncome] = useState<number>(profile.grossIncome || 8500000);
   const [naturalPersonsOnly, setNaturalPersonsOnly] = useState<boolean>(true);
@@ -32,29 +35,24 @@ export const SbcAdvisoryWizard: React.FC<SbcAdvisoryWizardProps> = ({
   const [personalServiceCompany, setPersonalServiceCompany] = useState<boolean>(false);
   const [fullTimeEmployees, setFullTimeEmployees] = useState<number>(4);
 
-  // Section 12E Calculation
-  // 2026/2027 SARS Section 12E SBC Brackets:
-  // 0 - 95,750: 0%
-  // 95,751 - 365,000: 7% of amount > 95,750
-  // 365,001 - 550,000: R18,848 + 21% of amount > 365,000
-  // 550,001+: R57,698 + 27% of amount > 550,000
-  const standardCorporateTax = sbcGrossIncome * 0.27;
+  const corporateRate = taxRules?.corporateTaxRate ?? DEFAULT_TAX_RULES.corporateTaxRate ?? 0.27;
+  const corporatePctText = `${Number((corporateRate * 100).toFixed(2))}%`;
+  const sbcTurnoverCap = taxRules?.sbcTurnoverCap ?? DEFAULT_TAX_RULES.sbcTurnoverCap ?? 20000000;
+  const sbcBrackets = (taxRules?.sbcBrackets && taxRules.sbcBrackets.length > 0)
+    ? taxRules.sbcBrackets
+    : DEFAULT_TAX_RULES.sbcBrackets!;
 
-  let sbcTaxValue = 0;
-  if (sbcGrossIncome <= 95750) {
-    sbcTaxValue = 0;
-  } else if (sbcGrossIncome <= 365000) {
-    sbcTaxValue = (sbcGrossIncome - 95750) * 0.07;
-  } else if (sbcGrossIncome <= 550000) {
-    sbcTaxValue = 18848 + (sbcGrossIncome - 365000) * 0.21;
-  } else {
-    sbcTaxValue = 57698 + (sbcGrossIncome - 550000) * 0.27;
-  }
+  const standardCorporateTax = sbcGrossIncome * corporateRate;
+
+  const matchedSbcBracket = sbcBrackets.find(b => sbcGrossIncome <= b.limit) || sbcBrackets[sbcBrackets.length - 1];
+  const sbcTaxValue = matchedSbcBracket
+    ? matchedSbcBracket.base + Math.max(0, sbcGrossIncome - matchedSbcBracket.subtract) * matchedSbcBracket.rate
+    : standardCorporateTax;
 
   const sbcNetSavings = Math.max(0, standardCorporateTax - sbcTaxValue);
 
   // Statutory Qualification Criteria
-  const qualifiesUnderCap = sbcGrossIncome <= 20000000;
+  const qualifiesUnderCap = sbcGrossIncome <= sbcTurnoverCap;
   const qualifiesShareholders = naturalPersonsOnly;
   const qualifiesPassive = passiveIncomeRatio <= 20.0;
   const qualifiesService = !personalServiceCompany || fullTimeEmployees >= 3;
@@ -131,7 +129,7 @@ export const SbcAdvisoryWizard: React.FC<SbcAdvisoryWizardProps> = ({
             Small Business Corporation (SBC) Bracket Advisor & Restructuring
           </h4>
           <p className="text-[11px] text-white/50 font-mono">
-            Income Tax Act 58 of 1962 §12E (Progressive Marginal Corporate Rates vs Flat 27%)
+            Income Tax Act 58 of 1962 §12E (Progressive Marginal Corporate Rates vs Flat {corporatePctText})
           </p>
         </div>
         <span className="text-[9.5px] uppercase font-mono px-2.5 py-1 rounded-full bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
@@ -140,7 +138,7 @@ export const SbcAdvisoryWizard: React.FC<SbcAdvisoryWizardProps> = ({
       </div>
 
       <p className="text-xs text-white/70 leading-relaxed">
-        Qualifying South African businesses with turnover under R20,000,000 can elect <strong className="text-white">Section 12E SBC status</strong>, granting access to a <strong className="text-emerald-400">0% tax rate on the first R95,000</strong> and reduced 7% & 21% progressive brackets, alongside accelerated 100% upfront depreciation on manufacturing assets.
+        Qualifying South African businesses with turnover under {formatZAR(sbcTurnoverCap)} can elect <strong className="text-white">Section 12E SBC status</strong>, granting access to a <strong className="text-emerald-400">0% tax rate on the first {formatZAR(sbcBrackets[0]?.limit || 95750)}</strong> and reduced progressive brackets, alongside accelerated 100% upfront depreciation on manufacturing assets.
       </p>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -164,7 +162,7 @@ export const SbcAdvisoryWizard: React.FC<SbcAdvisoryWizardProps> = ({
                 className="w-full bg-slate-900 border border-white/15 rounded-xl px-3 py-2 text-xs text-white font-mono focus:border-cyan-500 focus:outline-none"
               />
               <span className="text-[9.5px] text-white/40 font-mono mt-0.5 block">
-                SARS §12E Cap: Max R20,000,000 per tax year
+                SARS §12E Cap: Max {formatZAR(sbcTurnoverCap)} per tax year
               </span>
             </div>
 
@@ -227,7 +225,7 @@ export const SbcAdvisoryWizard: React.FC<SbcAdvisoryWizardProps> = ({
             
             <div className="space-y-2 text-xs">
               <div className="flex justify-between text-white/70 text-[11px] bg-black/20 p-2 rounded-xl">
-                <span>Standard Corporate Tax (Flat 27%):</span>
+                <span>Standard Corporate Tax (Flat {corporatePctText}):</span>
                 <strong className="text-rose-400 font-mono">{formatZAR(standardCorporateTax)}</strong>
               </div>
               <div className="flex justify-between text-white/70 text-[11px] bg-black/20 p-2 rounded-xl">

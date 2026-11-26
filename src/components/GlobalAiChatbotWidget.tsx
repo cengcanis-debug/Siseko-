@@ -111,7 +111,7 @@ export const GlobalAiChatbotWidget: React.FC<GlobalAiChatbotWidgetProps> = ({
         suggestedQuestions: data.suggestedQuestions || [],
         recommendedAppTools: data.recommendedAppTools || [],
         statutoryReferences: data.statutoryReferences || [],
-        modelUsed: data.modelUsed || 'gemini-3.8-flash'
+        modelUsed: data.modelUsed || 'gemini-4-hydrogen'
       };
 
       setMessages(prev => [...prev, assistantMsg]);
@@ -158,7 +158,7 @@ export const GlobalAiChatbotWidget: React.FC<GlobalAiChatbotWidgetProps> = ({
               <div className="min-w-0">
                 <h4 className="font-bold text-white text-xs truncate flex items-center gap-1.5">
                   <span>SARS AI Assistant</span>
-                  <span className="text-[9px] font-mono px-1 rounded bg-cyan-500/30 text-cyan-200">gemini-3.8-flash</span>
+                  <span className="text-[9px] font-mono px-1 rounded bg-cyan-500/30 text-cyan-200">gemini-4-hydrogen</span>
                 </h4>
                 <p className="text-[10px] text-slate-400 truncate">
                   Trained on SA Tax Acts & App Features

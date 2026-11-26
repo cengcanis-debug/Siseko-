@@ -10,6 +10,18 @@ import fs from 'fs';
 import { spawn, exec, execSync } from 'child_process';
 import { processGPSTracks, generateSARSLogbookCSV } from './src/utils/sarsLogbook';
 import { loadAppConfig, validateEnvironment } from './src/utils/envConfig';
+import { DEFAULT_TAX_RULES, TaxRulesConfig } from './src/utils/taxCalculations';
+import { sarsUpdatesFeed } from './src/data/mockData';
+import {
+  applyStructuredRegimePatch,
+  computeTaxRegimeDiff,
+  createBaselineTaxRegimeSnapshot,
+  GroundingSourceLink,
+  parseGazetteAmendmentText,
+  RegimeChangeEvent,
+  SaTaxRegimeSnapshot,
+  serializeRulesForWire,
+} from './src/utils/taxRegimeSync';
 
 dotenv.config();
 
@@ -386,7 +398,92 @@ async function callWithTimeout<T>(fn: () => Promise<T>, timeoutMs = 12000): Prom
   }
 }
 
-// Resilient API Call Wrapper with Exponential Backoff
+interface ClassifiedGeminiError {
+  status: number;
+  code: string;
+  message: string;
+  isQuotaExhausted: boolean;
+  isAuthError: boolean;
+  isNotFound: boolean;
+}
+
+function classifyGeminiApiError(error: any): ClassifiedGeminiError {
+  const raw = String(error?.message || error || '');
+  const lower = raw.toLowerCase();
+  const numericStatus = Number(error?.status || error?.code || 0);
+
+  if (
+    numericStatus === 429 ||
+    raw.includes('429') ||
+    raw.includes('RESOURCE_EXHAUSTED') ||
+    lower.includes('exceeded your current quota')
+  ) {
+    return {
+      status: 429,
+      code: 'GEMINI_QUOTA_EXHAUSTED',
+      message:
+        'Gemini API quota exceeded (429 RESOURCE_EXHAUSTED). Upgrading to a paid tier increases quota — you can select a billing-enabled API key in Settings > Secrets, or apply Government Gazette / Budget Speech text manually.',
+      isQuotaExhausted: true,
+      isAuthError: false,
+      isNotFound: false,
+    };
+  }
+
+  if (
+    numericStatus === 403 ||
+    raw.includes('403') ||
+    raw.includes('PERMISSION_DENIED')
+  ) {
+    return {
+      status: 403,
+      code: 'GEMINI_PERMISSION_DENIED',
+      message:
+        'Gemini API permission denied (403). Please verify your API key in the Settings > Secrets panel.',
+      isQuotaExhausted: false,
+      isAuthError: true,
+      isNotFound: false,
+    };
+  }
+
+  if (
+    numericStatus === 400 ||
+    raw.includes('API_KEY_INVALID') ||
+    lower.includes('api key not valid')
+  ) {
+    return {
+      status: 400,
+      code: 'GEMINI_API_KEY_INVALID',
+      message:
+        'Invalid Gemini API key (400). Please check or select a valid API key in the Settings > Secrets panel.',
+      isQuotaExhausted: false,
+      isAuthError: true,
+      isNotFound: false,
+    };
+  }
+
+  if (numericStatus === 404 || raw.includes('404') || raw.includes('NOT_FOUND')) {
+    return {
+      status: 404,
+      code: 'GEMINI_MODEL_NOT_FOUND',
+      message:
+        'Requested Gemini model was not found (404). Please verify active model selection.',
+      isQuotaExhausted: false,
+      isAuthError: false,
+      isNotFound: true,
+    };
+  }
+
+  return {
+    status: 502,
+    code: 'GEMINI_UPSTREAM_ERROR',
+    message: raw.length > 240 ? `${raw.slice(0, 240)}...` : raw || 'Upstream Gemini service error.',
+    isQuotaExhausted: false,
+    isAuthError: false,
+    isNotFound: false,
+  };
+}
+
+// Resilient API Call Wrapper with Exponential Backoff (skips retry on hard quota/auth errors)
 async function runWithRetry<T>(fn: () => Promise<T>, retries = 2, delayMs = 300, perAttemptTimeoutMs = 10000): Promise<T> {
   let attempt = 0;
   while (true) {
@@ -395,10 +492,17 @@ async function runWithRetry<T>(fn: () => Promise<T>, retries = 2, delayMs = 300,
     } catch (error: any) {
       attempt++;
       const errorMsg = String(error?.message || error);
-      const isTransient = errorMsg.includes('503') || 
-                          errorMsg.includes('429') || 
-                          errorMsg.includes('UNAVAILABLE') || 
-                          errorMsg.includes('RESOURCE_EXHAUSTED') || 
+      const lower = errorMsg.toLowerCase();
+      const isHardQuotaOrAuth =
+        lower.includes('exceeded your current quota') ||
+        lower.includes('api_key_invalid') ||
+        lower.includes('permission_denied') ||
+        lower.includes('not_found');
+
+      const isTransient = !isHardQuotaOrAuth && (
+                          errorMsg.includes('503') ||
+                          errorMsg.includes('429') ||
+                          errorMsg.includes('UNAVAILABLE') ||
                           errorMsg.includes('high demand') ||
                           errorMsg.includes('fetch failed') ||
                           errorMsg.includes('ECONNRESET') ||
@@ -407,7 +511,7 @@ async function runWithRetry<T>(fn: () => Promise<T>, retries = 2, delayMs = 300,
                           errorMsg.includes('timed out') ||
                           errorMsg.includes('socket') ||
                           errorMsg.includes('network') ||
-                          errorMsg.includes('temporary');
+                          errorMsg.includes('temporary'));
       if (attempt >= retries || !isTransient) {
         throw error;
       }
@@ -430,7 +534,8 @@ async function generateGeminiContentWithFallback(
 ): Promise<{ response: any; modelUsed: string }> {
   const candidateModels = [
     options.preferredModel || 'gemini-3.1-flash-lite',
-    'gemini-3.1-flash-lite'
+    'gemini-3.1-flash-lite',
+    'gemini-4-hydrogen',
   ].filter((m, i, arr) => arr.indexOf(m) === i);
 
   let lastError: any = null;
@@ -444,64 +549,68 @@ async function generateGeminiContentWithFallback(
           config: options.config,
         }),
         1,
-        200,
-        options.timeoutMs || 8000
+        250,
+        options.timeoutMs || 10000
       );
       return { response, modelUsed: model };
     } catch (err: any) {
       lastError = err;
-      console.log(`[GEMINI-FALLBACK] Model ${model} encountered transient issue (${err?.message?.substring(0, 60)}). Trying fallback candidate...`);
+      const classified = classifyGeminiApiError(err);
+      if (classified.isAuthError) {
+        throw err;
+      }
+      console.warn(`[GEMINI-FALLBACK] Model ${model} returned ${classified.code} (${classified.status}).`);
     }
   }
 
   throw lastError || new Error('All candidate models exhausted');
 }
 
-// API Endpoint 1: Smart Invoice Scanner (Multimodal)
+// API Endpoint 1: Smart Invoice & Receipt Scanner (Multimodal OCR + SA Tax Classification)
 app.post('/api/gemini/scan-invoice', aiRateLimiter, async (req, res) => {
   try {
-    const { imageBase64, mimeType = 'image/jpeg' } = req.body;
-    if (!imageBase64) {
-      return res.status(400).json({ error: 'Image data required' });
+    const { imageBase64, mimeType = 'image/jpeg' } = req.body || {};
+    if (!imageBase64 || typeof imageBase64 !== 'string') {
+      return res.status(400).json({ error: 'Receipt or invoice image/PDF data is required.' });
     }
 
     const ai = getGenAI();
     if (!ai) {
-      // Return simulated fallback if API key missing
-      return res.json({
-        supplierName: 'Takealot Online (Pty) Ltd',
-        vatNumber: '4890212345',
-        invoiceNumber: 'INV-' + Math.floor(100000 + Math.random() * 900000),
-        date: new Date().toISOString().split('T')[0],
-        category: 'Office Expenses & IT Supplies',
-        sarsSection: 'Section 11(a) General Deduction',
-        totalAmount: 2300.00,
-        vatAmount: 300.00,
-        netAmount: 2000.00,
-        isVatClaimable: true,
-        isDeductible: true,
-        explanation: 'Standard business expense incurred in the production of income. Input VAT of R300 is fully claimable on VAT201 return.',
-        confidence: 0.96,
+      return res.status(503).json({
+        error: 'Gemini multimodal OCR is not configured (missing GEMINI_API_KEY). Use Paste Receipt Text or manual review to classify locally.'
       });
     }
 
-    const { response } = await generateGeminiContentWithFallback(ai, {
+    const cleanedBase64 = imageBase64.replace(/^data:[^;]+;base64,/, '');
+
+    const { response, modelUsed } = await generateGeminiContentWithFallback(ai, {
       preferredModel: 'gemini-3.1-flash-lite',
       contents: {
         parts: [
           {
             inlineData: {
               mimeType,
-              data: imageBase64.replace(/^data:image\/\w+;base64,/, ''),
+              data: cleanedBase64,
             },
           },
           {
-            text: `Analyze this South African invoice or receipt for SARS tax compliance. Extract:
-1. MERCHANT METADATA: Supplier Name, VAT registration number (10-digit starting with 4), registration number (CIPC code e.g. 2018/123456/07 if present), invoice number, date.
-2. TAX RATE SPECFICS: Determine if there is 15% VAT, Zero-Rated items, or Exempt items, and set taxRate.
-3. DATA MATCHING: totalAmount (Gross), netAmount, and vatAmount.
-4. ACCOUNTING CLASSIFICATION: Categorize the transaction into "Input Tax" (Business Purchases) or "Output Tax" (Business Sales).
-5. SARS COMPLIANCE CHECK: If totalAmount exceeds R25,000, set isFullTaxInvoiceRequired to true and extract the buyer's company name (buyerCompanyName), address (buyerAddress), and VAT number (buyerVatNumber) if present, then set hasFullTaxInvoiceFields to true only if all three buyer fields are present.`,
+            text: `Analyze this South African receipt or tax invoice for SARS VAT Act No. 89 of 1991 and Income Tax Act No. 58 of 1962 compliance. Extract strictly from the document:
+1. MERCHANT METADATA: supplierName, vatNumber (10-digit SA VAT starting with 4, if present), merchantRegNo (CIPC code e.g. 2018/123456/07), invoiceNumber, date (YYYY-MM-DD), description (concise summary of items purchased).
+2. LINE ITEMS & TAX RATE: Extract lineItems (description, amount, vatIndicator: '15%' | '0%' | 'Exempt') and taxRate ('15% VAT' | 'Zero-Rated' | 'Exempt' | 'Mixed').
+3. AMOUNTS: totalAmount (Gross), netAmount (Excl. VAT), vatAmount (ZAR).
+4. ACCOUNTING CLASSIFICATION: "Input Tax" (business expense/asset purchase) or "Output Tax" (sales invoice).
+5. STATUTORY SIGNALS: Set booleans accurately from document content:
+   - isFuelReceipt (petrol/diesel — zero-rated in SA)
+   - isEntertainment (restaurants, meals, alcohol, hospitality — §17(2)(a) VAT denied)
+   - isMotorCar (passenger sedan/SUV purchase or lease — §17(2)(c) VAT denied)
+   - isCapitalAsset (hardware, laptops, machinery, furniture, equipment)
+   - isSolarRenewable (solar PV panels, inverters, batteries — §12BA)
+   - isDonationPbo (Section 18A PBO charity receipt)
+   - isRAndD (scientific/technological research & development)
+   - isPenaltyOrTax (SARS penalties, fines, tax assessments — §23(d) disallowed)
+   - isPrivateOrDomestic (purely private/domestic goods — §23(a)/(b) disallowed)
+   - isMixedUse (fibre, telecoms, electricity, dual-purpose retail)
+6. SECTION 20(4) FULL TAX INVOICE CHECK: Under SA VAT Act §20(4), invoices exceeding R5,000 require buyerCompanyName, buyerAddress, and buyerVatNumber. Extract them if printed on the document.`,
           },
         ],
       },
@@ -512,26 +621,47 @@ app.post('/api/gemini/scan-invoice', aiRateLimiter, async (req, res) => {
           properties: {
             supplierName: { type: Type.STRING },
             vatNumber: { type: Type.STRING },
+            merchantRegNo: { type: Type.STRING },
             invoiceNumber: { type: Type.STRING },
             date: { type: Type.STRING },
+            description: { type: Type.STRING },
             category: { type: Type.STRING },
             sarsSection: { type: Type.STRING },
             totalAmount: { type: Type.NUMBER },
-            vatAmount: { type: Type.NUMBER },
             netAmount: { type: Type.NUMBER },
+            vatAmount: { type: Type.NUMBER },
+            taxRate: { type: Type.STRING },
+            accountingClassification: { type: Type.STRING },
             isVatClaimable: { type: Type.BOOLEAN },
             isDeductible: { type: Type.BOOLEAN },
             explanation: { type: Type.STRING },
             confidence: { type: Type.NUMBER },
-            // Added fields
-            merchantRegNo: { type: Type.STRING },
-            taxRate: { type: Type.STRING },
-            accountingClassification: { type: Type.STRING },
-            isFullTaxInvoiceRequired: { type: Type.BOOLEAN },
             buyerCompanyName: { type: Type.STRING },
             buyerAddress: { type: Type.STRING },
             buyerVatNumber: { type: Type.STRING },
+            isFullTaxInvoiceRequired: { type: Type.BOOLEAN },
             hasFullTaxInvoiceFields: { type: Type.BOOLEAN },
+            isFuelReceipt: { type: Type.BOOLEAN },
+            isEntertainment: { type: Type.BOOLEAN },
+            isMotorCar: { type: Type.BOOLEAN },
+            isCapitalAsset: { type: Type.BOOLEAN },
+            isSolarRenewable: { type: Type.BOOLEAN },
+            isDonationPbo: { type: Type.BOOLEAN },
+            isRAndD: { type: Type.BOOLEAN },
+            isPenaltyOrTax: { type: Type.BOOLEAN },
+            isPrivateOrDomestic: { type: Type.BOOLEAN },
+            isMixedUse: { type: Type.BOOLEAN },
+            lineItems: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  description: { type: Type.STRING },
+                  amount: { type: Type.NUMBER },
+                  vatIndicator: { type: Type.STRING },
+                },
+              },
+            },
           },
           required: ['supplierName', 'totalAmount', 'vatAmount', 'explanation'],
         },
@@ -539,41 +669,23 @@ app.post('/api/gemini/scan-invoice', aiRateLimiter, async (req, res) => {
     });
 
     const parsed = JSON.parse(response.text || '{}');
-    // Ensure flags are consistently calculated if missing from raw model output
     if (parsed.totalAmount !== undefined) {
-      parsed.isFullTaxInvoiceRequired = parsed.totalAmount > 25000.00;
+      parsed.isFullTaxInvoiceRequired = Number(parsed.totalAmount) > 5000.0;
       if (parsed.isFullTaxInvoiceRequired) {
         parsed.hasFullTaxInvoiceFields = !!(parsed.buyerCompanyName && parsed.buyerAddress && parsed.buyerVatNumber);
       } else {
         parsed.hasFullTaxInvoiceFields = true;
       }
     }
-    res.json(parsed);
+    res.json({ ...parsed, modelUsed });
   } catch (error: any) {
-    console.log('Invoice scan: using secure local parser fallback');
-    const totalAmount = 2300.00;
-    res.json({
-      supplierName: 'Takealot Online (Pty) Ltd',
-      vatNumber: '4890212345',
-      invoiceNumber: 'INV-' + Math.floor(100000 + Math.random() * 900000),
-      date: new Date().toISOString().split('T')[0],
-      category: 'Office Expenses & IT Supplies',
-      sarsSection: 'Section 11(a) General Deduction',
-      totalAmount: totalAmount,
-      vatAmount: 300.00,
-      netAmount: 2000.00,
-      isVatClaimable: true,
-      isDeductible: true,
-      explanation: 'Note: Using secure local extraction fallback due to temporary connection limits. Standard business expense incurred in the production of income. Input VAT of R300 is fully claimable on VAT201 return.',
-      confidence: 0.95,
-      merchantRegNo: '2011/018273/07',
-      taxRate: '15% VAT',
-      accountingClassification: 'Input Tax',
-      isFullTaxInvoiceRequired: false,
-      buyerCompanyName: '',
-      buyerAddress: '',
-      buyerVatNumber: '',
-      hasFullTaxInvoiceFields: true,
+    const classified = classifyGeminiApiError(error);
+    console.warn(`[SCAN-INVOICE] ${classified.code} (${classified.status})`);
+    res.status(classified.status).json({
+      code: classified.code,
+      error: classified.isQuotaExhausted || classified.isAuthError
+        ? classified.message
+        : 'OCR extraction failed. Please verify image clarity or use raw receipt text parsing.'
     });
   }
 });
@@ -801,12 +913,11 @@ User Question: ${question}`;
         contents.push({ role: 'user', parts: [{ text: contextPrompt }] });
 
         const { response, modelUsed } = await generateGeminiContentWithFallback(ai, {
-          preferredModel: 'gemini-3.8-flash',
+          preferredModel: 'gemini-4-hydrogen',
           contents,
           config: {
             systemInstruction: taxKnowledgeBaseSystemPrompt,
             responseMimeType: 'application/json',
-            temperature: 0.2
           },
           timeoutMs: 12000
         });
@@ -821,7 +932,7 @@ User Question: ${question}`;
               suggestedQuestions: Array.isArray(parsed.suggestedQuestions) ? parsed.suggestedQuestions.slice(0, 3) : [],
               recommendedAppTools: Array.isArray(parsed.recommendedAppTools) ? parsed.recommendedAppTools.slice(0, 3) : [],
               statutoryReferences: Array.isArray(parsed.statutoryReferences) ? parsed.statutoryReferences : [],
-              modelUsed: modelUsed || 'gemini-3.8-flash'
+              modelUsed: modelUsed || 'gemini-4-hydrogen'
             });
           }
         } catch {
@@ -836,11 +947,12 @@ User Question: ${question}`;
             ],
             recommendedAppTools: [{ id: 'overview', label: 'Compliance Cockpit', description: 'Review your live compliance snapshot', tabKey: 'overview' }],
             statutoryReferences: ["Income Tax Act 58 of 1962"],
-            modelUsed: modelUsed || 'gemini-3.8-flash'
+            modelUsed: modelUsed || 'gemini-4-hydrogen'
           });
         }
       } catch (geminiError: any) {
-        console.log('[AI-CHATBOT] Gemini fallback triggered:', geminiError.message || geminiError);
+        const classified = classifyGeminiApiError(geminiError);
+        console.warn(`[AI-CHATBOT] Gemini fallback triggered (${classified.code})`);
       }
     }
 
@@ -1402,6 +1514,495 @@ Perform these actions:
     console.error('Statutory Adaptation Service failed:', error);
     res.status(500).json({ error: error.message || 'Internal Compliance Server Error' });
   }
+});
+
+// ============================================================================
+// REAL-TIME SOUTH AFRICAN TAX LAW & REGIME AUTO-SYNC ENGINE (SSE + GROUNDING)
+// ============================================================================
+let activeSaTaxRegime: SaTaxRegimeSnapshot = createBaselineTaxRegimeSnapshot(sarsUpdatesFeed);
+const regimeHistory: Array<{
+  id: string;
+  timestamp: string;
+  source: SaTaxRegimeSnapshot['source'];
+  headline: string;
+  checksum: string;
+  diffsCount: number;
+}> = [];
+const regimeSseClients = new Set<express.Response>();
+
+function serializeSnapshotForWire(snap: SaTaxRegimeSnapshot): SaTaxRegimeSnapshot {
+  return {
+    ...snap,
+    rules: serializeRulesForWire(snap.rules),
+  };
+}
+
+function broadcastRegimeEvent(
+  eventType: RegimeChangeEvent['type'],
+  changed: boolean,
+  summary: string
+) {
+  const payload: RegimeChangeEvent = {
+    type: eventType,
+    timestamp: new Date().toISOString(),
+    changed,
+    snapshot: serializeSnapshotForWire(activeSaTaxRegime),
+    summary,
+  };
+  const serialized = `event: ${eventType}\ndata: ${JSON.stringify(payload)}\n\n`;
+  for (const client of regimeSseClients) {
+    try {
+      client.write(serialized);
+    } catch {
+      regimeSseClients.delete(client);
+    }
+  }
+}
+
+function commitRegimeAmendment(params: {
+  patch: Partial<TaxRulesConfig>;
+  source: SaTaxRegimeSnapshot['source'];
+  headline: string;
+  legislationRef: string;
+  category: 'Deductions' | 'VAT' | 'Provisional Tax' | 'Retirement';
+  summary: string;
+  impactOnUser: string;
+  groundingSources?: GroundingSourceLink[];
+}) {
+  const prevRules = activeSaTaxRegime.rules;
+  const nextRules = applyStructuredRegimePatch(prevRules, {
+    ...params.patch,
+    regimeVersion:
+      params.patch.regimeVersion ||
+      `${new Date().getFullYear()}.${regimeHistory.length + 2}`,
+    effectiveDate:
+      params.patch.effectiveDate || new Date().toISOString().split('T')[0],
+  });
+  const diffs = computeTaxRegimeDiff(prevRules, nextRules);
+  const now = new Date().toISOString();
+  const changed = diffs.length > 0;
+
+  if (changed) {
+    const newBulletin = {
+      id: `amend-live-${Date.now()}`,
+      date: now.split('T')[0],
+      title: params.headline,
+      actReference: params.legislationRef,
+      category: params.category,
+      summary: params.summary,
+      impactOnUser: params.impactOnUser,
+      isUrgentPush: true,
+    };
+
+    const nextChecksum = computeRegimeChecksumFromWire(nextRules);
+    activeSaTaxRegime = {
+      regimeId: `za-sars-${nextChecksum.toLowerCase()}`,
+      version: nextRules.regimeVersion || activeSaTaxRegime.version,
+      fiscalYear: nextRules.fiscalYear || activeSaTaxRegime.fiscalYear,
+      effectiveDate: nextRules.effectiveDate || activeSaTaxRegime.effectiveDate,
+      lastCheckedAt: now,
+      lastUpdatedAt: now,
+      checksum: nextChecksum,
+      source: params.source,
+      headline: params.headline,
+      legislationRef: params.legislationRef,
+      rules: nextRules,
+      recentDiffs: diffs,
+      bulletins: [newBulletin, ...activeSaTaxRegime.bulletins].slice(0, 20),
+      groundingSources:
+        params.groundingSources && params.groundingSources.length > 0
+          ? params.groundingSources
+          : activeSaTaxRegime.groundingSources,
+    };
+
+    regimeHistory.unshift({
+      id: `hist-${Date.now()}`,
+      timestamp: now,
+      source: params.source,
+      headline: params.headline,
+      checksum: nextChecksum,
+      diffsCount: diffs.length,
+    });
+
+    broadcastRegimeEvent('regime_update', true, params.summary);
+  } else {
+    activeSaTaxRegime = {
+      ...activeSaTaxRegime,
+      lastCheckedAt: now,
+      groundingSources:
+        params.groundingSources && params.groundingSources.length > 0
+          ? params.groundingSources
+          : activeSaTaxRegime.groundingSources,
+    };
+    broadcastRegimeEvent('regime_checked', false, params.summary);
+  }
+
+  return { changed, diffs, snapshot: serializeSnapshotForWire(activeSaTaxRegime) };
+}
+
+function computeRegimeChecksumFromWire(rules: TaxRulesConfig): string {
+  const canonical = JSON.stringify(serializeRulesForWire(rules));
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < canonical.length; i++) {
+    const ch = canonical.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 = Math.imul(h2 ^ ch, 0x85ebca6b);
+  }
+  const partA = (h1 >>> 0).toString(16).padStart(8, '0').toUpperCase();
+  const partB = (h2 >>> 0).toString(16).padStart(8, '0').toUpperCase();
+  return `SA-REG-${partA}-${partB}`;
+}
+
+app.get('/api/tax-regime/current', publicDataRateLimiter, (_req, res) => {
+  res.json({
+    success: true,
+    snapshot: serializeSnapshotForWire(activeSaTaxRegime),
+    history: regimeHistory.slice(0, 25),
+    autoMonitorEnabled: process.env.AUTO_TAX_LAW_MONITOR === 'true',
+    connectedClients: regimeSseClients.size,
+  });
+});
+
+app.get('/api/tax-regime/stream', (req, res) => {
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders?.();
+
+  regimeSseClients.add(res);
+
+  const initialPayload: RegimeChangeEvent = {
+    type: 'regime_update',
+    timestamp: new Date().toISOString(),
+    changed: false,
+    snapshot: serializeSnapshotForWire(activeSaTaxRegime),
+    summary: 'Subscribed to South African Tax Law & Regime live stream.',
+  };
+  res.write(`event: regime_snapshot\ndata: ${JSON.stringify(initialPayload)}\n\n`);
+
+  const keepAlive = setInterval(() => {
+    try {
+      res.write(`: heartbeat ${Date.now()}\n\n`);
+    } catch {
+      clearInterval(keepAlive);
+      regimeSseClients.delete(res);
+    }
+  }, 25000);
+
+  req.on('close', () => {
+    clearInterval(keepAlive);
+    regimeSseClients.delete(res);
+  });
+});
+
+const LIVE_REGIME_CACHE_TTL_MS = 5 * 60 * 1000;
+const LIVE_REGIME_QUOTA_COOLDOWN_MS = 60 * 1000;
+let lastLiveRegimeCache: {
+  focusArea: string;
+  timestamp: number;
+  payload: any;
+} | null = null;
+let liveRegimeQuotaCooldownUntil = 0;
+
+app.post('/api/tax-regime/check-updates', aiRateLimiter, async (req, res) => {
+  try {
+    const {
+      autoApply = true,
+      focusArea = 'All SA Tax Statutes (VAT, CIT, PIT, §11(e), §12BA, §12E)',
+      force = false,
+    } = req.body || {};
+    const ai = getGenAI();
+    if (!ai) {
+      return res.status(503).json({
+        success: false,
+        code: 'GEMINI_API_KEY_MISSING',
+        error:
+          'Live SARS & National Treasury web search grounding requires GEMINI_API_KEY on the server. You may still publish official Government Gazette / Budget Speech text manually.',
+      });
+    }
+
+    const nowMs = Date.now();
+    if (
+      !force &&
+      lastLiveRegimeCache &&
+      lastLiveRegimeCache.focusArea === focusArea &&
+      nowMs - lastLiveRegimeCache.timestamp < LIVE_REGIME_CACHE_TTL_MS
+    ) {
+      return res.json({
+        ...lastLiveRegimeCache.payload,
+        cached: true,
+      });
+    }
+
+    if (nowMs < liveRegimeQuotaCooldownUntil) {
+      const retryAfterSeconds = Math.max(1, Math.ceil((liveRegimeQuotaCooldownUntil - nowMs) / 1000));
+      res.setHeader('Retry-After', String(retryAfterSeconds));
+      return res.status(429).json({
+        success: false,
+        code: 'GEMINI_QUOTA_EXHAUSTED',
+        retryAfterSeconds,
+        error:
+          `Gemini API quota cooldown active (${retryAfterSeconds}s remaining). Upgrading to a paid tier increases quota — select a billing-enabled API key in Settings > Secrets, or apply Government Gazette / Budget Speech text manually.`,
+      });
+    }
+
+    const r = activeSaTaxRegime.rules;
+    const prompt = `Search official South African tax sources (sars.gov.za, treasury.gov.za, SA Government Gazette, National Treasury Budget Review) for the LATEST currently enacted or officially effective South African tax rates and thresholds (${focusArea}).
+
+Compare against our app's active ruleset (${activeSaTaxRegime.fiscalYear}):
+- vatRate: ${r.vatRate}
+- corporateTaxRate: ${r.corporateTaxRate ?? 0.27}
+- primaryRebate: ${r.primaryRebate}
+- secondaryRebate: ${r.secondaryRebate}
+- tertiaryRebate: ${r.tertiaryRebate}
+- retirementCapPercent: ${r.retirementCapPercent}
+- retirementCapMax: ${r.retirementCapMax}
+- medicalCredits: ${JSON.stringify(r.medicalCredits)}
+- smallAssetThresholdZAR: ${r.smallAssetThresholdZAR ?? 7000}
+- fullTaxInvoiceThresholdZAR: ${r.fullTaxInvoiceThresholdZAR ?? 5000}
+- prescribedInterestRateAnnual: ${r.prescribedInterestRateAnnual ?? 11.75}
+- sbcTurnoverCap: ${r.sbcTurnoverCap ?? 20000000}
+- solarSection12BARate: ${r.solarSection12BARate ?? 1.25}
+
+Return a single valid JSON object (no surrounding prose outside the JSON block) with these exact keys:
+{
+  "hasChanges": boolean,
+  "fiscalYear": "YYYY/YYYY",
+  "headline": "Short headline of current SA statutory status or latest change",
+  "legislationRef": "Official Act / Budget Review / Gazette reference",
+  "category": "VAT" | "Deductions" | "Provisional Tax" | "Retirement",
+  "summary": "Concise summary of verified rates and any changes",
+  "impactOnUser": "Practical compliance impact for SA SMEs & provisional taxpayers",
+  "patch": {
+    "vatRate": number,
+    "corporateTaxRate": number,
+    "primaryRebate": number,
+    "secondaryRebate": number,
+    "tertiaryRebate": number,
+    "retirementCapPercent": number,
+    "retirementCapMax": number,
+    "medicalCredits": { "principal": number, "dependent1": number, "additional": number },
+    "smallAssetThresholdZAR": number,
+    "fullTaxInvoiceThresholdZAR": number,
+    "prescribedInterestRateAnnual": number,
+    "sbcTurnoverCap": number,
+    "solarSection12BARate": number
+  }
+}`;
+
+    const { response, modelUsed } = await generateGeminiContentWithFallback(ai, {
+      preferredModel: 'gemini-4-hydrogen',
+      contents: prompt,
+      config: {
+        tools: [{ googleSearch: {} }],
+      },
+      timeoutMs: 20000,
+    });
+
+    const chunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+    const groundingSources: GroundingSourceLink[] = chunks
+      .map((c: any) => c?.web)
+      .filter((w: any) => w?.uri)
+      .map((w: any) => ({
+        title: String(w.title || 'SARS / National Treasury Source'),
+        uri: String(w.uri),
+      }));
+
+    const rawText = String(response.text || '').trim();
+    const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) {
+      return res.status(502).json({
+        success: false,
+        code: 'GEMINI_INVALID_JSON',
+        error: 'Grounded search response did not contain structured regime JSON.',
+        groundingSources,
+      });
+    }
+
+    const parsed = JSON.parse(jsonMatch[0]);
+    const patch: Partial<TaxRulesConfig> = {
+      ...(parsed.patch || {}),
+      fiscalYear: parsed.fiscalYear || activeSaTaxRegime.fiscalYear,
+    };
+    const candidateRules = applyStructuredRegimePatch(activeSaTaxRegime.rules, patch);
+    const diffs = computeTaxRegimeDiff(activeSaTaxRegime.rules, candidateRules);
+
+    if (diffs.length > 0 && autoApply !== false) {
+      const committed = commitRegimeAmendment({
+        patch,
+        source: 'LIVE_SARS_GROUNDED_AI',
+        headline: parsed.headline || 'Live SARS & National Treasury Regime Update',
+        legislationRef: parsed.legislationRef || 'SARS & National Treasury Grounded Sync',
+        category: parsed.category || 'Deductions',
+        summary: parsed.summary || 'Updated SA statutory rules from grounded SARS sources.',
+        impactOnUser: parsed.impactOnUser || 'Calculations immediately updated across all tax modules.',
+        groundingSources,
+      });
+      const responsePayload = {
+        success: true,
+        changed: committed.changed,
+        applied: committed.changed,
+        diffs: committed.diffs,
+        snapshot: committed.snapshot,
+        groundingSources,
+        summary: parsed.summary,
+        modelUsed,
+      };
+      lastLiveRegimeCache = {
+        focusArea,
+        timestamp: Date.now(),
+        payload: responsePayload,
+      };
+      return res.json(responsePayload);
+    }
+
+    const now = new Date().toISOString();
+    activeSaTaxRegime = {
+      ...activeSaTaxRegime,
+      lastCheckedAt: now,
+      groundingSources:
+        groundingSources.length > 0 ? groundingSources : activeSaTaxRegime.groundingSources,
+    };
+    broadcastRegimeEvent(
+      'regime_checked',
+      false,
+      parsed.summary || 'Verified against SARS & National Treasury — no rate changes detected.'
+    );
+
+    const responsePayload = {
+      success: true,
+      changed: diffs.length > 0,
+      applied: false,
+      diffs,
+      snapshot: serializeSnapshotForWire(activeSaTaxRegime),
+      groundingSources,
+      summary:
+        parsed.summary ||
+        'Verified against live SARS & National Treasury sources — active regime is up to date.',
+      modelUsed,
+    };
+    lastLiveRegimeCache = {
+      focusArea,
+      timestamp: Date.now(),
+      payload: responsePayload,
+    };
+    return res.json(responsePayload);
+  } catch (err: any) {
+    const classified = classifyGeminiApiError(err);
+    if (classified.isQuotaExhausted) {
+      liveRegimeQuotaCooldownUntil = Date.now() + LIVE_REGIME_QUOTA_COOLDOWN_MS;
+      res.setHeader('Retry-After', String(Math.ceil(LIVE_REGIME_QUOTA_COOLDOWN_MS / 1000)));
+    }
+    console.warn(`[TAX-REGIME-SYNC] Live check paused (${classified.code}, HTTP ${classified.status})`);
+    return res.status(classified.status).json({
+      success: false,
+      code: classified.code,
+      retryAfterSeconds: classified.isQuotaExhausted
+        ? Math.ceil(LIVE_REGIME_QUOTA_COOLDOWN_MS / 1000)
+        : undefined,
+      error: classified.message,
+    });
+  }
+});
+
+app.post('/api/tax-regime/apply-gazette', authRateLimiter, (req, res) => {
+  try {
+    const {
+      rawLegalText,
+      patch,
+      source = 'GAZETTE_AMENDMENT',
+      headline,
+      legislationRef,
+      userRole = 'Owner',
+    } = req.body || {};
+
+    if (userRole !== 'Owner' && userRole !== 'Accountant') {
+      return res.status(403).json({
+        success: false,
+        error: `Access Denied: Role "${userRole}" cannot publish statutory tax regime amendments (requires Owner or Accountant).`,
+      });
+    }
+
+    if (!rawLegalText && !patch) {
+      return res.status(400).json({
+        success: false,
+        error: 'Either rawLegalText (Gazette / Budget announcement) or structured patch is required.',
+      });
+    }
+
+    if (patch && typeof patch === 'object') {
+      const candidate = applyStructuredRegimePatch(activeSaTaxRegime.rules, patch);
+      const diffs = computeTaxRegimeDiff(activeSaTaxRegime.rules, candidate);
+      const committed = commitRegimeAmendment({
+        patch,
+        source,
+        headline:
+          headline ||
+          (diffs.length > 0
+            ? `Immediate SA Tax Amendment: ${diffs.map((d) => `${d.label} (${d.previousValue} → ${d.newValue})`).slice(0, 2).join(' · ')}`
+            : 'SA Statutory Regime Parameters Verified'),
+        legislationRef: legislationRef || 'National Treasury Gazette / Budget Amendment',
+        category: diffs[0]?.category === 'VAT' ? 'VAT' : 'Deductions',
+        summary:
+          diffs.length > 0
+            ? `Applied ${diffs.length} statutory amendment(s): ${diffs.map((d) => `${d.label} ${d.previousValue} -> ${d.newValue}`).join('; ')}.`
+            : 'No numeric parameter delta against active baseline.',
+        impactOnUser:
+          'All calculators (VAT201, OCR Scanner, Normal Tax, Section 12E SBC) recalculated immediately.',
+      });
+      return res.json({ success: true, ...committed });
+    }
+
+    const parsed = parseGazetteAmendmentText(String(rawLegalText), activeSaTaxRegime.rules);
+    const committed = commitRegimeAmendment({
+      patch: parsed.patch,
+      source: String(rawLegalText).toLowerCase().includes('budget') ? 'BUDGET_SPEECH_SYNC' : source,
+      headline: headline || parsed.headline,
+      legislationRef: legislationRef || parsed.actReference,
+      category: parsed.category,
+      summary: parsed.summary,
+      impactOnUser: parsed.impactOnUser,
+    });
+    return res.json({ success: true, ...committed });
+  } catch (err: any) {
+    console.error('Failed to apply Gazette amendment:', err);
+    return res.status(500).json({
+      success: false,
+      error: err?.message || 'Failed to parse or apply South African Gazette amendment.',
+    });
+  }
+});
+
+app.post('/api/tax-regime/reset-baseline', authRateLimiter, (req, res) => {
+  const { userRole = 'Owner' } = req.body || {};
+  if (userRole !== 'Owner' && userRole !== 'Accountant') {
+    return res.status(403).json({
+      success: false,
+      error: `Access Denied: Role "${userRole}" cannot reset active statutory regime (requires Owner or Accountant).`,
+    });
+  }
+  activeSaTaxRegime = createBaselineTaxRegimeSnapshot(sarsUpdatesFeed);
+  regimeHistory.unshift({
+    id: `hist-${Date.now()}`,
+    timestamp: activeSaTaxRegime.lastUpdatedAt,
+    source: 'BASELINE',
+    headline: activeSaTaxRegime.headline,
+    checksum: activeSaTaxRegime.checksum,
+    diffsCount: 0,
+  });
+  broadcastRegimeEvent(
+    'regime_reset',
+    true,
+    'Restored SARS 2026/2027 baseline statutory ruleset (VAT 15%, CIT 27%).'
+  );
+  return res.json({
+    success: true,
+    changed: true,
+    snapshot: serializeSnapshotForWire(activeSaTaxRegime),
+  });
 });
 
 // API Endpoint 6: SARS GPS Travel Logbook Processor

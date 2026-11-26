@@ -133,7 +133,7 @@ Ask any question below, or select a statutory topic chip to begin!`,
     "Tax Administration Act 28 of 2011",
     "Value-Added Tax Act 89 of 1991"
   ],
-  modelUsed: 'gemini-3.8-flash'
+  modelUsed: 'gemini-4-hydrogen'
 };
 
 export const SarsAiTaxAssistant: React.FC<SarsAiTaxAssistantProps> = ({
@@ -219,7 +219,7 @@ export const SarsAiTaxAssistant: React.FC<SarsAiTaxAssistantProps> = ({
         suggestedQuestions: data.suggestedQuestions || [],
         recommendedAppTools: data.recommendedAppTools || [],
         statutoryReferences: data.statutoryReferences || [],
-        modelUsed: data.modelUsed || 'gemini-3.8-flash'
+        modelUsed: data.modelUsed || 'gemini-4-hydrogen'
       };
 
       setMessages(prev => [...prev, assistantMsg]);
@@ -346,7 +346,7 @@ export const SarsAiTaxAssistant: React.FC<SarsAiTaxAssistantProps> = ({
               </h2>
               <span className="px-2.5 py-0.5 rounded-full text-xs font-mono font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 shrink-0 flex items-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
-                <span>gemini-3.8-flash</span>
+                <span>gemini-4-hydrogen</span>
               </span>
               <span className="px-2.5 py-0.5 rounded-full text-xs font-mono font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 shrink-0 flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />

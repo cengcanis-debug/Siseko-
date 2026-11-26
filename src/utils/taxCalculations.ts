@@ -1,5 +1,12 @@
 import { TaxTransaction, InvoiceRecord, UserTaxProfile, TaxCycleSnapshot } from '../types';
 
+export interface SbcTaxBracket {
+  limit: number;
+  base: number;
+  rate: number;
+  subtract: number;
+}
+
 export interface TaxRulesConfig {
   vatRate: number; // e.g. 0.15
   primaryRebate: number; // e.g. 17235
@@ -9,6 +16,19 @@ export interface TaxRulesConfig {
   retirementCapMax: number; // e.g. 350000
   taxBrackets: { limit: number; base: number; rate: number; subtract: number }[];
   medicalCredits: { principal: number; dependent1: number; additional: number };
+  // Extended South African statutory regime parameters
+  regimeVersion?: string;
+  fiscalYear?: string;
+  effectiveDate?: string;
+  corporateTaxRate?: number; // e.g. 0.27
+  smallAssetThresholdZAR?: number; // e.g. 7000 (§11(e) IN 47)
+  fullTaxInvoiceThresholdZAR?: number; // e.g. 5000 (VAT Act §20(4))
+  prescribedInterestRateAnnual?: number; // e.g. 11.75 (SARS prescribed rate %)
+  sbcTurnoverCap?: number; // e.g. 20000000 (§12E)
+  sbcBrackets?: SbcTaxBracket[];
+  cgtCorporateInclusionRate?: number; // e.g. 0.80
+  dividendWithholdingRate?: number; // e.g. 0.20 (§64E)
+  solarSection12BARate?: number; // e.g. 1.25 (125%)
 }
 
 export const DEFAULT_TAX_RULES: TaxRulesConfig = {
@@ -28,6 +48,23 @@ export const DEFAULT_TAX_RULES: TaxRulesConfig = {
     { limit: Infinity, base: 644489, rate: 0.45, subtract: 1817000 },
   ],
   medicalCredits: { principal: 364, dependent1: 364, additional: 246 },
+  regimeVersion: '2026.1-BASELINE',
+  fiscalYear: '2026/2027',
+  effectiveDate: '2026-03-01',
+  corporateTaxRate: 0.27,
+  smallAssetThresholdZAR: 7000,
+  fullTaxInvoiceThresholdZAR: 5000,
+  prescribedInterestRateAnnual: 11.75,
+  sbcTurnoverCap: 20000000,
+  sbcBrackets: [
+    { limit: 95750, base: 0, rate: 0.0, subtract: 0 },
+    { limit: 365000, base: 0, rate: 0.07, subtract: 95750 },
+    { limit: 550000, base: 18848, rate: 0.21, subtract: 365000 },
+    { limit: Infinity, base: 57698, rate: 0.27, subtract: 550000 },
+  ],
+  cgtCorporateInclusionRate: 0.80,
+  dividendWithholdingRate: 0.20,
+  solarSection12BARate: 1.25,
 };
 
 /**
@@ -51,10 +88,10 @@ export function calculateSANormalTax(taxableIncome: number, customRules?: TaxRul
   // Calculate age-appropriate total rebate
   let totalRebate = rules.primaryRebate;
   if (age >= 65) {
-    totalRebate += (rules.secondaryRebate || 9444);
+    totalRebate += (rules.secondaryRebate ?? 9444);
   }
   if (age >= 75) {
-    totalRebate += (rules.tertiaryRebate || 3145);
+    totalRebate += (rules.tertiaryRebate ?? 3145);
   }
 
   // Less standard South African rebates
@@ -89,6 +126,16 @@ export function generateLiveTaxSnapshot(
   customRules?: TaxRulesConfig
 ): TaxCycleSnapshot {
   const rules = customRules || DEFAULT_TAX_RULES;
+  const effectiveVatRate = rules.vatRate ?? DEFAULT_TAX_RULES.vatRate;
+  const isVatRegimeAmended = Math.abs(effectiveVatRate - DEFAULT_TAX_RULES.vatRate) > 1e-6;
+  const corporateRate = rules.corporateTaxRate ?? DEFAULT_TAX_RULES.corporateTaxRate ?? 0.27;
+  const sbcCap = rules.sbcTurnoverCap ?? DEFAULT_TAX_RULES.sbcTurnoverCap ?? 20000000;
+  const sbcBrackets = (rules.sbcBrackets && rules.sbcBrackets.length > 0)
+    ? rules.sbcBrackets
+    : DEFAULT_TAX_RULES.sbcBrackets!;
+  const cgtInclusion = rules.cgtCorporateInclusionRate ?? DEFAULT_TAX_RULES.cgtCorporateInclusionRate ?? 0.80;
+  const solarRate = rules.solarSection12BARate ?? DEFAULT_TAX_RULES.solarSection12BARate ?? 1.25;
+
   let grossIncome = 0;
   let operatingExpenses = 0;
   let retirementContributions = 0;
@@ -103,7 +150,9 @@ export function generateLiveTaxSnapshot(
       const netIncoming = tx.vatIncluded ? tx.amount - tx.vatAmount : tx.amount;
       grossIncome += netIncoming;
       if (tx.vatIncluded && profile.vatRegistered) {
-        outputVatCollected += tx.vatAmount;
+        outputVatCollected += isVatRegimeAmended && tx.vatAmount > 0
+          ? Number((netIncoming * effectiveVatRate).toFixed(2))
+          : tx.vatAmount;
       }
     } else if (tx.type === 'expense') {
       const deductibleAmt = (tx.amount * (tx.deductiblePercentage / 100));
@@ -121,7 +170,9 @@ export function generateLiveTaxSnapshot(
   let inputVatClaimable = 0;
   invoices.forEach((inv) => {
     if (inv.isVatClaimable && profile.vatRegistered) {
-      inputVatClaimable += inv.vatAmount;
+      inputVatClaimable += isVatRegimeAmended && inv.vatAmount > 0
+        ? Number(((inv.netAmount || (inv.totalAmount - inv.vatAmount)) * effectiveVatRate).toFixed(2))
+        : inv.vatAmount;
     }
   });
 
@@ -129,7 +180,10 @@ export function generateLiveTaxSnapshot(
   transactions.forEach((tx) => {
     if (tx.type === 'expense' || tx.type === 'asset') {
       if (tx.vatIncluded && profile.vatRegistered && tx.isDeductible) {
-        inputVatClaimable += tx.vatAmount;
+        const netTx = tx.amount - tx.vatAmount;
+        inputVatClaimable += isVatRegimeAmended && tx.vatAmount > 0
+          ? Number((netTx * effectiveVatRate).toFixed(2))
+          : tx.vatAmount;
       }
     }
   });
@@ -169,7 +223,7 @@ export function generateLiveTaxSnapshot(
   if (profile.isParagraph12AApplied && profile.debtReductionAmount && profile.debtReductionAssetCost) {
     const excess = profile.debtReductionAmount - profile.debtReductionAssetCost;
     if (excess > 0) {
-      paragraph12aRecoupment = excess * 0.80; // corporate capital gain inclusion rate
+      paragraph12aRecoupment = excess * cgtInclusion; // dynamic corporate capital gain inclusion rate
       grossIncome += paragraph12aRecoupment;
     }
   }
@@ -196,10 +250,10 @@ export function generateLiveTaxSnapshot(
     section11gCAllowance = profile.researchEquipmentCost * 0.50;
   }
 
-  // Section 12BA: Renewable Energy 125% Super-Allowance (Solar/Wind Generation)
+  // Section 12BA: Renewable Energy Super-Allowance (Solar/Wind Generation)
   let section12BAAllowance = 0;
   if (profile.is12BAApplied && profile.solarSystemCost && profile.hasSolarCocInVault) {
-    section12BAAllowance = profile.solarSystemCost * 1.25;
+    section12BAAllowance = profile.solarSystemCost * solarRate;
   }
 
   // Section 12H: Additional Learnership Allowance (SETA registered skills training)
@@ -234,25 +288,15 @@ export function generateLiveTaxSnapshot(
   const isCorporateSme = profile.entityType === 'Small Business SME (Pty Ltd)';
   
   if (isCorporateSme) {
-    if (profile.isSbcApplied && profile.isSbcNaturalShareholding && profile.isSbcActiveIncome && (profile.sbcGrossIncome || grossIncome) <= 20000000) {
-      // Small Business Corporation Progressive Rates
-      // 2026/2027:
-      // R0 – R95,750: 0%
-      // R95,751 – R365,000: 7% of amount > R95,750
-      // R365,001 – R550,000: R18,848 + 21% of amount > R365,000
-      // R550,001+: R57,698 + 27% of amount > R550,000
-      if (netTaxableIncome <= 95750) {
-        estimatedNormalTax = 0;
-      } else if (netTaxableIncome <= 365000) {
-        estimatedNormalTax = (netTaxableIncome - 95750) * 0.07;
-      } else if (netTaxableIncome <= 550000) {
-        estimatedNormalTax = 18848 + (netTaxableIncome - 365000) * 0.21;
-      } else {
-        estimatedNormalTax = 57698 + (netTaxableIncome - 550000) * 0.27;
-      }
+    if (profile.isSbcApplied && profile.isSbcNaturalShareholding && profile.isSbcActiveIncome && (profile.sbcGrossIncome || grossIncome) <= sbcCap) {
+      // Dynamic Section 12E SBC Progressive Rates
+      const sbcBracket = sbcBrackets.find(b => netTaxableIncome <= b.limit) || sbcBrackets[sbcBrackets.length - 1];
+      estimatedNormalTax = sbcBracket
+        ? sbcBracket.base + Math.max(0, netTaxableIncome - sbcBracket.subtract) * sbcBracket.rate
+        : netTaxableIncome * corporateRate;
     } else {
-      // Default Corporate Tax (flat 27% standard in South Africa)
-      estimatedNormalTax = netTaxableIncome * 0.27;
+      // Dynamic Corporate Tax Rate
+      estimatedNormalTax = netTaxableIncome * corporateRate;
     }
   } else {
     // Standard normal individual tax

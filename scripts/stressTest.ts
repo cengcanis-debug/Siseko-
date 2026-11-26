@@ -27,7 +27,7 @@ import {
   scrubClientStorage 
 } from '../src/utils/popiaMasking';
 import { validateCipcRegistrationNumber, validateSarsTaxReferenceNumber } from '../src/utils/formatValidation';
-import { generateLiveTaxSnapshot, calculateSANormalTax, formatZAR } from '../src/utils/taxCalculations';
+import { DEFAULT_TAX_RULES, generateLiveTaxSnapshot, calculateSANormalTax, formatZAR } from '../src/utils/taxCalculations';
 import { RoleType, UserTaxProfile, TaxTransaction, InvoiceRecord, PendingBankTransaction, CategorizationRule } from '../src/types';
 import { 
   suggestCategoryForPendingTransaction, 
@@ -50,6 +50,18 @@ import {
 import { MockUserRepository } from '../src/services/mockUserRepository';
 import { ApiUserRepository } from '../src/services/apiUserRepository';
 import { UserRepositoryFactory, userRepository as defaultUserRepository } from '../src/services/userRepositoryFactory';
+import {
+  classifyReceiptSouthAfricanTaxLaw,
+  deriveVat201BoxForInvoice,
+  parseRawReceiptText
+} from '../src/utils/receiptTaxClassifier';
+import {
+  applyStructuredRegimePatch,
+  computeRegimeChecksum,
+  computeTaxRegimeDiff,
+  createBaselineTaxRegimeSnapshot,
+  parseGazetteAmendmentText
+} from '../src/utils/taxRegimeSync';
 import crypto from 'crypto';
 
 interface TestResult {
@@ -1451,6 +1463,495 @@ await recordAsyncTest('USER_REPOSITORY', 'getUser, updateUser, status mapping & 
   }
   if (typeof defaultUserRepository.getUser !== 'function' || typeof defaultUserRepository.updateUser !== 'function') {
     throw new Error('Default userRepository singleton must implement IUserRepository');
+  }
+});
+
+// ---------------------------------------------------------------------------
+// SUITE 20: AI OCR RECEIPT SCANNER & SOUTH AFRICAN TAX LAW CLASSIFIER
+// ---------------------------------------------------------------------------
+console.log('▶ [20/20] Executing AI OCR Receipt Scanner & SA Tax Law Classification Stress Test...');
+recordTest('RECEIPT_OCR_SA_TAX_CLASSIFIER', 'VAT Act §17/§20 gates, ITA §11/§12BA/§18A/§23 deductions, duplicates & raw parser', () => {
+  const ilitha = INITIAL_BUSINESS_ENTITIES[0];
+  const vatProfile: UserTaxProfile = {
+    ...ilitha.profile,
+    vatRegistered: true,
+    isSbcApplied: false,
+    taxBracketRate: 0.27
+  };
+
+  // Test 1: > R5,000 missing §20(4) buyer details blocks Input VAT and triggers manual review
+  const missingBuyerFields = classifyReceiptSouthAfricanTaxLaw(
+    {
+      supplierName: 'Makro Commercial Supplies (Pty) Ltd',
+      vatNumber: '4920192831',
+      invoiceNumber: 'MK-NEW-101',
+      date: '2026-11-10',
+      netAmount: 12500,
+      vatAmount: 1875,
+      totalAmount: 14375,
+      isCapitalAsset: true
+    },
+    { profile: vatProfile }
+  );
+  if (missingBuyerFields.invoiceTier !== 'FULL_TAX_INVOICE_REQUIRED' || missingBuyerFields.isVatClaimable || !missingBuyerFields.needsManualReview) {
+    throw new Error('Expected >R5,000 invoice missing §20(4) buyer details to block Input VAT and require manual review');
+  }
+
+  // Test 2: > R5,000 complete §20(4) equipment routes to VAT201 Box 14 Capital & §11(e)
+  const completeFullInvoice = classifyReceiptSouthAfricanTaxLaw(
+    {
+      supplierName: 'Makro Commercial Supplies (Pty) Ltd',
+      vatNumber: '4920192831',
+      invoiceNumber: 'MK-NEW-102',
+      date: '2026-11-10',
+      netAmount: 12500,
+      vatAmount: 1875,
+      totalAmount: 14375,
+      isCapitalAsset: true,
+      buyerCompanyName: vatProfile.name,
+      buyerAddress: '45 Protea Rd, Sandton, 2196',
+      buyerVatNumber: vatProfile.vatNumber
+    },
+    { profile: vatProfile }
+  );
+  if (!completeFullInvoice.isVatClaimable || completeFullInvoice.claimableVatAmount !== 1875 || completeFullInvoice.vat201Box !== 'BOX_14_CAPITAL') {
+    throw new Error(`Expected Box 14 claimable VAT of R1,875, got box=${completeFullInvoice.vat201Box}, vat=${completeFullInvoice.claimableVatAmount}`);
+  }
+
+  // Test 3: Fuel is Zero-Rated (0% VAT) and requires Source Code 4015 GPS logbook
+  const fuelReceipt = classifyReceiptSouthAfricanTaxLaw(
+    {
+      supplierName: 'Engen Sandton Motors',
+      vatNumber: '4410293847',
+      invoiceNumber: 'ENG-44109',
+      date: '2026-11-12',
+      totalAmount: 1245.5,
+      isFuelReceipt: true
+    },
+    { profile: vatProfile }
+  );
+  if (fuelReceipt.taxRate !== 'Zero-Rated' || fuelReceipt.isVatClaimable || fuelReceipt.claimableVatAmount !== 0) {
+    throw new Error('Fuel receipt must be Zero-Rated with R0.00 claimable VAT');
+  }
+  if (!fuelReceipt.requiredVaultEvidence.some(e => e.toLowerCase().includes('logbook'))) {
+    throw new Error('Fuel receipt must require GPS Travel Logbook in Audit Vault');
+  }
+
+  // Test 4: Entertainment denies Input VAT under §17(2)(a) and forms gross ITA §23C cost base
+  const entertainment = classifyReceiptSouthAfricanTaxLaw(
+    {
+      supplierName: 'Tashas Rosebank Restaurant',
+      vatNumber: '4820193745',
+      invoiceNumber: 'TSH-77201',
+      date: '2026-11-11',
+      netAmount: 1600,
+      vatAmount: 240,
+      totalAmount: 1840,
+      isEntertainment: true
+    },
+    { profile: vatProfile, businessUsePercentage: 100 }
+  );
+  if (entertainment.isVatClaimable || entertainment.vat201Box !== 'NOT_CLAIMABLE' || entertainment.deductibleBaseZAR !== 1840) {
+    throw new Error(`Expected §17(2)(a) entertainment VAT block & gross cost base R1840, got base=${entertainment.deductibleBaseZAR}`);
+  }
+
+  // Test 5: Passenger Motor Car denies Input VAT under §17(2)(c)
+  const motorCar = classifyReceiptSouthAfricanTaxLaw(
+    {
+      supplierName: 'Sandton Auto Dealers',
+      vatNumber: '4390182734',
+      invoiceNumber: 'CAR-2026-1',
+      date: '2026-11-08',
+      netAmount: 400000,
+      vatAmount: 60000,
+      totalAmount: 460000,
+      isMotorCar: true,
+      buyerCompanyName: vatProfile.name,
+      buyerAddress: '45 Protea Rd, Sandton, 2196',
+      buyerVatNumber: vatProfile.vatNumber
+    },
+    { profile: vatProfile }
+  );
+  if (motorCar.isVatClaimable || !motorCar.flags.some(f => f.code === 'VAT_DENIED_MOTOR_CAR')) {
+    throw new Error('Passenger motor car must deny Input VAT under VAT Act §17(2)(c)');
+  }
+
+  // Test 6: Small Asset < R7,000 qualifies for 100% §11(e) IN 47 immediate write-off
+  const smallAsset = classifyReceiptSouthAfricanTaxLaw(
+    {
+      supplierName: 'Incredible Connection',
+      vatNumber: '4510293841',
+      invoiceNumber: 'IC-55920',
+      date: '2026-11-09',
+      netAmount: 5200,
+      vatAmount: 780,
+      totalAmount: 5980,
+      isCapitalAsset: true,
+      buyerCompanyName: vatProfile.name,
+      buyerAddress: '45 Protea Rd, Sandton, 2196',
+      buyerVatNumber: vatProfile.vatNumber
+    },
+    { profile: vatProfile }
+  );
+  if (!smallAsset.sarsSection.includes('Small Asset') || smallAsset.deductiblePercentage !== 100 || smallAsset.vat201Box !== 'BOX_14_CAPITAL') {
+    throw new Error(`Expected §11(e) Small Asset 100% write-off in Box 14, got ${smallAsset.sarsSection} (${smallAsset.deductiblePercentage}%)`);
+  }
+
+  // Test 7: §12BA Solar PV (125%) vs §23(d) Penalty (0%) vs §23(a)/(b) Private (0%)
+  const solar = classifyReceiptSouthAfricanTaxLaw(
+    {
+      supplierName: 'SolarGrid Distributors',
+      vatNumber: '4120987654',
+      invoiceNumber: 'SOL-900',
+      date: '2026-11-05',
+      netAmount: 100000,
+      vatAmount: 15000,
+      totalAmount: 115000,
+      isSolarRenewable: true,
+      buyerCompanyName: vatProfile.name,
+      buyerAddress: '45 Protea Rd, Sandton, 2196',
+      buyerVatNumber: vatProfile.vatNumber
+    },
+    { profile: vatProfile }
+  );
+  if (solar.deductiblePercentage !== 125 || solar.deductibleBaseZAR !== 125000) {
+    throw new Error(`Expected §12BA 125% solar deduction (R125,000), got ${solar.deductiblePercentage}%`);
+  }
+
+  const penalty = classifyReceiptSouthAfricanTaxLaw(
+    {
+      supplierName: 'SARS',
+      invoiceNumber: 'PEN-001',
+      date: '2026-11-01',
+      totalAmount: 2500,
+      vatAmount: 0,
+      isPenaltyOrTax: true
+    },
+    { profile: vatProfile }
+  );
+  if (penalty.isDeductible || penalty.deductiblePercentage !== 0 || penalty.isVatClaimable) {
+    throw new Error('SARS penalty must be 0% deductible under ITA §23(d) and non-VAT-claimable');
+  }
+
+  const privateSpend = classifyReceiptSouthAfricanTaxLaw(
+    {
+      supplierName: 'Virgin Active Spa',
+      vatNumber: '4220193841',
+      invoiceNumber: 'VA-11',
+      date: '2026-11-02',
+      totalAmount: 920,
+      isPrivateOrDomestic: true
+    },
+    { profile: vatProfile }
+  );
+  if (privateSpend.isDeductible || privateSpend.deductiblePercentage !== 0 || privateSpend.isVatClaimable) {
+    throw new Error('Private/domestic expense must be 0% deductible under ITA §23(a)/(b)');
+  }
+
+  // Test 8: §18A PBO Donation & §11D R&D Super-Deduction
+  const pbo = classifyReceiptSouthAfricanTaxLaw({
+    supplierName: 'Gift of the Givers PBO',
+    invoiceNumber: 'PBO-18A-99',
+    totalAmount: 10000,
+    isDonationPbo: true
+  });
+  const rnd = classifyReceiptSouthAfricanTaxLaw({
+    supplierName: 'CSIR Prototype Lab',
+    vatNumber: '4660192837',
+    invoiceNumber: 'CSIR-881',
+    netAmount: 20000,
+    vatAmount: 3000,
+    totalAmount: 23000,
+    isRAndD: true,
+    buyerCompanyName: vatProfile.name,
+    buyerAddress: '45 Protea Rd, Sandton, 2196',
+    buyerVatNumber: vatProfile.vatNumber
+  });
+  if (!pbo.sarsSection.includes('18A') || rnd.deductiblePercentage !== 150) {
+    throw new Error('Expected §18A donation and §11D 150% R&D classifications');
+  }
+
+  // Test 9: Arithmetic mismatch & duplicate invoice detection
+  const badMath = classifyReceiptSouthAfricanTaxLaw({
+    supplierName: 'Vendor X',
+    vatNumber: '4111222333',
+    invoiceNumber: 'MATH-ERR-1',
+    netAmount: 1000,
+    vatAmount: 150,
+    totalAmount: 1500
+  });
+  if (badMath.mathValid || !badMath.needsManualReview) {
+    throw new Error('Arithmetic mismatch must invalidate mathValid and force manual review');
+  }
+
+  const existingInv = ilitha.invoices[0];
+  const duplicate = classifyReceiptSouthAfricanTaxLaw(
+    {
+      supplierName: existingInv.supplierName,
+      vatNumber: existingInv.vatNumber,
+      invoiceNumber: existingInv.invoiceNumber,
+      totalAmount: existingInv.totalAmount,
+      vatAmount: existingInv.vatAmount,
+      netAmount: existingInv.netAmount
+    },
+    { profile: vatProfile, existingInvoices: ilitha.invoices }
+  );
+  if (!duplicate.isDuplicate || duplicate.isVatClaimable || !duplicate.needsManualReview) {
+    throw new Error('Duplicate invoice must be flagged and blocked from Input VAT double-claim');
+  }
+
+  // Test 10: Raw receipt text parser extracts SA fields cleanly
+  const parsedSample = parseRawReceiptText([
+    'MAKRO COMMERCIAL SUPPLIES (PTY) LTD',
+    'TAX INVOICE # MK-77412',
+    'VAT Reg No: 4920192831',
+    'Date: 2026-11-10',
+    'Bill To: Ilitha Fintech Operations (Pty) Ltd',
+    'Buyer Address: 45 Protea Rd, Sandton, 2196',
+    'Buyer VAT: 4010294821',
+    'VAT (15%): R1875.00',
+    'Total Due: R14375.00'
+  ].join('\n'));
+  if (
+    parsedSample.vatNumber !== '4920192831' ||
+    parsedSample.invoiceNumber !== 'MK-77412' ||
+    parsedSample.totalAmount !== 14375 ||
+    parsedSample.vatAmount !== 1875 ||
+    parsedSample.buyerVatNumber !== '4010294821'
+  ) {
+    throw new Error(`parseRawReceiptText failed field extraction: ${JSON.stringify(parsedSample)}`);
+  }
+
+  // Test 11: Mixed-rate line-item basket (15% + 0% zero-rated foodstuffs)
+  const mixedBasket = classifyReceiptSouthAfricanTaxLaw(
+    {
+      supplierName: 'Makro Wholesale Warehouse',
+      vatNumber: '4920192831',
+      invoiceNumber: 'MK-MIX-310',
+      date: '2026-11-13',
+      totalAmount: 2800,
+      lineItems: [
+        { description: 'Office A4 Paper & Toner', amount: 2300, vatIndicator: '15%' },
+        { description: 'Staff Milk & Maize Meal', amount: 500, vatIndicator: '0%' }
+      ]
+    },
+    { profile: vatProfile }
+  );
+  if (
+    mixedBasket.taxRate !== 'Mixed' ||
+    mixedBasket.claimableVatAmount !== 300 ||
+    mixedBasket.standardRatedBaseZAR !== 2000 ||
+    mixedBasket.zeroRatedBaseZAR !== 500
+  ) {
+    throw new Error(`Mixed basket reconciliation failed: ${JSON.stringify(mixedBasket)}`);
+  }
+
+  // Test 12: Custom firm CategorizationRule matching overrides default category cleanly
+  const customRule: CategorizationRule = {
+    id: 'RULE-CLOUD-AWS',
+    name: 'Cloud SaaS Infrastructure',
+    pattern: 'aws',
+    matchType: 'contains',
+    category: 'Cloud Hosting & SaaS',
+    sarsSection: 'Section 11(a) Digital Infrastructure',
+    type: 'expense',
+    deductiblePercentage: 100,
+    priority: 100,
+    enabled: true,
+    createdAt: '2026-11-01'
+  };
+  const ruleMatched = classifyReceiptSouthAfricanTaxLaw(
+    {
+      supplierName: 'Amazon Web Services EMEA SARL',
+      vatNumber: '4720193811',
+      invoiceNumber: 'AWS-2026-88',
+      date: '2026-11-10',
+      totalAmount: 2300,
+      description: 'Monthly AWS EC2 cloud hosting'
+    },
+    { profile: vatProfile, categorizationRules: [customRule] }
+  );
+  if (
+    ruleMatched.matchedRuleName !== 'Cloud SaaS Infrastructure' ||
+    ruleMatched.category !== 'Cloud Hosting & SaaS' ||
+    ruleMatched.sarsSection !== 'Section 11(a) Digital Infrastructure'
+  ) {
+    throw new Error(`Custom CategorizationRule match failed: ${JSON.stringify(ruleMatched)}`);
+  }
+
+  // Test 13: deriveVat201BoxForInvoice consistency
+  if (
+    deriveVat201BoxForInvoice({
+      isVatClaimable: true,
+      vatAmount: 1875,
+      category: 'Equipment',
+      sarsSection: 'Section 11(e)'
+    }) !== 'BOX_14_CAPITAL'
+  ) {
+    throw new Error('Expected Equipment / §11(e) invoice to map to BOX_14_CAPITAL');
+  }
+  if (
+    deriveVat201BoxForInvoice({
+      isVatClaimable: false,
+      vatAmount: 240,
+      category: 'Client Entertainment & Meals',
+      sarsSection: 'Section 11(a)'
+    }) !== 'NOT_CLAIMABLE'
+  ) {
+    throw new Error('Expected non-claimable VAT invoice to map to NOT_CLAIMABLE');
+  }
+});
+
+// =========================================================================
+// SUITE 21: SOUTH AFRICA TAX LAW & REGIME AUTO-SYNC PROPAGATION
+// =========================================================================
+recordTest('Suite 21', 'Real-Time SA Tax Regime Parsing, Diffing & Immediate Downstream Propagation', () => {
+  // 1. Baseline snapshot & checksum integrity
+  const baseline = createBaselineTaxRegimeSnapshot();
+  const baselineChecksum = computeRegimeChecksum(DEFAULT_TAX_RULES);
+  if (
+    baseline.checksum !== baselineChecksum ||
+    baseline.rules.vatRate !== 0.15 ||
+    baseline.rules.smallAssetThresholdZAR !== 7000 ||
+    baseline.rules.fullTaxInvoiceThresholdZAR !== 5000
+  ) {
+    throw new Error(`Baseline SA tax regime snapshot mismatch: ${JSON.stringify(baseline)}`);
+  }
+
+  // 2. Parse a National Budget / SARS Gazette announcement with multi-parameter statutory changes
+  const gazetteText = [
+    'National Treasury Special Tax Regime Gazette:',
+    'Standard VAT rate increased to 16% effective immediately.',
+    'Corporate income tax rate reduced to 25%.',
+    'Primary tax rebate increased to R18,000.',
+    'Small asset immediate write-off under Section 11(e) raised to R10,000.',
+    'VAT Act Section 20(4) Full Tax Invoice threshold raised to R7,500.'
+  ].join(' ');
+
+  const parsed = parseGazetteAmendmentText(gazetteText, baseline.rules);
+  const amendedRules = applyStructuredRegimePatch(baseline.rules, parsed.patch);
+  const diffs = computeTaxRegimeDiff(baseline.rules, amendedRules);
+
+  if (
+    Math.abs(amendedRules.vatRate - 0.16) > 1e-5 ||
+    Math.abs((amendedRules.corporateTaxRate ?? 0) - 0.25) > 1e-5 ||
+    amendedRules.primaryRebate !== 18000 ||
+    amendedRules.smallAssetThresholdZAR !== 10000 ||
+    amendedRules.fullTaxInvoiceThresholdZAR !== 7500
+  ) {
+    throw new Error(`Gazette parser failed to extract updated rates: ${JSON.stringify(amendedRules)}`);
+  }
+
+  if (diffs.length < 5) {
+    throw new Error(`Expected >= 5 regime field diffs, got ${diffs.length}`);
+  }
+
+  // 3. Verify immediate propagation into calculateSANormalTax (primary rebate boost reduces tax)
+  const indBaselineTax = calculateSANormalTax(300000, baseline.rules, 35);
+  const indAmendedTax = calculateSANormalTax(300000, amendedRules, 35);
+  if (Math.abs((indBaselineTax - indAmendedTax) - (18000 - 17235)) > 0.05) {
+    throw new Error(`Expected rebate increase of R765 to reduce individual normal tax cleanly; baseline=${indBaselineTax}, amended=${indAmendedTax}`);
+  }
+
+  // 4. Verify immediate propagation into generateLiveTaxSnapshot (VAT 15%->16% and CIT 27%->25%)
+  const ilitha = INITIAL_BUSINESS_ENTITIES[0];
+  const smeNonSbcProfile: UserTaxProfile = {
+    name: 'Test Corp (Pty) Ltd',
+    entityType: 'Small Business SME (Pty Ltd)',
+    vatRegistered: true,
+    taxBracketRate: 0.27,
+    provisionalCycle: 'Cycle 1 (Aug 31)',
+    medicalAidMembers: 0,
+    hasRetirementAnnuity: false,
+    isSbcApplied: false
+  };
+  const corpTxs: TaxTransaction[] = [
+    {
+      id: 'sync-corp-inc-1',
+      date: '2026-10-01',
+      description: 'Enterprise Retainer Invoice',
+      amount: 1150000,
+      type: 'income',
+      category: 'Consulting Income',
+      vatIncluded: true,
+      vatAmount: 150000,
+      sarsSection: 'Gross Income (§1)',
+      isDeductible: false,
+      deductiblePercentage: 0,
+      taxPositionImpactZAR: 270000,
+      explanation: 'Standard rated consulting income',
+      status: 'classified'
+    },
+    {
+      id: 'sync-corp-exp-1',
+      date: '2026-10-05',
+      description: 'Data Center Hosting',
+      amount: 115000,
+      type: 'expense',
+      category: 'Hosting',
+      vatIncluded: true,
+      vatAmount: 15000,
+      sarsSection: 'Section 11(a)',
+      isDeductible: true,
+      deductiblePercentage: 100,
+      taxPositionImpactZAR: -27000,
+      explanation: 'Deductible operational spend',
+      status: 'classified'
+    }
+  ];
+  const snapBaseline = generateLiveTaxSnapshot(corpTxs, ilitha.invoices, smeNonSbcProfile, baseline.rules);
+  const snapAmended = generateLiveTaxSnapshot(corpTxs, ilitha.invoices, smeNonSbcProfile, amendedRules);
+
+  if (snapAmended.outputVatCollected <= snapBaseline.outputVatCollected) {
+    throw new Error(`Expected 16% VAT regime to raise projected outputVatCollected (${snapBaseline.outputVatCollected} -> ${snapAmended.outputVatCollected})`);
+  }
+  if (snapAmended.estimatedNormalTax >= snapBaseline.estimatedNormalTax) {
+    throw new Error(`Expected 25% CIT regime to lower corporate estimatedNormalTax (${snapBaseline.estimatedNormalTax} -> ${snapAmended.estimatedNormalTax})`);
+  }
+
+  // 5. Verify immediate propagation into Receipt OCR Classifier (§20(4) threshold, §11(e) threshold, and 16% VAT math)
+  const vatProfile: UserTaxProfile = { ...ilitha.profile, vatRegistered: true, isSbcApplied: false };
+
+  // Under baseline R5,000 §20(4), a R6,000 invoice without buyer details is blocked; under R7,500 amended regime it passes!
+  const inv6kInput = {
+    supplierName: 'Takealot Business Supplies',
+    vatNumber: '4810293847',
+    invoiceNumber: 'TA-6000-SYNC',
+    date: '2026-11-12',
+    totalAmount: 6000
+  };
+  const inv6kBaseline = classifyReceiptSouthAfricanTaxLaw(inv6kInput, { profile: vatProfile, taxRules: baseline.rules });
+  const inv6kAmended = classifyReceiptSouthAfricanTaxLaw(inv6kInput, { profile: vatProfile, taxRules: amendedRules });
+  if (inv6kBaseline.isVatClaimable || !inv6kAmended.isVatClaimable) {
+    throw new Error(`Expected §20(4) R7,500 threshold amendment to flip R6,000 invoice claimability (baseline=${inv6kBaseline.isVatClaimable}, amended=${inv6kAmended.isVatClaimable})`);
+  }
+
+  // Under baseline R7,000 §11(e), a R9,280 gross (R8,000 net at 16% VAT) workstation is depreciated; under R10,000 it is 100% immediate write-off!
+  const assetInput = {
+    supplierName: 'Evetech Pro Systems',
+    vatNumber: '4920184719',
+    invoiceNumber: 'EV-9280-SYNC',
+    date: '2026-11-12',
+    totalAmount: 9280,
+    isCapitalAsset: true,
+    buyerCompanyName: vatProfile.name,
+    buyerAddress: '45 Protea Rd, Sandton',
+    buyerVatNumber: vatProfile.vatNumber
+  };
+  const assetBaseline = classifyReceiptSouthAfricanTaxLaw(assetInput, { profile: vatProfile, taxRules: baseline.rules });
+  const assetAmended = classifyReceiptSouthAfricanTaxLaw(assetInput, { profile: vatProfile, taxRules: amendedRules });
+  if (
+    assetBaseline.deductiblePercentage === 100 ||
+    assetAmended.deductiblePercentage !== 100 ||
+    Math.abs(assetAmended.claimableVatAmount - 1280) > 0.05
+  ) {
+    throw new Error(`Expected R10,000 §11(e) & 16% VAT amendments to update asset write-off and VAT extraction: ${JSON.stringify({ basePct: assetBaseline.deductiblePercentage, amendPct: assetAmended.deductiblePercentage, amendVat: assetAmended.claimableVatAmount })}`);
+  }
+
+  // 6. Reset baseline restores exact checksum
+  const resetBaseline = createBaselineTaxRegimeSnapshot();
+  if (resetBaseline.checksum !== baselineChecksum) {
+    throw new Error('Restored baseline checksum did not match canonical DEFAULT_TAX_RULES checksum');
   }
 });
 

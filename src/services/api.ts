@@ -1,14 +1,18 @@
 import { UserTaxProfile, TaxTransaction, InvoiceRecord } from '../types';
+import { ReceiptOcrExtractionInput } from '../utils/receiptTaxClassifier';
 
-export async function scanInvoiceOCR(imageBase64: string): Promise<Partial<InvoiceRecord>> {
+export async function scanInvoiceOCR(
+  imageBase64: string,
+  mimeType: string = 'image/jpeg'
+): Promise<ReceiptOcrExtractionInput & Partial<InvoiceRecord>> {
   const res = await fetch('/api/gemini/scan-invoice', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ imageBase64 }),
+    body: JSON.stringify({ imageBase64, mimeType }),
   });
   if (!res.ok) {
     const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.error || 'SARS Invoice OCR service unavailable. Please check system connectivity or manually enter invoice fields.');
+    throw new Error(errorData.error || 'SARS Invoice OCR service unavailable. Please check system connectivity or use the local receipt text parser.');
   }
   return await res.json();
 }
@@ -349,3 +353,67 @@ export async function evaluateRestructuringService(params: {
     };
   }
 }
+
+export async function fetchCurrentTaxRegime() {
+  const res = await fetch('/api/tax-regime/current');
+  if (!res.ok) {
+    throw new Error('Failed to load active South African tax regime snapshot.');
+  }
+  return await res.json();
+}
+
+export async function checkLiveSarsRegimeUpdates(options: {
+  autoApply?: boolean;
+  focusArea?: string;
+  force?: boolean;
+} = {}) {
+  const res = await fetch('/api/tax-regime/check-updates', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(options),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.success) {
+    const err: any = new Error(
+      data.error || 'Unable to query live SARS & National Treasury updates.'
+    );
+    err.status = res.status;
+    err.code = data.code;
+    err.retryAfterSeconds = data.retryAfterSeconds;
+    throw err;
+  }
+  return data;
+}
+
+export async function publishGazetteAmendment(payload: {
+  rawLegalText?: string;
+  patch?: any;
+  headline?: string;
+  legislationRef?: string;
+  userRole: string;
+}) {
+  const res = await fetch('/api/tax-regime/apply-gazette', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.success) {
+    throw new Error(data.error || 'Failed to publish Gazette amendment.');
+  }
+  return data;
+}
+
+export async function resetBaselineTaxRegime(userRole: string) {
+  const res = await fetch('/api/tax-regime/reset-baseline', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ userRole }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.success) {
+    throw new Error(data.error || 'Failed to reset baseline tax regime.');
+  }
+  return data;
+}
+
