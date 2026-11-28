@@ -62,6 +62,15 @@ import {
   createBaselineTaxRegimeSnapshot,
   parseGazetteAmendmentText
 } from '../src/utils/taxRegimeSync';
+import {
+  SARS_TAX_CODE_CATALOG,
+  resolveDefaultSarsTaxCode,
+  evaluateCategorizationWithPreAudit,
+  buildCategorizationAuditDiff,
+  promoteOverrideToCategorizationRule,
+  ManualCategorizationOverride
+} from '../src/utils/sarsTaxCodeCatalog';
+import { auditTransaction } from '../src/utils/sarsPreAuditEngine';
 import crypto from 'crypto';
 
 interface TestResult {
@@ -1952,6 +1961,153 @@ recordTest('Suite 21', 'Real-Time SA Tax Regime Parsing, Diffing & Immediate Dow
   const resetBaseline = createBaselineTaxRegimeSnapshot();
   if (resetBaseline.checksum !== baselineChecksum) {
     throw new Error('Restored baseline checksum did not match canonical DEFAULT_TAX_RULES checksum');
+  }
+});
+
+// ---------------------------------------------------------------------------
+// SUITE 22: SARS TAX CODE CATALOG, MANUAL OVERRIDE ENGINE & SECURITY HYGIENE
+// ---------------------------------------------------------------------------
+console.log('▶ [22/22] Executing SARS Tax Code Catalog, Categorization Overrides & Env Security Checks...');
+recordTest('EXPENSE_CATALOG_ENGINE', 'Catalog resolution, ITA §23/VAT §17 guardrails, pre-audit bridge & rule promotion', () => {
+  // 1. Canonical SARS catalog must cover core SA deduction & disallowed codes
+  const expectedCodes = ['4005', '4015', '4016', '4028', '4030', 'CAP-11E-SM', 'CAP-11E', 'CAP-12BA', 'NON-DED'];
+  for (const code of expectedCodes) {
+    if (!SARS_TAX_CODE_CATALOG.some(c => c.code === code)) {
+      throw new Error(`Missing canonical SARS tax code in catalog: ${code}`);
+    }
+  }
+
+  const ilitha = INITIAL_BUSINESS_ENTITIES[0];
+  const vatProfile: UserTaxProfile = { ...ilitha.profile, vatRegistered: true };
+
+  // 2. Statutory Guardrail: ITA §23(d) penalty cannot be overridden into deductible code 4005
+  const penaltyInput = {
+    supplierName: 'SARS eFiling Administrative Penalty',
+    invoiceNumber: 'SARS-PEN-2026-01',
+    date: '2026-11-15',
+    totalAmount: 2500,
+    isPenaltyOrTax: true
+  };
+  const penaltyClass = classifyReceiptSouthAfricanTaxLaw(penaltyInput, { profile: vatProfile });
+  if (penaltyClass.sarsTaxCode !== 'NON-DED') {
+    throw new Error(`Expected penalty to default to NON-DED, got ${penaltyClass.sarsTaxCode}`);
+  }
+  const illegalOverride: ManualCategorizationOverride = {
+    sarsTaxCode: '4005',
+    reasonCode: 'BUSINESS_NEXUS_VERIFIED',
+    notes: 'Attempting to reclassify SARS penalty into operating expense',
+    overriddenByRole: 'Accountant',
+    overriddenAt: new Date().toISOString()
+  };
+  const blockedDecision = evaluateCategorizationWithPreAudit(penaltyClass, illegalOverride, {
+    extraction: penaltyInput,
+    profile: vatProfile
+  });
+  if (blockedDecision.isOverridden || !blockedDecision.overrideBlockedReason || blockedDecision.effectiveSarsCode !== 'NON-DED') {
+    throw new Error('ITA §23(d) guardrail failed to block deductible override on a SARS penalty.');
+  }
+
+  // 3. VAT Act §17(2)(a) hospitality denial persists even if Income Tax code is adjusted
+  const clientMealInput = {
+    supplierName: 'Harbour Grill Business Lunch',
+    vatNumber: '4820194822',
+    invoiceNumber: 'HG-2026-771',
+    date: '2026-11-15',
+    totalAmount: 1150,
+    isEntertainment: true,
+    description: 'Client advisory strategy lunch'
+  };
+  const mealClass = classifyReceiptSouthAfricanTaxLaw(clientMealInput, { profile: vatProfile });
+  const mealOverride: ManualCategorizationOverride = {
+    sarsTaxCode: '4005',
+    deductiblePercentage: 100,
+    reasonCode: 'BUSINESS_NEXUS_VERIFIED',
+    notes: 'Verified direct client consulting engagement per meeting minutes',
+    overriddenByRole: 'Owner',
+    overriddenAt: new Date().toISOString()
+  };
+  const mealDecision = evaluateCategorizationWithPreAudit(mealClass, mealOverride, {
+    extraction: clientMealInput,
+    profile: vatProfile
+  });
+  if (!mealDecision.isOverridden || mealDecision.classification.isVatClaimable || mealDecision.classification.claimableVatAmount !== 0) {
+    throw new Error('VAT Act §17(2)(a) entertainment VAT denial must persist under manual Income Tax override.');
+  }
+  if (!mealDecision.overrideBlockedReason) {
+    throw new Error('Expected statutory VAT retention notice when overriding entertainment supply to 4005.');
+  }
+
+  // 4. Mixed-basket lineItemAllocations + Immutable Diff + Rule Promotion
+  const mixedInput = {
+    supplierName: 'Makro Commercial (Pty) Ltd',
+    vatNumber: '4481029384',
+    invoiceNumber: 'MK-2026-8841',
+    date: '2026-11-15',
+    totalAmount: 1350,
+    lineItems: [
+      { description: 'Office Printer Toner Cartridges', amount: 1150, vatIndicator: '15%' as const },
+      { description: 'Basic Foodstuffs (Zero-Rated Milk & Maize)', amount: 200, vatIndicator: '0%' as const }
+    ]
+  };
+  const mixedClass = classifyReceiptSouthAfricanTaxLaw(mixedInput, { profile: vatProfile });
+  if (!mixedClass.lineItemAllocations || mixedClass.lineItemAllocations.length !== 2) {
+    throw new Error(`Expected 2 lineItemAllocations for mixed receipt, got ${mixedClass.lineItemAllocations?.length}`);
+  }
+  if (Math.abs(mixedClass.lineItemAllocations[0].vatAmountZAR - 150) > 0.05 || mixedClass.lineItemAllocations[1].vatAmountZAR !== 0) {
+    throw new Error(`Mixed-basket line-item VAT split mismatch: ${JSON.stringify(mixedClass.lineItemAllocations)}`);
+  }
+
+  const reclassOverride: ManualCategorizationOverride = {
+    sarsTaxCode: '4030',
+    deductiblePercentage: 100,
+    reasonCode: 'CLIENT_SPECIFIC_RULING',
+    notes: 'Recurring IT infrastructure & managed software support vendor',
+    overriddenByRole: 'Accountant',
+    overriddenAt: new Date().toISOString()
+  };
+  const nextDecision = evaluateCategorizationWithPreAudit(mixedClass, reclassOverride, {
+    extraction: mixedInput,
+    profile: vatProfile
+  });
+  const diff = buildCategorizationAuditDiff({
+    extraction: mixedInput,
+    previous: mixedClass,
+    next: nextDecision,
+    reasonCode: 'CLIENT_SPECIFIC_RULING',
+    notes: reclassOverride.notes,
+    actorRole: 'Accountant',
+    actorName: 'V Zenzile'
+  });
+  if (diff.newCode !== '4030' || diff.previousCode !== resolveDefaultSarsTaxCode(mixedClass).code) {
+    throw new Error(`Categorization diff recorded unexpected codes: ${diff.previousCode} -> ${diff.newCode}`);
+  }
+
+  const promoted = promoteOverrideToCategorizationRule('Makro Commercial (Pty) Ltd', nextDecision, []);
+  if (promoted.rule.sarsTaxCode !== '4030' || promoted.rule.pattern !== 'MAKRO COMMERCIAL') {
+    throw new Error(`Promoted firm rule mismatch: ${JSON.stringify(promoted.rule)}`);
+  }
+
+  // 5. Verify sarsPreAuditEngine dynamically respects taxRules.fullTaxInvoiceThresholdZAR
+  const raisedRules = applyStructuredRegimePatch(DEFAULT_TAX_RULES, { fullTaxInvoiceThresholdZAR: 7500 });
+  const preAuditRes = auditTransaction(
+    { id: 'tx-dyn-1', date: '2026-11-15', description: 'Cloud Server Credit', amount: 6500, category: 'Cloud Hosting & SaaS', sarsSection: 'Section 11(a)', sarsTaxCode: '4030', vatIncluded: true, vatAmount: 847.83 },
+    vatProfile,
+    ['LOGBOOK_789'],
+    raisedRules
+  );
+  if (preAuditRes.riskScore > 25) {
+    throw new Error(`Expected low pre-audit riskScore with valid invoice & raised threshold, got ${preAuditRes.riskScore}`);
+  }
+
+  // 6. Verify empty environment defaults contain no hardcoded passwords/secrets and fail production validation safely
+  const emptySandboxConfig = loadAppConfig({});
+  if (emptySandboxConfig.databaseUrl.includes('secure_password') || emptySandboxConfig.sessionSecret.includes('default-sandbox')) {
+    throw new Error('loadAppConfig({}) must not embed hardcoded fallback passwords or session secrets.');
+  }
+  const emptyProdConfig = loadAppConfig({ TAX_ENV: 'production', SARS_SIMULATION: 'false' });
+  const emptyProdReport = validateEnvironment(emptyProdConfig);
+  if (emptyProdReport.isValid || emptyProdReport.warnings.length < 3) {
+    throw new Error('Production environment validation must flag missing DATABASE_URL, SESSION_SECRET, and AES_KEY.');
   }
 });
 

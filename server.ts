@@ -7,7 +7,7 @@ import crypto from 'crypto';
 import net from 'net';
 import https from 'https';
 import fs from 'fs';
-import { spawn, exec, execSync } from 'child_process';
+import { spawn, execFile, execFileSync } from 'child_process';
 import { processGPSTracks, generateSARSLogbookCSV } from './src/utils/sarsLogbook';
 import { loadAppConfig, validateEnvironment } from './src/utils/envConfig';
 import { DEFAULT_TAX_RULES, TaxRulesConfig } from './src/utils/taxCalculations';
@@ -47,22 +47,34 @@ export const sarsSecureHttpsAgent = new https.Agent({
   timeout: 10000
 });
 
-// MUST be set in AI Studio > Secrets as AES_KEY (base64 32 bytes)
+// MUST be set in AI Studio > Secrets as AES_KEY (base64 32 bytes or 32+ char UTF-8 secret)
 const ALGO = 'aes-256-gcm';
 
-let _serverFallbackAesKey: Buffer | null = null;
+let _ephemeralSandboxAesKey: Buffer | null = null;
 function getAesKey(): Buffer {
-  const AES_KEY_B64 = process.env.AES_KEY;
-  if (AES_KEY_B64) {
+  const rawKey = (process.env.AES_KEY || process.env.POPIA_ENCRYPTION_KEY || '').trim();
+  if (rawKey) {
     try {
-      const buf = Buffer.from(AES_KEY_B64, 'base64');
-      if (buf.length === 32) return buf;
+      const b64 = Buffer.from(rawKey, 'base64');
+      if (b64.length === 32) return b64;
     } catch {}
+    if (Buffer.byteLength(rawKey, 'utf8') >= 32) {
+      return crypto.createHash('sha256').update(rawKey, 'utf8').digest();
+    }
   }
-  if (!_serverFallbackAesKey) {
-    _serverFallbackAesKey = crypto.createHash('sha256').update('zatax-server-aes-salt-2026').digest();
+  if (IS_PRODUCTION_MODE) {
+    throw new Error('AES_KEY or POPIA_ENCRYPTION_KEY environment secret is required in production mode.');
   }
-  return _serverFallbackAesKey;
+  if (!_ephemeralSandboxAesKey) {
+    _ephemeralSandboxAesKey = crypto.randomBytes(32);
+  }
+  return _ephemeralSandboxAesKey;
+}
+
+function extractCallerRole(req: express.Request): string {
+  const headerRole = req.headers['x-user-role'];
+  const bodyRole = req.body && (req.body.userRole || req.body.role);
+  return String(headerRole || bodyRole || '').trim();
 }
 
 // ENCRYPT for storage in data/students.json / DB
@@ -256,14 +268,20 @@ app.post('/api/popia/encrypt', publicDataRateLimiter, (req, res) => {
   }
 });
 
-// DECRYPT - only Senior Practitioner role, never Bookkeeper
+// DECRYPT - only Owner, Accountant, or Senior Practitioner role, never Bookkeeper/Auditor/anonymous
 app.post('/api/popia/decrypt', publicDataRateLimiter, (req, res) => {
   try {
-    const role = (req.headers['x-user-role'] || req.body?.role || 'Senior Practitioner').toString();
-    if (role.toLowerCase() === 'bookkeeper') {
+    const role = extractCallerRole(req);
+    const normalizedRole = role.toLowerCase();
+    const isAuthorizedRole =
+      normalizedRole === 'owner' ||
+      normalizedRole === 'accountant' ||
+      normalizedRole === 'senior practitioner';
+
+    if (!isAuthorizedRole) {
       return res.status(403).json({
         success: false,
-        error: 'Access Denied under POPIA Section 19: Only Senior Practitioner role may decrypt raw PII. Bookkeeper role is restricted to masked records.'
+        error: 'Access Denied under POPIA Section 19: Only authorized Senior Practitioner, Owner, or Accountant roles may decrypt raw PII.'
       });
     }
 
@@ -2072,11 +2090,18 @@ function calculateIndividualTax2026(taxableIncome: number): { baseTax: number; m
 // API Endpoint 8: Runway Cockpit Metrics Backend Route
 app.get('/api/v1/admin/metrics', authRateLimiter, (req, res) => {
   try {
-    const db_connections_override = req.query.db_connections_override ? parseInt(req.query.db_connections_override as string) : undefined;
-    const storage_gb_override = req.query.storage_gb_override ? parseFloat(req.query.storage_gb_override as string) : undefined;
+    const rawConn = req.query.db_connections_override !== undefined ? Number(req.query.db_connections_override) : undefined;
+    const rawStorage = req.query.storage_gb_override !== undefined ? Number(req.query.storage_gb_override) : undefined;
 
-    const connections = db_connections_override !== undefined ? db_connections_override : 14;
-    const storageGb = storage_gb_override !== undefined ? storage_gb_override : 45.5;
+    if (rawConn !== undefined && (!Number.isFinite(rawConn) || rawConn < 0 || rawConn > 5000)) {
+      return res.status(400).json({ error: 'db_connections_override must be between 0 and 5000.' });
+    }
+    if (rawStorage !== undefined && (!Number.isFinite(rawStorage) || rawStorage < 0 || rawStorage > 100000)) {
+      return res.status(400).json({ error: 'storage_gb_override must be between 0 and 100000.' });
+    }
+
+    const connections = rawConn !== undefined ? Math.floor(rawConn) : 14;
+    const storageGb = rawStorage !== undefined ? rawStorage : 45.5;
 
     const counts = { lite: 42, pro: 18, wealth: 5 };
     const mrr = (counts.lite * 99.0) + (counts.pro * 450.0) + (counts.wealth * 2499.0);
@@ -2606,12 +2631,33 @@ app.post('/api/restructuring/evaluate', aiRateLimiter, async (req, res) => {
 });
 
 // Real SARS Connect:Direct / EDI Test Node TCP Socket Probe API
+const ALLOWED_EDI_HOSTS = new Set([
+  '127.0.0.1',
+  'localhost',
+  'sars-edi-gateway.govtech.internal',
+  'edi-sandbox.sars.gov.za',
+  'sarsqa',
+  appEnv.sarsEdiHost.toLowerCase(),
+]);
+const ALLOWED_EDI_PORTS = new Set([443, 1364, appEnv.sarsEdiPort]);
+
 app.post('/api/sars-gateway/test-node-socket', publicDataRateLimiter, async (req, res) => {
   const host = typeof req.body.host === 'string' && req.body.host.trim() ? req.body.host.trim() : (process.env.SARS_EDI_HOST || '127.0.0.1');
-  const port = typeof req.body.port === 'number' && req.body.port > 0 ? req.body.port : Number(process.env.SARS_EDI_PORT || 1364);
+  const rawPort = typeof req.body.port === 'number' && Number.isInteger(req.body.port) && req.body.port > 0 ? req.body.port : Number(process.env.SARS_EDI_PORT || 1364);
   const timeoutMs = typeof req.body.timeoutMs === 'number' && req.body.timeoutMs > 0 && req.body.timeoutMs <= 15000 ? req.body.timeoutMs : 5000;
   const simulate = req.body.simulate === true;
   const callerIp = req.ip || req.socket.remoteAddress || '127.0.0.1';
+
+  if (!ALLOWED_EDI_HOSTS.has(host.toLowerCase()) || !ALLOWED_EDI_PORTS.has(rawPort)) {
+    console.warn(`[AUDIT-LOG][PROBE-SOCKET-BLOCKED] Caller: ${callerIp} Target: ${host}:${rawPort} Status: SOCKET_TARGET_BLOCKED`);
+    return res.status(403).json({
+      success: false,
+      reachable: false,
+      error_code: 'SOCKET_TARGET_BLOCKED',
+      message: 'Target EDI host or port is outside the permitted SARS Connect:Direct allowlist.'
+    });
+  }
+  const port = rawPort;
 
   if (simulate) {
     if (IS_PRODUCTION_MODE && !SARS_SIMULATION_PERMITTED) {
@@ -2961,7 +3007,7 @@ app.all(['/api/sars-gateway/v3', '/api/sars-gateway/v3/*'], publicDataRateLimite
           'ECDHE-RSA-AES256-GCM-SHA384'
         ].join(':'),
         honorCipherOrder: true,
-        rejectUnauthorized: IS_PRODUCTION_MODE ? true : false
+        rejectUnauthorized: true
       });
       const upstreamUrl = `https://efiling-staging.sars.gov.za/api/v3${subPath === '/' ? '' : subPath}`;
       const upstreamRes = await fetch(upstreamUrl, {
@@ -3020,6 +3066,66 @@ app.all(['/api/sars-gateway/v3', '/api/sars-gateway/v3/*'], publicDataRateLimite
 });
 
 // SARS eFiling v3 HTTP / DNS Probe Endpoint
+function isAllowedSarsProbeUrl(rawUrl: string, serverPort: number): { allowed: boolean; resolvedUrl?: string; isLocalProxy?: boolean; reason?: string } {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    return { allowed: true, resolvedUrl: 'https://efiling-staging.sars.gov.za/api/v3', isLocalProxy: false };
+  }
+  if (trimmed.startsWith('/')) {
+    if (!trimmed.startsWith('/api/sars-gateway/')) {
+      return { allowed: false, reason: 'Relative probe paths must target /api/sars-gateway/.' };
+    }
+    return { allowed: true, resolvedUrl: `http://127.0.0.1:${serverPort}${trimmed}`, isLocalProxy: true };
+  }
+  const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  let parsed: URL;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    return { allowed: false, reason: 'Malformed probe URL.' };
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    return { allowed: false, reason: 'Only HTTP/HTTPS schemes are permitted.' };
+  }
+  const host = parsed.hostname.toLowerCase();
+  // Explicitly block cloud metadata, private RFC1918, and IPv6 local targets
+  if (
+    host === '169.254.169.254' ||
+    host.startsWith('169.254.') ||
+    host.startsWith('10.') ||
+    host.startsWith('192.168.') ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+    host === '::1' ||
+    host === '[::1]' ||
+    host.startsWith('fc') ||
+    host.startsWith('fd') ||
+    host.startsWith('fe80')
+  ) {
+    return { allowed: false, reason: 'Private, loopback, and metadata IP ranges are blocked.' };
+  }
+  if (host === '127.0.0.1' || host === 'localhost') {
+    if (parsed.port === String(serverPort) && parsed.pathname.startsWith('/api/sars-gateway/')) {
+      return { allowed: true, resolvedUrl: parsed.toString(), isLocalProxy: true };
+    }
+    return { allowed: false, reason: 'Loopback probes are restricted to the local SARS gateway proxy.' };
+  }
+  let configuredHost = '';
+  try {
+    configuredHost = new URL(appEnv.sarsApiEndpoint).hostname.toLowerCase();
+  } catch {}
+  const allowedHosts = new Set([
+    'efiling-staging.sars.gov.za',
+    'efiling.sars.gov.za',
+    'sandbox.sars.gov.za',
+    'edi-sandbox.sars.gov.za',
+    ...(configuredHost ? [configuredHost] : []),
+  ]);
+  if (!allowedHosts.has(host)) {
+    return { allowed: false, reason: `Host "${host}" is not in the permitted SARS gateway allowlist.` };
+  }
+  return { allowed: true, resolvedUrl: parsed.toString(), isLocalProxy: false };
+}
+
 app.post('/api/sars-gateway/probe-http', publicDataRateLimiter, async (req, res) => {
   const rawTargetUrl = typeof req.body.url === 'string' && req.body.url.trim() 
     ? req.body.url.trim() 
@@ -3028,28 +3134,18 @@ app.post('/api/sars-gateway/probe-http', publicDataRateLimiter, async (req, res)
   const callerIp = req.ip || req.socket.remoteAddress || '127.0.0.1';
   const targetUrl = rawTargetUrl;
 
-  // Resolve relative URLs (e.g. '/api/sars-gateway/v3') against the local running server instance
-  let resolvedFetchUrl: string;
-  let isLocalProxy = false;
-  if (targetUrl.startsWith('/')) {
-    resolvedFetchUrl = `http://127.0.0.1:${PORT}${targetUrl}`;
-    isLocalProxy = true;
-  } else if (/^https?:\/\//i.test(targetUrl)) {
-    resolvedFetchUrl = targetUrl;
-    if (resolvedFetchUrl.includes(`127.0.0.1:${PORT}`) || resolvedFetchUrl.includes(`localhost:${PORT}`)) {
-      isLocalProxy = true;
-    }
-  } else {
-    resolvedFetchUrl = `https://${targetUrl}`;
+  const probeCheck = isAllowedSarsProbeUrl(targetUrl, PORT);
+  if (!probeCheck.allowed || !probeCheck.resolvedUrl) {
+    console.warn(`[AUDIT-LOG][PROBE-HTTP-BLOCKED] Caller: ${callerIp} Target: ${targetUrl} Status: SSRF_TARGET_BLOCKED`);
+    return res.status(403).json({
+      success: false,
+      reachable: false,
+      error_code: 'SSRF_TARGET_BLOCKED',
+      message: probeCheck.reason || 'Probe target blocked by server egress allowlist.',
+    });
   }
-
-  // Guard against malformed URLs to prevent ERR_INVALID_URL
-  try {
-    new URL(resolvedFetchUrl);
-  } catch {
-    resolvedFetchUrl = `http://127.0.0.1:${PORT}/api/sars-gateway/v3`;
-    isLocalProxy = true;
-  }
+  const resolvedFetchUrl = probeCheck.resolvedUrl;
+  const isLocalProxy = Boolean(probeCheck.isLocalProxy);
 
   if (simulate) {
     if (IS_PRODUCTION_MODE && !SARS_SIMULATION_PERMITTED) {
@@ -3202,13 +3298,17 @@ app.get('/api/repo-health/check', publicDataRateLimiter, async (req, res) => {
 
   let owner = String(req.query.owner || '').trim();
   let repo = String(req.query.repo || '').trim();
+  const safeGitSlug = /^[A-Za-z0-9_.-]{1,100}$/;
+  if ((owner && !safeGitSlug.test(owner)) || (repo && !safeGitSlug.test(repo))) {
+    return res.status(400).json({ success: false, error: 'Invalid GitHub owner or repository name format.' });
+  }
 
   // 1. If GITHUB_REPO env var is set, use it if owner/repo not passed via query
   const envGithubRepo = (process.env.GITHUB_REPO || '').trim();
   if (envGithubRepo && (!owner || !repo)) {
     const clean = envGithubRepo.replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '');
     const parts = clean.split('/');
-    if (parts.length === 2 && parts[0] && parts[1]) {
+    if (parts.length === 2 && safeGitSlug.test(parts[0]) && safeGitSlug.test(parts[1])) {
       if (!owner) owner = parts[0];
       if (!repo) repo = parts[1];
     }
@@ -3216,7 +3316,7 @@ app.get('/api/repo-health/check', publicDataRateLimiter, async (req, res) => {
 
   // 2. If not explicitly provided, detect from git remote origin if available
   try {
-    const originUrl = execSync('git remote get-url origin', { cwd: process.cwd(), encoding: 'utf8', timeout: 2000 }).trim();
+    const originUrl = execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: process.cwd(), encoding: 'utf8', timeout: 2000 }).trim();
     const match = originUrl.match(/github\.com[:/]([^/]+)\/([^/.]+)(?:\.git)?/);
     if (match) {
       if (!owner) owner = match[1];
@@ -3295,8 +3395,8 @@ app.get('/api/repo-health/check', publicDataRateLimiter, async (req, res) => {
   let gitLocalError: string | null = null;
 
   try {
-    localSha = execSync('git rev-parse HEAD', { cwd: process.cwd(), encoding: 'utf8', timeout: 3000 }).trim();
-    localBranch = execSync('git rev-parse --abbrev-ref HEAD', { cwd: process.cwd(), encoding: 'utf8', timeout: 3000 }).trim();
+    localSha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: process.cwd(), encoding: 'utf8', timeout: 3000 }).trim();
+    localBranch = execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: process.cwd(), encoding: 'utf8', timeout: 3000 }).trim();
   } catch (err: any) {
     gitLocalError = err.message;
   }
@@ -3413,35 +3513,45 @@ app.get('/api/students', publicDataRateLimiter, (req, res) => {
 });
 
 app.post('/api/students', express.json(), (req, res) => {
+  const callerRole = extractCallerRole(req);
+  if (callerRole !== 'Owner' && callerRole !== 'Accountant') {
+    return res.status(403).json({
+      success: false,
+      error: `Access Denied: Role "${callerRole || 'Unknown'}" cannot create trainee records.`
+    });
+  }
   ensureStudentsTableExists();
   try {
     const { fullName, email, saIdNumber, qualification, institution, studentNumber } = req.body;
-    if (!fullName || !email) {
+    if (!fullName || !email || typeof fullName !== 'string' || typeof email !== 'string') {
       return res.status(400).json({ success: false, error: 'Full name and email are required' });
     }
     const raw = fs.readFileSync(STUDENTS_FILE_PATH, 'utf8');
     const students = JSON.parse(raw);
 
-    // On disk: iv:tag:cipher encrypted PII per POPIA Section 19
-    let storedEmail = String(email).trim();
+    // On disk: iv:tag:cipher encrypted email or masked placeholder per POPIA Section 19 (never plaintext fullName/email)
+    let storedEmail = email.trim();
     try {
       if (!storedEmail.includes(':')) {
         storedEmail = encryptPII(storedEmail);
       }
     } catch {
-      // If AES_KEY env is not configured, fall back to safe masked form on disk
       storedEmail = maskEmail(storedEmail);
     }
 
+    const safeStudentId =
+      typeof studentNumber === 'string' && /^[A-Za-z0-9._-]{1,40}$/.test(studentNumber.trim())
+        ? studentNumber.trim()
+        : `STU-2026-${String(students.length + 1).padStart(3, '0')}`;
+
     const newStudent = {
-      id: studentNumber || `STU-2026-${String(students.length + 1).padStart(3, '0')}`,
-      studentNumber: studentNumber || `STU-2026-${String(students.length + 1).padStart(3, '0')}`,
-      fullName: String(fullName).trim(), // store minimized in file, or raw for masking
-      name: maskName(String(fullName).trim()), // minimized name (e.g. S Dlamini)
-      email: storedEmail, // <-- on disk: iv:tag:cipher
+      id: safeStudentId,
+      studentNumber: safeStudentId,
+      name: maskName(fullName.trim()),
+      email: storedEmail,
       saIdNumber: saIdNumber ? maskSAId(String(saIdNumber)) : '[SA ID MASKED]',
-      qualification: String(qualification || 'POPIA Minimized').trim(),
-      institution: String(institution || 'Independent Regulatory Academy').trim(),
+      qualification: String(qualification || 'POPIA Minimized').trim().slice(0, 120),
+      institution: String(institution || 'Independent Regulatory Academy').trim().slice(0, 120),
       enrolledDate: new Date().toISOString().split('T')[0],
       status: 'Active'
     };
@@ -3458,9 +3568,19 @@ app.post('/api/students', express.json(), (req, res) => {
 });
 
 app.delete('/api/students/:id', (req, res) => {
+  const callerRole = extractCallerRole(req);
+  if (callerRole !== 'Owner' && callerRole !== 'Accountant') {
+    return res.status(403).json({
+      success: false,
+      error: `Access Denied: Role "${callerRole || 'Unknown'}" cannot delete trainee records.`
+    });
+  }
   ensureStudentsTableExists();
   try {
-    const targetId = req.params.id;
+    const targetId = String(req.params.id || '').trim();
+    if (!/^[A-Za-z0-9._-]{1,64}$/.test(targetId)) {
+      return res.status(400).json({ success: false, error: 'Invalid student identifier format.' });
+    }
     const raw = fs.readFileSync(STUDENTS_FILE_PATH, 'utf8');
     let students = JSON.parse(raw);
     const beforeCount = students.length;
@@ -3476,34 +3596,50 @@ app.delete('/api/students/:id', (req, res) => {
   }
 });
 
-// 3. Button: "Ping & Maintain All Repos" -> Actually runs `git fetch`!
-//    Never outputs fake "[19:06:12] ✓ 8/8 nodes". Captures real terminal stdout/stderr.
+// 3. Button: "Ping & Maintain All Repos" -> Executes parameterized git fetch safely (no shell)
 app.post('/api/repo-health/ping-maintain', express.json(), (req, res) => {
-  if (process.env.NODE_ENV === 'production') {
+  if (IS_PRODUCTION_MODE || process.env.NODE_ENV === 'production') {
     return res.status(403).json({ success: false, error: 'git fetch execution is disabled in production environment.' });
   }
+  const callerRole = extractCallerRole(req);
+  if (callerRole !== 'Owner' && callerRole !== 'Accountant') {
+    return res.status(403).json({ success: false, error: `Access Denied: Role "${callerRole || 'Unknown'}" cannot execute repository maintenance.` });
+  }
   const startTime = Date.now();
-  const remoteUrl = typeof req.body?.remoteUrl === 'string' ? req.body.remoteUrl.trim() : null;
-  const remoteName = typeof req.body?.remoteName === 'string' ? req.body.remoteName.trim() : 'origin';
+  const rawRemoteUrl = typeof req.body?.remoteUrl === 'string' ? req.body.remoteUrl.trim() : '';
+  const rawRemoteName = typeof req.body?.remoteName === 'string' ? req.body.remoteName.trim() : 'origin';
 
-  const cmd = remoteUrl 
-    ? `git fetch ${remoteUrl} --depth=1 --verbose` 
-    : `git fetch ${remoteName} --depth=1 --verbose`;
+  const safeRemoteNameRegex = /^[A-Za-z0-9._-]{1,64}$/;
+  const safeGithubUrlRegex = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\.git)?$/;
 
-  exec(cmd, { cwd: process.cwd(), timeout: 10000 }, (error, stdout, stderr) => {
+  let targetArg = '';
+  if (rawRemoteUrl) {
+    if (!safeGithubUrlRegex.test(rawRemoteUrl)) {
+      return res.status(400).json({ success: false, error: 'Invalid remoteUrl format (must be an https://github.com/owner/repo URL).' });
+    }
+    targetArg = rawRemoteUrl;
+  } else {
+    if (!safeRemoteNameRegex.test(rawRemoteName) || rawRemoteName.startsWith('-')) {
+      return res.status(400).json({ success: false, error: 'Invalid remoteName format.' });
+    }
+    targetArg = rawRemoteName;
+  }
+
+  const args = ['fetch', targetArg, '--depth=1', '--verbose'];
+  execFile('git', args, { cwd: process.cwd(), timeout: 10000 }, (error, stdout, stderr) => {
     const latencyMs = Date.now() - startTime;
     res.json({
-      commandExecuted: cmd,
+      commandExecuted: `git ${args.join(' ')}`,
       realExecution: true,
       success: !error,
-      exitCode: error ? (error.code || 1) : 0,
+      exitCode: error ? (typeof (error as any).code === 'number' ? (error as any).code : 1) : 0,
       latencyMs,
       timestamp: new Date().toISOString(),
       stdout: stdout || '',
       stderr: stderr || (error ? error.message : ''),
       rawOutput: [stdout, stderr].filter(Boolean).join('\n') || 'git fetch completed with no output.',
       terminalSummary: error 
-        ? `[ERROR] git fetch exited with code ${error.code || 1} after ${latencyMs}ms: ${error.message}`
+        ? `[ERROR] git fetch exited with code ${(error as any).code || 1} after ${latencyMs}ms: ${error.message}`
         : `[SUCCESS] git fetch finished in ${latencyMs}ms. Remote references updated.`
     });
   });
@@ -3511,23 +3647,36 @@ app.post('/api/repo-health/ping-maintain', express.json(), (req, res) => {
 
 // Configure or update Git Remote Origin URL
 app.post('/api/repo-health/set-remote', express.json(), (req, res) => {
+  if (IS_PRODUCTION_MODE || process.env.NODE_ENV === 'production') {
+    return res.status(403).json({ success: false, error: 'git remote modification is disabled in production environment.' });
+  }
+  const callerRole = extractCallerRole(req);
+  if (callerRole !== 'Owner' && callerRole !== 'Accountant') {
+    return res.status(403).json({ success: false, error: `Access Denied: Role "${callerRole || 'Unknown'}" cannot modify git remote.` });
+  }
   const repoString = typeof req.body?.repo === 'string' ? req.body.repo.trim() : '';
   if (!repoString) {
     return res.status(400).json({ success: false, error: 'Repository target (e.g. Thato-Tha/Tax-Compliance-Advisor) required.' });
   }
 
-  let remoteUrl = repoString;
-  if (!remoteUrl.startsWith('http://') && !remoteUrl.startsWith('https://') && !remoteUrl.startsWith('git@')) {
-    remoteUrl = `https://github.com/${repoString.replace(/^\/+/, '')}.git`;
+  const slugRegex = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+  const fullHttpsRegex = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\.git)?$/;
+  let remoteUrl = '';
+  if (slugRegex.test(repoString)) {
+    remoteUrl = `https://github.com/${repoString}.git`;
+  } else if (fullHttpsRegex.test(repoString)) {
+    remoteUrl = repoString;
+  } else {
+    return res.status(400).json({ success: false, error: 'Repository target must be <owner>/<repo> or an https://github.com/<owner>/<repo> URL.' });
   }
 
   try {
     try {
-      execSync(`git remote set-url origin ${remoteUrl}`, { cwd: process.cwd() });
+      execFileSync('git', ['remote', 'set-url', 'origin', remoteUrl], { cwd: process.cwd() });
     } catch {
-      execSync(`git remote add origin ${remoteUrl}`, { cwd: process.cwd() });
+      execFileSync('git', ['remote', 'add', 'origin', remoteUrl], { cwd: process.cwd() });
     }
-    const currentOrigin = execSync('git remote get-url origin', { cwd: process.cwd(), encoding: 'utf8' }).trim();
+    const currentOrigin = execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: process.cwd(), encoding: 'utf8' }).trim();
     res.json({ success: true, remoteOrigin: currentOrigin, url: remoteUrl });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
@@ -3537,8 +3686,12 @@ app.post('/api/repo-health/set-remote', express.json(), (req, res) => {
 // 4. Button: "Zero PII on disk" -> Actually scans disk, not just prints it!
 //    Recursively walks repository files and inspects lines for unencrypted PII.
 app.post('/api/repo-health/scan-pii-disk', express.json(), (req, res) => {
-  if (process.env.NODE_ENV === 'production') {
+  if (IS_PRODUCTION_MODE || process.env.NODE_ENV === 'production') {
     return res.status(403).json({ success: false, error: 'Filesystem PII scanning is disabled in production environment.' });
+  }
+  const callerRole = extractCallerRole(req);
+  if (callerRole !== 'Owner' && callerRole !== 'Accountant' && callerRole !== 'Auditor') {
+    return res.status(403).json({ success: false, error: `Access Denied: Role "${callerRole || 'Unknown'}" cannot invoke disk PII scans.` });
   }
   const startTime = Date.now();
   const targetExtensions = ['.ts', '.tsx', '.js', '.jsx', '.json', '.py', '.txt', '.md'];
@@ -3752,7 +3905,7 @@ app.post('/api/v1/audit/webhooks/billing', express.json(), (req, res) => {
 app.get('/api/audit-pack/generate', publicDataRateLimiter, (req, res) => {
   try {
     const scriptPath = path.join(process.cwd(), 'scripts', 'generate_audit_pack.py');
-    const stdout = execSync(`python3 "${scriptPath}"`, { cwd: process.cwd(), encoding: 'utf8', timeout: 15000 });
+    const stdout = execFileSync('python3', [scriptPath], { cwd: process.cwd(), encoding: 'utf8', timeout: 15000 });
     
     const stagingDir = path.join(process.cwd(), 'audit_pack_staging');
     const repoHealth = JSON.parse(fs.readFileSync(path.join(stagingDir, 'repo-health.json'), 'utf8'));
@@ -3788,7 +3941,7 @@ app.get(['/api/download-audit-pack', '/audit-pack-20260516.zip', '/api/audit-pac
   if (!fs.existsSync(zipPath)) {
     try {
       const scriptPath = path.join(process.cwd(), 'scripts', 'generate_audit_pack.py');
-      execSync(`python3 "${scriptPath}"`, { cwd: process.cwd(), encoding: 'utf8', timeout: 15000 });
+      execFileSync('python3', [scriptPath], { cwd: process.cwd(), encoding: 'utf8', timeout: 15000 });
     } catch (e: any) {
       return res.status(500).json({ error: 'Failed to generate audit pack: ' + e.message });
     }
@@ -3806,7 +3959,7 @@ app.get('/api/audit-pack/manifest', publicDataRateLimiter, (req, res) => {
   if (!fs.existsSync(path.join(stagingDir, 'repo-health.json')) || !fs.existsSync(zipPath)) {
     try {
       const scriptPath = path.join(process.cwd(), 'scripts', 'generate_audit_pack.py');
-      execSync(`python3 "${scriptPath}"`, { cwd: process.cwd(), encoding: 'utf8', timeout: 15000 });
+      execFileSync('python3', [scriptPath], { cwd: process.cwd(), encoding: 'utf8', timeout: 15000 });
     } catch (e: any) {
       return res.status(500).json({ error: 'Failed to generate audit pack manifest: ' + e.message });
     }
@@ -3857,10 +4010,31 @@ app.post('/api/vat/calculate-and-lodge', authRateLimiter, express.json(), async 
       action = 'calculate' // 'calculate' | 'lodge'
     } = req.body;
 
+    const numericFields = [
+      Number(standardRatedSupplies),
+      Number(zeroRatedSupplies),
+      Number(exemptSupplies),
+      Number(inputCapitalGoods),
+      Number(inputOperationalGoods),
+      Number(apportionmentRatio),
+      Number(badDebtRelief),
+      Number(customsVatPaid),
+    ];
+    if (numericFields.some(v => !Number.isFinite(v) || v < 0)) {
+      return res.status(400).json({
+        success: false,
+        error: 'All VAT201 supply and input tax amounts must be finite non-negative numbers.'
+      });
+    }
+
+    const activeVatRate = activeSaTaxRegime.rules.vatRate ?? 0.15;
+    const activeVatPctLabel = `${Number((activeVatRate * 100).toFixed(2))}%`;
+    const activeInvoiceThreshold = activeSaTaxRegime.rules.fullTaxInvoiceThresholdZAR ?? 5000;
+
     const cleanVat = String(vatRegistrationNumber).replace(/\D/g, '');
     const isVatNumberValid = cleanVat.length === 10 && cleanVat.startsWith('4');
 
-    const outputStandardVat = Math.round(Number(standardRatedSupplies) * 0.15 * 100) / 100;
+    const outputStandardVat = Math.round(Number(standardRatedSupplies) * activeVatRate * 100) / 100;
     const totalSupplies = Number(standardRatedSupplies) + Number(zeroRatedSupplies) + Number(exemptSupplies);
     const totalOutputTax = outputStandardVat;
 
@@ -3875,14 +4049,14 @@ app.post('/api/vat/calculate-and-lodge', authRateLimiter, express.json(), async 
     const invoiceComplianceRequirements = [
       { id: 1, requirement: 'Prominent words "TAX INVOICE" or "VAT INVOICE"', compliant: true },
       { id: 2, requirement: 'Supplier legal name, physical address & VAT number', compliant: isVatNumberValid },
-      { id: 3, requirement: 'Recipient name, address & VAT number (mandatory for supplies > R5,000)', compliant: true },
+      { id: 3, requirement: `Recipient name, address & VAT number (mandatory for supplies > R${activeInvoiceThreshold.toLocaleString()})`, compliant: true },
       { id: 4, requirement: 'Individual serialized invoice number', compliant: true },
       { id: 5, requirement: 'Date of invoice issue', compliant: true },
       { id: 6, requirement: 'Accurate description of goods or services supplied', compliant: true },
       { id: 7, requirement: 'Quantity or volume of goods or services', compliant: true },
-      { id: 8, requirement: 'Value of supply & VAT amount charged at 15%', compliant: true },
+      { id: 8, requirement: `Value of supply & VAT amount charged at ${activeVatPctLabel}`, compliant: true },
       { id: 9, requirement: 'Total consideration in South African Rands (ZAR)', compliant: true },
-      { id: 10, requirement: 'Explicit statement showing standard 15% VAT rate applied', compliant: true }
+      { id: 10, requirement: `Explicit statement showing standard ${activeVatPctLabel} VAT rate applied`, compliant: true }
     ];
 
     if (action === 'lodge') {
@@ -4035,7 +4209,7 @@ app.get('/api/vat/refund/claims', authRateLimiter, async (req, res) => {
         vatActReference: 'Value-Added Tax Act No. 89 of 1991 (Sections 44 & 45)',
         taaReference: 'Tax Administration Act No. 28 of 2011 (Sections 190 & 191)',
         statutoryRefundWindow: '21 Business Days',
-        prescribedRateAnnual: 11.75
+        prescribedRateAnnual: activeSaTaxRegime.rules.prescribedInterestRateAnnual ?? 11.75
       }
     });
   } catch (err: any) {
@@ -4045,17 +4219,29 @@ app.get('/api/vat/refund/claims', authRateLimiter, async (req, res) => {
 
 app.post('/api/vat/refund/calculate', authRateLimiter, express.json(), async (req, res) => {
   try {
+    const activePrescribedRate = activeSaTaxRegime.rules.prescribedInterestRateAnnual ?? 11.75;
     const {
       refundAmount = 0,
       lodgedDate = new Date().toISOString().split('T')[0],
-      prescribedRateAnnual = 11.75,
+      prescribedRateAnnual = activePrescribedRate,
       incomeTaxDebt = 0,
       payeDebt = 0
     } = req.body;
 
-    const principal = Math.max(0, Number(refundAmount));
-    const rate = Math.max(0, Number(prescribedRateAnnual));
+    const rawRefund = Number(refundAmount);
+    const rawRate = Number(prescribedRateAnnual);
+    const rawIncomeDebt = Number(incomeTaxDebt);
+    const rawPayeDebt = Number(payeDebt);
+    if (![rawRefund, rawRate, rawIncomeDebt, rawPayeDebt].every(n => Number.isFinite(n) && n >= 0)) {
+      return res.status(400).json({ success: false, error: 'Refund amounts and rates must be finite non-negative numbers.' });
+    }
+
+    const principal = Math.max(0, rawRefund);
+    const rate = Math.max(0, rawRate);
     const lodged = new Date(lodgedDate);
+    if (Number.isNaN(lodged.getTime())) {
+      return res.status(400).json({ success: false, error: 'Invalid lodgedDate format.' });
+    }
     const today = new Date();
 
     // Calculate business days
@@ -4122,11 +4308,31 @@ app.post('/api/vat/refund/claim', authRateLimiter, express.json(), async (req, r
       refundAmount = 0,
       bankName = 'First National Bank',
       bankAccountMasked = '•••• •••• 4821',
-      userRole = 'Owner'
-    } = req.body;
+      canApproveSubmissions = false
+    } = req.body || {};
+
+    const callerRole = extractCallerRole(req);
+    const isAuthorized =
+      callerRole === 'Owner' ||
+      callerRole === 'Accountant' ||
+      (callerRole === 'Custom' && Boolean(canApproveSubmissions));
+    if (!isAuthorized) {
+      return res.status(403).json({
+        success: false,
+        error: `Access Denied: Role "${callerRole || 'Unknown'}" lacks Submission Approval authority for VAT refund claims.`
+      });
+    }
+
+    const numericRefund = Number(refundAmount);
+    if (!Number.isFinite(numericRefund) || numericRefund <= 0) {
+      return res.status(400).json({ success: false, error: 'Refund claim amount must be greater than R0.' });
+    }
 
     const cleanVat = String(vatRegistrationNumber).replace(/\D/g, '');
-    const claimRef = `SARS-REF-${cleanVat || '99'}-${Date.now().toString(36).toUpperCase()}`;
+    if (cleanVat.length !== 10 || !cleanVat.startsWith('4')) {
+      return res.status(400).json({ success: false, error: 'Valid 10-digit SARS VAT number starting with 4 is required.' });
+    }
+    const claimRef = `SARS-REF-${cleanVat}-${Date.now().toString(36).toUpperCase()}`;
 
     res.json({
       success: true,
@@ -4136,7 +4342,7 @@ app.post('/api/vat/refund/claim', authRateLimiter, express.json(), async (req, r
         vatRegistrationNumber: cleanVat,
         vendorName,
         taxPeriod,
-        refundAmountZAR: Number(refundAmount),
+        refundAmountZAR: numericRefund,
         lodgedDate: new Date().toISOString().split('T')[0],
         status: 'PENDING_INITIAL_REVIEW',
         bankDetailsVerified: true,
@@ -4423,15 +4629,24 @@ app.get('/api/v1/tax-pro/practitioners', (req, res) => {
 });
 
 // Create new tax practitioner invitation
-app.post('/api/v1/tax-pro/invite', (req, res) => {
+app.post('/api/v1/tax-pro/invite', authRateLimiter, (req, res) => {
   try {
+    const callerRole = extractCallerRole(req);
+    const canManageTeam = Boolean(req.body?.canManageTeam);
+    if (callerRole !== 'Owner' && !canManageTeam) {
+      return res.status(403).json({
+        success: false,
+        error: `Access Denied: Role "${callerRole || 'Unknown'}" cannot issue Tax Practitioner mandates.`
+      });
+    }
+
     const { name, email, firm, sarsPr, body, specialization, validityDays, permissions } = req.body;
     if (!name || !email || !sarsPr) {
       return res.status(400).json({ success: false, error: 'Name, email, and SARS PR Number are mandatory.' });
     }
 
     const token = `STPC-${crypto.randomBytes(3).toString('hex').toUpperCase()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
-    const pin = Math.floor(100000 + Math.random() * 900000).toString();
+    const pin = String(crypto.randomInt(100000, 1000000));
     const days = parseInt(validityDays, 10) || 90;
     const expiresAt = new Date(Date.now() + days * 24 * 3600 * 1000).toISOString();
 
@@ -4470,8 +4685,17 @@ app.post('/api/v1/tax-pro/invite', (req, res) => {
 });
 
 // Emergency Kill Switch
-app.post('/api/v1/tax-pro/kill-switch', (req, res) => {
+app.post('/api/v1/tax-pro/kill-switch', authRateLimiter, (req, res) => {
   try {
+    const callerRole = extractCallerRole(req);
+    const canManageTeam = Boolean(req.body?.canManageTeam);
+    if (callerRole !== 'Owner' && callerRole !== 'Accountant' && !canManageTeam) {
+      return res.status(403).json({
+        success: false,
+        error: `Access Denied: Role "${callerRole || 'Unknown'}" cannot revoke Tax Practitioner access.`
+      });
+    }
+
     const { practitionerId } = req.body;
     const idx = registeredPractitioners.findIndex(p => p.id === practitionerId);
     if (idx !== -1) {

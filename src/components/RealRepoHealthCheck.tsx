@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { maskEmail, maskName, maskSAId } from '../utils/popiaCrypto';
 import { downloadBlobFile } from '../utils/systemBridge';
+import { RoleType } from '../types';
 
 interface AuditPackManifest {
   'repo-health.json': {
@@ -156,9 +157,10 @@ interface ScanPiiResult {
 
 interface RealRepoHealthCheckProps {
   onNotify?: (msg: string) => void;
+  currentUserRole?: RoleType;
 }
 
-export const RealRepoHealthCheck: React.FC<RealRepoHealthCheckProps> = ({ onNotify }) => {
+export const RealRepoHealthCheck: React.FC<RealRepoHealthCheckProps> = ({ onNotify, currentUserRole = 'Owner' }) => {
   // Configurable owner and repo for GitHub API check (target: Thato-Tha/Tax-Compliance-Advisor)
   const [repoOwner, setRepoOwner] = useState('Thato-Tha');
   const [repoName, setRepoName] = useState('Tax-Compliance-Advisor');
@@ -302,7 +304,7 @@ export const RealRepoHealthCheck: React.FC<RealRepoHealthCheckProps> = ({ onNoti
     try {
       const res = await fetch('/api/repo-health/ping-maintain', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'x-user-role': currentUserRole },
         body: JSON.stringify({ remoteName: 'origin' })
       });
       const data: PingMaintainResult = await res.json();
@@ -326,7 +328,7 @@ export const RealRepoHealthCheck: React.FC<RealRepoHealthCheckProps> = ({ onNoti
     try {
       const res = await fetch('/api/repo-health/scan-pii-disk', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' }
+        headers: { 'Content-Type': 'application/json', 'x-user-role': currentUserRole }
       });
       const data: ScanPiiResult = await res.json();
       setScanResult(data);
@@ -348,7 +350,7 @@ export const RealRepoHealthCheck: React.FC<RealRepoHealthCheckProps> = ({ onNoti
     try {
       const res = await fetch('/api/students', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'x-user-role': currentUserRole },
         body: JSON.stringify({
           fullName: newStudentName,
           email: newStudentEmail,
@@ -376,7 +378,10 @@ export const RealRepoHealthCheck: React.FC<RealRepoHealthCheckProps> = ({ onNoti
   // Delete a Student
   const handleDeleteStudent = async (id: string, name: string) => {
     try {
-      const res = await fetch(`/api/students/${id}`, { method: 'DELETE' });
+      const res = await fetch(`/api/students/${id}`, {
+        method: 'DELETE',
+        headers: { 'x-user-role': currentUserRole }
+      });
       if (res.ok) {
         fetchStudents();
         runHealthCheck();

@@ -6,6 +6,7 @@ import {
   RequiredVaultEvidence,
   SarsRiskSeverity
 } from '../types';
+import { TaxRulesConfig } from './taxCalculations';
 
 export interface LedgerAuditSummary {
   totalAuditedTransactions: number;
@@ -31,7 +32,8 @@ export interface LedgerAuditSummary {
 export function auditTransaction(
   tx: Partial<TaxTransaction>,
   profile: UserTaxProfile,
-  vaultDocs: string[] = ['LOGBOOK_789', 'VEHICLE_PURCHASE_AGREEMENT']
+  vaultDocs: string[] = ['LOGBOOK_789', 'VEHICLE_PURCHASE_AGREEMENT'],
+  taxRules?: TaxRulesConfig
 ): TransactionPreAuditResult {
   const amount = Number(tx.amount) || 0;
   const type = tx.type || 'expense';
@@ -40,8 +42,12 @@ export function auditTransaction(
   const deductiblePercentage = tx.deductiblePercentage !== undefined ? tx.deductiblePercentage : (tx.isDeductible ? 100 : 0);
   const vatIncluded = Boolean(tx.vatIncluded);
   const vatAmount = Number(tx.vatAmount) || 0;
-  const marginalRate = profile.taxBracketRate || 0.31; // default marginal bracket 31%
-  const sarsPrescribedInterestRate = 0.1175; // 11.75% Section 89quat interest
+  const marginalRate = profile.taxBracketRate ?? taxRules?.corporateTaxRate ?? 0.31;
+  const sarsPrescribedInterestRate =
+    taxRules?.prescribedInterestRateAnnual !== undefined
+      ? taxRules.prescribedInterestRateAnnual / 100
+      : 0.1175;
+  const fullTaxInvoiceThreshold = taxRules?.fullTaxInvoiceThresholdZAR ?? 5000;
 
   const negativeImplications: NegativeImplication[] = [];
   const requiredVaultEvidence: RequiredVaultEvidence[] = [];
@@ -50,9 +56,14 @@ export function auditTransaction(
   let claimedDeduction = 0;
   let projectedDisallowed = 0;
   let riskScore = 0;
-  let sourceCode = '4005 (Cost of Sales / General OPEX)';
+  let sourceCode =
+    tx.sarsTaxCode === 'NON-DED'
+      ? 'NON-DED (Section 23(a)/(b)/(d) Excluded)'
+      : tx.sarsTaxCode
+      ? `${tx.sarsTaxCode} (${tx.category || 'Classified Expense'})`
+      : '4005 (Cost of Sales / General OPEX)';
   let penaltyPercentage = 0;
-  let ruleCitation = 'Income Tax Act 58 of 1962 Section 11(a) General Deduction Formula';
+  let ruleCitation = tx.sarsSection || 'Income Tax Act 58 of 1962 Section 11(a) General Deduction Formula';
   let isDefensible = true;
 
   // 1. EVALUATION FOR INCOME TRANSACTIONS
@@ -288,10 +299,10 @@ export function auditTransaction(
     }
 
     // Check D: HIGH VALUE INVOICE VALIDATION (VAT Act Section 20(4))
-    if (amount > 5000 && !isEntertainment && !isTravelRelated) {
+    if (amount > fullTaxInvoiceThreshold && !isEntertainment && !isTravelRelated) {
       requiredVaultEvidence.push({
         documentType: 'Full Tax Invoice (VAT Act Section 20(4))',
-        description: `Tax invoice exceeding R5,000 must reflect entity legal name, VAT number (${profile.vatNumber || 'Required'}), physical address, sequential invoice number, and 15% VAT split.`,
+        description: `Tax invoice exceeding R${fullTaxInvoiceThreshold.toLocaleString('en-ZA')} must reflect entity legal name, VAT number (${profile.vatNumber || 'Required'}), physical address, sequential invoice number, and VAT split.`,
         isAttachedInVault: true,
         mandatoryForDeduction: true
       });
@@ -386,7 +397,8 @@ export function auditTransaction(
 export function batchAuditLedger(
   transactions: TaxTransaction[],
   profile: UserTaxProfile,
-  vaultDocs: string[] = ['LOGBOOK_789', 'VEHICLE_PURCHASE_AGREEMENT']
+  vaultDocs: string[] = ['LOGBOOK_789', 'VEHICLE_PURCHASE_AGREEMENT'],
+  taxRules?: TaxRulesConfig
 ): { results: Record<string, TransactionPreAuditResult>; summary: LedgerAuditSummary } {
   const results: Record<string, TransactionPreAuditResult> = {};
 
@@ -402,7 +414,7 @@ export function batchAuditLedger(
   let criticalCount = 0;
 
   for (const tx of transactions) {
-    const auditRes = auditTransaction(tx, profile, vaultDocs);
+    const auditRes = auditTransaction(tx, profile, vaultDocs, taxRules);
     results[tx.id] = auditRes;
 
     totalClaimed += auditRes.claimedDeductionAmountZAR;

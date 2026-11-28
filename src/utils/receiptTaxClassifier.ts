@@ -1,5 +1,11 @@
 import { CategorizationRule, InvoiceRecord, UserTaxProfile } from '../types';
 import { DEFAULT_TAX_RULES, TaxRulesConfig } from './taxCalculations';
+import {
+  buildLineItemAllocations,
+  getSarsTaxCodeByCode,
+  LineItemTaxAllocation,
+  resolveDefaultSarsTaxCode
+} from './sarsTaxCodeCatalog';
 
 export type Vat201TargetBox = 'BOX_14_CAPITAL' | 'BOX_15_OPERATIONAL' | 'NOT_CLAIMABLE';
 
@@ -71,6 +77,11 @@ export interface ReceiptTaxClassificationResult {
   estimatedTaxShieldZAR: number;
   isCapitalAllowance: boolean;
   requiresMixedUseSplit: boolean;
+
+  // Canonical SARS Tax Code Catalog mapping & per-line allocations
+  sarsTaxCode?: string;
+  sarsTaxCodeLabel?: string;
+  lineItemAllocations?: LineItemTaxAllocation[];
 
   // Integrity, duplicate & vault checks
   standardRatedBaseZAR?: number;
@@ -716,6 +727,7 @@ export function classifyReceiptSouthAfricanTaxLaw(
 
   // Apply custom firm categorization rule if not blocked by hard statutory prohibitions
   let matchedRuleName: string | undefined;
+  let matchedRuleTaxCode: string | undefined;
   const activeRules = (options.categorizationRules || [])
     .filter(r => r.enabled && r.pattern.trim().length > 0)
     .sort((a, b) => (b.priority || 0) - (a.priority || 0));
@@ -743,6 +755,7 @@ export function classifyReceiptSouthAfricanTaxLaw(
 
     if (matchedRule) {
       matchedRuleName = matchedRule.name;
+      matchedRuleTaxCode = matchedRule.sarsTaxCode;
       category = matchedRule.category;
       if (matchedRule.sarsSection) {
         sarsSection = matchedRule.sarsSection;
@@ -783,6 +796,30 @@ export function classifyReceiptSouthAfricanTaxLaw(
       : `VAT not claimable: ${vatDenialReason || 'N/A'}`
   ];
 
+  const resolvedTaxCode =
+    (matchedRuleTaxCode ? getSarsTaxCodeByCode(matchedRuleTaxCode) : undefined) ||
+    resolveDefaultSarsTaxCode({
+      sarsSection,
+      category,
+      isDeductible,
+      isCapitalAllowance,
+      requiresMixedUseSplit,
+      vat201Box
+    });
+
+  const lineItemAllocations = buildLineItemAllocations(
+    input,
+    {
+      totalAmount,
+      netAmount,
+      claimableVatAmount,
+      isVatClaimable,
+      sarsSection
+    },
+    resolvedTaxCode,
+    rules
+  );
+
   return {
     totalAmount,
     netAmount,
@@ -803,6 +840,9 @@ export function classifyReceiptSouthAfricanTaxLaw(
     estimatedTaxShieldZAR,
     isCapitalAllowance,
     requiresMixedUseSplit,
+    sarsTaxCode: resolvedTaxCode.code,
+    sarsTaxCodeLabel: resolvedTaxCode.label,
+    lineItemAllocations,
     standardRatedBaseZAR,
     zeroRatedBaseZAR,
     exemptBaseZAR,

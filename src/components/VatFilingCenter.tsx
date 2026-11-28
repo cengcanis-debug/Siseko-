@@ -46,8 +46,10 @@ interface VatFilingCenterProps {
     invoice: Partial<InvoiceRecord>,
     meta?: ApprovedInvoiceClassificationMeta
   ) => void;
+  onSaveCategorizationRule?: (rule: CategorizationRule) => void;
   initialView?: 'lodgement' | 'ocr_invoices' | 'vat_refund';
   taxRules?: TaxRulesConfig;
+  taxRegimeChecksum?: string;
 }
 
 export const VatFilingCenter: React.FC<VatFilingCenterProps> = ({
@@ -61,8 +63,10 @@ export const VatFilingCenter: React.FC<VatFilingCenterProps> = ({
   categorizationRules = [],
   ocrVatAdjustments,
   onRecordApprovedInvoice,
+  onSaveCategorizationRule,
   initialView = 'lodgement',
-  taxRules
+  taxRules,
+  taxRegimeChecksum
 }) => {
   // VAT Registration State
   const [vatNumber, setVatNumber] = useState<string>(profile.vatNumber || '4920184719');
@@ -521,6 +525,7 @@ export const VatFilingCenter: React.FC<VatFilingCenterProps> = ({
           <VatOcrScannerPanel
             formatZAR={formatZAR}
             onApproveInvoice={handleApproveOcrInvoice}
+            onSaveCategorizationRule={onSaveCategorizationRule}
             addAuditLog={addAuditLog}
             showBanner={showBanner}
             currentUserRole={currentUserRole}
@@ -529,6 +534,7 @@ export const VatFilingCenter: React.FC<VatFilingCenterProps> = ({
             existingInvoices={existingInvoices}
             categorizationRules={categorizationRules}
             taxRules={taxRules}
+            regimeChecksum={taxRegimeChecksum}
             vatApportionmentRatioPct={apportionmentRatio}
           />
         </div>

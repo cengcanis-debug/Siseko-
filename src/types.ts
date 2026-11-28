@@ -101,6 +101,10 @@ export interface TaxTransaction {
   explanation: string;
   bankAccountSource?: string;
   status: 'classified' | 'flagged_mixed_use' | 'pending';
+  sarsTaxCode?: string;
+  overrideReasonCode?: string;
+  overrideNotes?: string;
+  lastModifiedByRole?: RoleType;
 }
 
 export interface InvoiceRecord {
@@ -135,6 +139,10 @@ export interface InvoiceRecord {
   stationLatitude?: number;
   stationLongitude?: number;
   litresPurchased?: number;
+  sarsTaxCode?: string;
+  overrideReasonCode?: string;
+  overrideNotes?: string;
+  lastModifiedByRole?: RoleType;
 }
 
 export interface BankAccount {
@@ -165,6 +173,7 @@ export interface CategorizationRule {
   matchType: 'contains' | 'exact' | 'starts_with' | 'regex';
   category: string;
   sarsSection?: string;
+  sarsTaxCode?: string;
   type?: 'income' | 'expense' | 'asset' | 'investment';
   deductiblePercentage?: number;
   priority: number; // Higher number = higher precedence

@@ -105,9 +105,9 @@ export function loadAppConfig(envSource: Record<string, string | undefined> = pr
     ? parsedPort 
     : (taxEnv === 'sandbox' ? 443 : 1364);
 
-  // 4. System & Security
-  const databaseUrl = (envSource.DATABASE_URL || 'postgresql://sars_user:secure_password@localhost:5432/zatax_db').trim();
-  const sessionSecret = (envSource.SESSION_SECRET || 'zat-session-signing-secret-default-sandbox-2026').trim();
+  // 4. System & Security (never embed hardcoded passwords or signing secrets)
+  const databaseUrl = (envSource.DATABASE_URL || '').trim();
+  const sessionSecret = (envSource.SESSION_SECRET || '').trim();
 
   // 5. Production flags
   const isProduction = taxEnv === 'production' && !sarsSimulation;
@@ -124,7 +124,7 @@ export function loadAppConfig(envSource: Record<string, string | undefined> = pr
     sarsApiKey: rawApiKey,
     sarsClientSecret: envSource.SARS_CLIENT_SECRET,
     sarsCertPath: envSource.SARS_CERT_PATH,
-    popiaEncryptionKey: envSource.POPIA_ENCRYPTION_KEY,
+    popiaEncryptionKey: envSource.POPIA_ENCRYPTION_KEY || envSource.AES_KEY,
     isProduction,
     isSimulationPermitted
   };
@@ -186,23 +186,49 @@ export function validateEnvironment(config: AppEnvConfig = loadAppConfig()): Env
   // Check DATABASE_URL
   const isDbConfigured = Boolean(config.databaseUrl && !config.databaseUrl.includes('secure_password'));
   variables['DATABASE_URL'] = {
-    status: isDbConfigured ? 'CONFIGURED' : 'USING_DEFAULT',
+    status: isDbConfigured
+      ? 'CONFIGURED'
+      : config.databaseUrl
+        ? 'USING_DEFAULT'
+        : config.isProduction
+          ? 'CRITICAL_MISSING'
+          : 'MISSING_OPTIONAL',
     maskedValue: maskEnvSecret(config.databaseUrl),
     description: 'PostgreSQL connection string for relational records'
   };
   if (!isDbConfigured && config.isProduction) {
-    warnings.push('DATABASE_URL is using placeholder credentials in production mode');
+    warnings.push('DATABASE_URL is missing or uses placeholder credentials in production mode');
   }
 
   // Check SESSION_SECRET
-  const isSecretDefault = config.sessionSecret.includes('default-sandbox');
+  const isSecretDefault =
+    !config.sessionSecret ||
+    config.sessionSecret.includes('default-sandbox') ||
+    config.sessionSecret.includes('your_generated_random_secret');
   variables['SESSION_SECRET'] = {
-    status: !isSecretDefault ? 'CONFIGURED' : 'USING_DEFAULT',
+    status: !isSecretDefault
+      ? 'CONFIGURED'
+      : config.sessionSecret
+        ? 'USING_DEFAULT'
+        : config.isProduction
+          ? 'CRITICAL_MISSING'
+          : 'MISSING_OPTIONAL',
     maskedValue: maskEnvSecret(config.sessionSecret),
     description: 'Cryptographic secret for signing bearer tokens and sessions'
   };
   if (isSecretDefault && config.isProduction) {
-    warnings.push('SESSION_SECRET is using the fallback development key in production');
+    warnings.push('SESSION_SECRET must be set to a cryptographically random value in production');
+  }
+
+  // Check POPIA_ENCRYPTION_KEY / AES_KEY
+  const isPopiaKeyConfigured = Boolean(config.popiaEncryptionKey && config.popiaEncryptionKey.trim().length >= 32);
+  variables['AES_KEY'] = {
+    status: isPopiaKeyConfigured ? 'CONFIGURED' : (config.isProduction ? 'CRITICAL_MISSING' : 'MISSING_OPTIONAL'),
+    maskedValue: maskEnvSecret(config.popiaEncryptionKey),
+    description: 'POPIA Section 19 AES-256-GCM encryption key for PII at rest'
+  };
+  if (!isPopiaKeyConfigured && config.isProduction) {
+    warnings.push('AES_KEY / POPIA_ENCRYPTION_KEY (32-byte key) is required in production mode');
   }
 
   const isValid = warnings.length === 0;

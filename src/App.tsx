@@ -1015,10 +1015,36 @@ export default function App() {
     [submissionApprovals]
   );
 
+  // Promote / Upsert Firm Categorization Rule from OCR Scanner or Rules Manager
+  const handleSaveCategorizationRule = (rule: CategorizationRule) => {
+    if (!checkPermission('canEditTransactions')) {
+      showBanner(`⛔ Access Denied: Role "${currentUserRole}" cannot create or update categorization rules.`);
+      addAuditLog('ACCESS_DENIED_RULE_SAVE', `Unauthorized rule save attempt by ${currentUserRole}.`, 'warn');
+      return;
+    }
+    setCategorizationRules(prev => {
+      const idx = prev.findIndex(r => r.id === rule.id);
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = rule;
+        return next;
+      }
+      return [rule, ...prev];
+    });
+  };
+
   // Handle invoice approval from OCR (RBAC Guarded: Owner and Accountant only)
   const handleApproveInvoice = (
     inv: Partial<InvoiceRecord> & Record<string, any>,
-    meta?: { vat201Box?: string; claimableVatAmount?: number; deductiblePercentage?: number; estimatedTaxShieldZAR?: number }
+    meta?: {
+      vat201Box?: string;
+      claimableVatAmount?: number;
+      deductiblePercentage?: number;
+      estimatedTaxShieldZAR?: number;
+      sarsTaxCode?: string;
+      overrideReasonCode?: string;
+      overrideNotes?: string;
+    }
   ) => {
     if (!checkPermission('canApproveInvoices')) {
       showBanner(`⛔ Access Denied: Role "${currentUserRole}" cannot approve tax invoices. Requires Owner or Accountant.`);
@@ -1059,6 +1085,10 @@ export default function App() {
       vatAmount: vatAmt,
       netAmount: netAmt,
       sarsSection: inv.sarsSection || 'Section 11(a) General Deduction',
+      sarsTaxCode: inv.sarsTaxCode || meta?.sarsTaxCode,
+      overrideReasonCode: inv.overrideReasonCode || meta?.overrideReasonCode,
+      overrideNotes: inv.overrideNotes || meta?.overrideNotes,
+      lastModifiedByRole: inv.lastModifiedByRole || currentUserRole,
       isVatClaimable,
       isDeductible,
       taxRate: inv.taxRate,
@@ -1086,6 +1116,10 @@ export default function App() {
       vatIncluded: completeInv.isVatClaimable,
       vatAmount: completeInv.vatAmount,
       sarsSection: completeInv.sarsSection,
+      sarsTaxCode: completeInv.sarsTaxCode,
+      overrideReasonCode: completeInv.overrideReasonCode,
+      overrideNotes: completeInv.overrideNotes,
+      lastModifiedByRole: completeInv.lastModifiedByRole,
       isDeductible: completeInv.isDeductible,
       deductiblePercentage: deductiblePct,
       taxPositionImpactZAR: -taxShieldZAR,
@@ -2126,8 +2160,10 @@ export default function App() {
             categorizationRules={categorizationRules}
             ocrVatAdjustments={ocrVatAdjustmentsByEntity[activeEntity.id]}
             onRecordApprovedInvoice={handleApproveInvoice}
+            onSaveCategorizationRule={handleSaveCategorizationRule}
             initialView="lodgement"
             taxRules={activeTaxRegime.rules}
+            taxRegimeChecksum={activeTaxRegime.checksum}
           />
         )}
 
@@ -2271,8 +2307,10 @@ export default function App() {
               categorizationRules={categorizationRules}
               ocrVatAdjustments={ocrVatAdjustmentsByEntity[activeEntity.id]}
               onRecordApprovedInvoice={handleApproveInvoice}
+              onSaveCategorizationRule={handleSaveCategorizationRule}
               initialView="ocr_invoices"
               taxRules={activeTaxRegime.rules}
+              taxRegimeChecksum={activeTaxRegime.checksum}
             />
           </div>
         )}
@@ -2431,7 +2469,7 @@ export default function App() {
         {/* 14. REAL REPO HEALTH & POPIA SCAN */}
         {activeTab === 'repo_health' && (
           <div className="space-y-6 animate-fadeIn">
-            <RealRepoHealthCheck onNotify={showBanner} />
+            <RealRepoHealthCheck onNotify={showBanner} currentUserRole={currentUserRole} />
           </div>
         )}
 

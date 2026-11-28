@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import { CategorizationRule, RoleType } from '../types';
 import { matchUserRule } from '../utils/automatedTaggingEngine';
+import { SARS_TAX_CODE_CATALOG } from '../utils/sarsTaxCodeCatalog';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
 
 interface CategorizationRulesManagerProps {
@@ -100,6 +101,7 @@ export const CategorizationRulesManager: React.FC<CategorizationRulesManagerProp
   const [category, setCategory] = useState('Travel & Transport');
   const [customCategory, setCustomCategory] = useState('');
   const [sarsSection, setSarsSection] = useState('Section 11(a) General Business Expense');
+  const [sarsTaxCode, setSarsTaxCode] = useState('4005');
   const [txType, setTxType] = useState<'expense' | 'income' | 'asset' | 'investment'>('expense');
   const [deductiblePct, setDeductiblePct] = useState<number>(100);
   const [priority, setPriority] = useState<number>(10);
@@ -132,6 +134,7 @@ export const CategorizationRulesManager: React.FC<CategorizationRulesManagerProp
     setCategory('Travel & Transport');
     setCustomCategory('');
     setSarsSection('Section 11(a) General Business Expense');
+    setSarsTaxCode('4005');
     setTxType('expense');
     setDeductiblePct(100);
     setPriority(10);
@@ -167,6 +170,7 @@ export const CategorizationRulesManager: React.FC<CategorizationRulesManagerProp
       setCustomCategory(rule.category);
     }
     setSarsSection(rule.sarsSection || 'Section 11(a) General Business Expense');
+    setSarsTaxCode(rule.sarsTaxCode || '4005');
     setTxType(rule.type || 'expense');
     setDeductiblePct(rule.deductiblePercentage ?? 100);
     setPriority(rule.priority);
@@ -200,6 +204,7 @@ export const CategorizationRulesManager: React.FC<CategorizationRulesManagerProp
             matchType,
             category: finalCategory,
             sarsSection,
+            sarsTaxCode,
             type: txType,
             deductiblePercentage: deductiblePct,
             priority,
@@ -209,7 +214,7 @@ export const CategorizationRulesManager: React.FC<CategorizationRulesManagerProp
         return r;
       }));
 
-      addAuditLog('CATEGORIZATION_RULE_UPDATED', `Updated rule #${editingRuleId} ("${pattern}") -> ${finalCategory} (Priority ${priority}).`, 'info');
+      addAuditLog('CATEGORIZATION_RULE_UPDATED', `Updated rule #${editingRuleId} ("${pattern}") -> [${sarsTaxCode}] ${finalCategory} (Priority ${priority}).`, 'info');
       showBanner(`✅ Updated categorization rule "${ruleName || pattern}"!`);
     } else {
       // Create
@@ -220,6 +225,7 @@ export const CategorizationRulesManager: React.FC<CategorizationRulesManagerProp
         matchType,
         category: finalCategory,
         sarsSection,
+        sarsTaxCode,
         type: txType,
         deductiblePercentage: deductiblePct,
         priority,
@@ -230,7 +236,7 @@ export const CategorizationRulesManager: React.FC<CategorizationRulesManagerProp
       };
 
       setRules(prev => [newRule, ...prev]);
-      addAuditLog('CATEGORIZATION_RULE_CREATED', `Created new recurring rule "${newRule.name}" (${matchType.toUpperCase()}: "${pattern}") -> ${finalCategory}.`, 'info');
+      addAuditLog('CATEGORIZATION_RULE_CREATED', `Created new recurring rule "${newRule.name}" (${matchType.toUpperCase()}: "${pattern}") -> [${sarsTaxCode}] ${finalCategory}.`, 'info');
       showBanner(`✨ Created new categorization rule "${newRule.name}"!`);
     }
 
@@ -566,6 +572,12 @@ export const CategorizationRulesManager: React.FC<CategorizationRulesManagerProp
                       Priority {rule.priority}
                     </span>
 
+                    {rule.sarsTaxCode && (
+                      <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 font-bold">
+                        SARS {rule.sarsTaxCode}
+                      </span>
+                    )}
+
                     <span className={`text-[9.5px] font-mono px-1.5 py-0.2 rounded uppercase ${
                       rule.type === 'income' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-blue-500/20 text-blue-300'
                     }`}>
@@ -753,17 +765,32 @@ export const CategorizationRulesManager: React.FC<CategorizationRulesManagerProp
                 </div>
               </div>
 
-              <div className="space-y-1">
-                <label className="text-slate-300 font-semibold block">Applicable SARS Section</label>
-                <select
-                  value={sarsSection}
-                  onChange={(e) => setSarsSection(e.target.value)}
-                  className="w-full bg-slate-950/80 border border-white/10 rounded-xl px-3.5 py-2 text-white focus:outline-none focus:border-indigo-500"
-                >
-                  {COMMON_SARS_SECTIONS.map(s => (
-                    <option key={s} value={s}>{s}</option>
-                  ))}
-                </select>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-slate-300 font-semibold block">Applicable SARS Section</label>
+                  <select
+                    value={sarsSection}
+                    onChange={(e) => setSarsSection(e.target.value)}
+                    className="w-full bg-slate-950/80 border border-white/10 rounded-xl px-3.5 py-2 text-white focus:outline-none focus:border-indigo-500"
+                  >
+                    {COMMON_SARS_SECTIONS.map(s => (
+                      <option key={s} value={s}>{s}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-slate-300 font-semibold block">SARS Catalog Tax Code</label>
+                  <select
+                    value={sarsTaxCode}
+                    onChange={(e) => setSarsTaxCode(e.target.value)}
+                    className="w-full bg-slate-950/80 border border-white/10 rounded-xl px-3.5 py-2 text-white font-mono focus:outline-none focus:border-indigo-500"
+                  >
+                    {SARS_TAX_CODE_CATALOG.map(code => (
+                      <option key={code.code} value={code.code}>{code.label}</option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

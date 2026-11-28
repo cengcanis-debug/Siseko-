@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {
   Camera,
   Upload,
@@ -18,7 +18,9 @@ import {
   SlidersHorizontal,
   Download,
   Layers,
-  Trash2
+  Trash2,
+  BookmarkPlus,
+  History
 } from 'lucide-react';
 import { CategorizationRule, InvoiceRecord, RoleType, UserTaxProfile } from '../types';
 import { scanInvoiceOCR } from '../services/api';
@@ -31,12 +33,27 @@ import {
   ReceiptOcrExtractionInput,
   Vat201TargetBox
 } from '../utils/receiptTaxClassifier';
+import {
+  buildCategorizationAuditDiff,
+  CategorizationAuditDiff,
+  evaluateCategorizationWithPreAudit,
+  getSarsTaxCodeByCode,
+  ManualCategorizationOverride,
+  OVERRIDE_REASON_LABELS,
+  OverrideReasonCode,
+  promoteOverrideToCategorizationRule,
+  resolveDefaultSarsTaxCode,
+  SARS_TAX_CODE_CATALOG
+} from '../utils/sarsTaxCodeCatalog';
 
 export interface ApprovedInvoiceClassificationMeta {
   vat201Box: Vat201TargetBox;
   claimableVatAmount: number;
   deductiblePercentage: number;
   estimatedTaxShieldZAR: number;
+  sarsTaxCode?: string;
+  overrideReasonCode?: OverrideReasonCode;
+  overrideNotes?: string;
 }
 
 interface VatOcrScannerPanelProps {
@@ -45,6 +62,7 @@ interface VatOcrScannerPanelProps {
     invoice: Partial<InvoiceRecord>,
     meta?: ApprovedInvoiceClassificationMeta
   ) => void;
+  onSaveCategorizationRule?: (rule: CategorizationRule) => void;
   addAuditLog: (action: string, details: string, severity?: 'info' | 'warn' | 'crit') => void;
   showBanner: (msg: string) => void;
   currentUserRole: RoleType;
@@ -53,6 +71,8 @@ interface VatOcrScannerPanelProps {
   existingInvoices?: InvoiceRecord[];
   categorizationRules?: CategorizationRule[];
   taxRules?: TaxRulesConfig;
+  regimeChecksum?: string;
+  vaultDocs?: string[];
   vatApportionmentRatioPct?: number;
 }
 
@@ -222,6 +242,7 @@ function readFileAsDataUrl(file: File): Promise<string> {
 export const VatOcrScannerPanel: React.FC<VatOcrScannerPanelProps> = ({
   formatZAR,
   onApproveInvoice,
+  onSaveCategorizationRule,
   addAuditLog,
   showBanner,
   currentUserRole,
@@ -230,6 +251,8 @@ export const VatOcrScannerPanel: React.FC<VatOcrScannerPanelProps> = ({
   existingInvoices = [],
   categorizationRules = [],
   taxRules,
+  regimeChecksum,
+  vaultDocs = ['LOGBOOK_789', 'VEHICLE_PURCHASE_AGREEMENT'],
   vatApportionmentRatioPct = 100
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -268,9 +291,17 @@ export const VatOcrScannerPanel: React.FC<VatOcrScannerPanelProps> = ({
   ]);
 
   const [selectedQueueId, setSelectedQueueId] = useState<string | null>('initial-sample-1');
+  const [overridesByQueueId, setOverridesByQueueId] = useState<Record<string, ManualCategorizationOverride>>({});
+  const [categorizationDiffs, setCategorizationDiffs] = useState<CategorizationAuditDiff[]>([]);
+
+  const [draftTaxCode, setDraftTaxCode] = useState<string>('4005');
+  const [draftReasonCode, setDraftReasonCode] = useState<OverrideReasonCode>('BUSINESS_NEXUS_VERIFIED');
+  const [draftDeductiblePct, setDraftDeductiblePct] = useState<number>(100);
+  const [draftOverrideNotes, setDraftOverrideNotes] = useState<string>('');
 
   const canScan = checkPermission(currentUserRole, 'canScanInvoices');
   const canApprove = checkPermission(currentUserRole, 'canApproveInvoices');
+  const canEditRules = checkPermission(currentUserRole, 'canEditTransactions');
   const canDownloadCSV = checkPermission(currentUserRole, 'canDownloadCSV');
 
   const activeItem = useMemo(
@@ -281,9 +312,8 @@ export const VatOcrScannerPanel: React.FC<VatOcrScannerPanelProps> = ({
   const extraction = activeItem?.extraction || null;
 
   const classifiedQueue = useMemo(() => {
-    return queue.map(item => ({
-      item,
-      classification: item.extraction
+    return queue.map(item => {
+      const baseClassification = item.extraction
         ? classifyReceiptSouthAfricanTaxLaw(item.extraction, {
             profile,
             existingInvoices,
@@ -292,14 +322,47 @@ export const VatOcrScannerPanel: React.FC<VatOcrScannerPanelProps> = ({
             vatApportionmentRatioPct,
             businessUsePercentage: item.businessUsePctOverride
           })
-        : null
-    }));
-  }, [queue, profile, existingInvoices, categorizationRules, taxRules, vatApportionmentRatioPct]);
+        : null;
+      const itemOverride = overridesByQueueId[item.queueId];
+      const decision =
+        baseClassification && item.extraction
+          ? evaluateCategorizationWithPreAudit(baseClassification, itemOverride, {
+              extraction: item.extraction,
+              profile,
+              taxRules,
+              vaultDocs
+            })
+          : null;
+      return {
+        item,
+        baseClassification,
+        decision,
+        classification: decision?.classification || baseClassification
+      };
+    });
+  }, [queue, profile, existingInvoices, categorizationRules, taxRules, vatApportionmentRatioPct, overridesByQueueId, vaultDocs]);
 
-  const activeClassification = useMemo(() => {
+  const activeEntry = useMemo(() => {
     if (!activeItem) return null;
-    return classifiedQueue.find(c => c.item.queueId === activeItem.queueId)?.classification || null;
+    return classifiedQueue.find(c => c.item.queueId === activeItem.queueId) || null;
   }, [activeItem, classifiedQueue]);
+
+  const activeBaseClassification = activeEntry?.baseClassification || null;
+  const activeDecision = activeEntry?.decision || null;
+  const activeClassification = activeEntry?.classification || null;
+
+  useEffect(() => {
+    if (!activeItem || !activeDecision) return;
+    const activeOv = overridesByQueueId[activeItem.queueId];
+    setDraftTaxCode(activeOv?.sarsTaxCode || activeDecision.effectiveSarsCode);
+    setDraftReasonCode(activeOv?.reasonCode || 'BUSINESS_NEXUS_VERIFIED');
+    setDraftDeductiblePct(
+      activeOv?.deductiblePercentage !== undefined
+        ? activeOv.deductiblePercentage
+        : activeDecision.classification.deductiblePercentage
+    );
+    setDraftOverrideNotes(activeOv?.notes || '');
+  }, [activeItem?.queueId, activeBaseClassification?.sarsTaxCode]);
 
   const handleFilesUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files: File[] = e.target.files ? Array.from<File>(e.target.files) : [];
@@ -453,9 +516,11 @@ export const VatOcrScannerPanel: React.FC<VatOcrScannerPanelProps> = ({
 
   const buildApprovedPayload = (
     item: QueuedReceiptItem,
-    cls: NonNullable<typeof activeClassification>
+    cls: NonNullable<typeof activeClassification>,
+    ov?: ManualCategorizationOverride
   ): { invoice: Partial<InvoiceRecord>; meta: ApprovedInvoiceClassificationMeta } => {
     const ext = item.extraction!;
+    const effectiveCode = cls.sarsTaxCode || resolveDefaultSarsTaxCode(cls).code;
     return {
       invoice: {
         id: `INV-SCAN-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 90 + 10)}`,
@@ -469,6 +534,10 @@ export const VatOcrScannerPanel: React.FC<VatOcrScannerPanelProps> = ({
         vatAmount: cls.claimableVatAmount,
         netAmount: cls.netAmount,
         sarsSection: cls.sarsSection,
+        sarsTaxCode: effectiveCode,
+        overrideReasonCode: ov?.reasonCode,
+        overrideNotes: ov?.notes,
+        lastModifiedByRole: ov?.overriddenByRole || currentUserRole,
         isVatClaimable: cls.isVatClaimable,
         isDeductible: cls.isDeductible,
         taxRate: cls.taxRate,
@@ -487,9 +556,116 @@ export const VatOcrScannerPanel: React.FC<VatOcrScannerPanelProps> = ({
         vat201Box: cls.vat201Box,
         claimableVatAmount: cls.claimableVatAmount,
         deductiblePercentage: cls.deductiblePercentage,
-        estimatedTaxShieldZAR: cls.estimatedTaxShieldZAR
+        estimatedTaxShieldZAR: cls.estimatedTaxShieldZAR,
+        sarsTaxCode: effectiveCode,
+        overrideReasonCode: ov?.reasonCode,
+        overrideNotes: ov?.notes
       }
     };
+  };
+
+  const handleApplyManualOverride = () => {
+    if (!canEditRules && !canApprove) {
+      showBanner(`⛔ Access Denied: Role "${currentUserRole}" cannot apply SARS tax code overrides.`);
+      addAuditLog('ACCESS_DENIED_CATEGORIZATION_OVERRIDE', `Unauthorized override attempt by ${currentUserRole}.`, 'warn');
+      return;
+    }
+    if (!activeItem || !activeItem.extraction || !activeBaseClassification) return;
+
+    const baseCode = activeBaseClassification.sarsTaxCode || resolveDefaultSarsTaxCode(activeBaseClassification).code;
+    const isCodeChanged = draftTaxCode !== baseCode || draftDeductiblePct !== activeBaseClassification.deductiblePercentage;
+    if (isCodeChanged && draftOverrideNotes.trim().length < 6) {
+      showBanner('⚠️ Please enter an auditor justification note (min 6 characters) before overriding a SARS code.');
+      return;
+    }
+
+    const def = getSarsTaxCodeByCode(draftTaxCode);
+    const nextOverride: ManualCategorizationOverride = {
+      sarsTaxCode: draftTaxCode,
+      category: def?.category,
+      sarsSection: def?.statutorySection,
+      deductiblePercentage: draftTaxCode === 'NON-DED' ? 0 : draftDeductiblePct,
+      reasonCode: draftReasonCode,
+      notes: draftOverrideNotes.trim() || `Confirmed [${draftTaxCode}] categorization under practitioner review.`,
+      overriddenByRole: currentUserRole,
+      overriddenByName: profile?.name || currentUserRole,
+      overriddenAt: new Date().toISOString()
+    };
+
+    const nextDecision = evaluateCategorizationWithPreAudit(activeBaseClassification, nextOverride, {
+      extraction: activeItem.extraction,
+      profile,
+      taxRules,
+      vaultDocs
+    });
+
+    if (nextDecision.overrideBlockedReason && !nextDecision.isOverridden) {
+      showBanner(`⛔ ${nextDecision.overrideBlockedReason}`);
+      addAuditLog('CATEGORIZATION_OVERRIDE_BLOCKED', nextDecision.overrideBlockedReason, 'warn');
+      return;
+    }
+
+    const diff = buildCategorizationAuditDiff({
+      extraction: activeItem.extraction,
+      previous: activeClassification || activeBaseClassification,
+      next: nextDecision,
+      reasonCode: nextOverride.reasonCode,
+      notes: nextOverride.notes,
+      actorRole: currentUserRole,
+      actorName: profile?.name || currentUserRole,
+      regimeChecksum
+    });
+
+    setOverridesByQueueId(prev => ({ ...prev, [activeItem.queueId]: nextOverride }));
+    setCategorizationDiffs(prev => [diff, ...prev]);
+
+    addAuditLog(
+      'CATEGORIZATION_OVERRIDE_APPLIED',
+      `[${diff.invoiceNumber}] ${diff.supplierName}: ${diff.previousCode} (${diff.previousDeductiblePct}%) -> ${diff.newCode} (${diff.newDeductiblePct}%) | Reason: ${diff.reasonCode} | "${diff.notes}"`,
+      nextDecision.preAudit.overallRisk === 'CRITICAL_DISALLOWANCE' ? 'warn' : 'info'
+    );
+    showBanner(`✅ Applied override [${nextDecision.effectiveSarsCode}] to #${diff.invoiceNumber} and recorded immutable audit diff.`);
+  };
+
+  const handleResetManualOverride = () => {
+    if (!activeItem || !overridesByQueueId[activeItem.queueId]) return;
+    setOverridesByQueueId(prev => {
+      const next = { ...prev };
+      delete next[activeItem.queueId];
+      return next;
+    });
+    if (activeBaseClassification) {
+      setDraftTaxCode(activeBaseClassification.sarsTaxCode || resolveDefaultSarsTaxCode(activeBaseClassification).code);
+      setDraftDeductiblePct(activeBaseClassification.deductiblePercentage);
+      setDraftOverrideNotes('');
+    }
+    addAuditLog('CATEGORIZATION_OVERRIDE_RESET', `Reset ${activeItem.fileName} back to deterministic SA tax engine classification.`, 'info');
+    showBanner('↩️ Restored deterministic SA tax law engine categorization.');
+  };
+
+  const handlePromoteOverrideToRule = () => {
+    if (!canEditRules) {
+      showBanner(`⛔ Access Denied: Role "${currentUserRole}" cannot promote overrides to firm rules.`);
+      return;
+    }
+    if (!activeItem?.extraction || !activeDecision) return;
+    if (!onSaveCategorizationRule) {
+      showBanner('⚠️ Firm rule synchronization handler is not connected in this view.');
+      return;
+    }
+    const { rule, isUpdate } = promoteOverrideToCategorizationRule(
+      activeItem.extraction.supplierName,
+      activeDecision,
+      categorizationRules,
+      draftOverrideNotes || activeDecision.override?.notes
+    );
+    onSaveCategorizationRule(rule);
+    addAuditLog(
+      'FIRM_RULE_PROMOTED',
+      `${isUpdate ? 'Updated' : 'Created'} firm categorization rule "${rule.name}" (${rule.pattern} -> [${rule.sarsTaxCode}] ${rule.category}) from OCR workbench.`,
+      'info'
+    );
+    showBanner(`📌 ${isUpdate ? 'Updated' : 'Promoted'} firm rule "${rule.name}" for future invoices!`);
   };
 
   const handlePostActiveToLedger = () => {
@@ -504,8 +680,17 @@ export const VatOcrScannerPanel: React.FC<VatOcrScannerPanelProps> = ({
       return;
     }
 
-    const { invoice, meta } = buildApprovedPayload(activeItem, activeClassification);
+    const { invoice, meta } = buildApprovedPayload(
+      activeItem,
+      activeClassification,
+      overridesByQueueId[activeItem.queueId]
+    );
     onApproveInvoice(invoice, meta);
+    setOverridesByQueueId(prev => {
+      const next = { ...prev };
+      delete next[activeItem.queueId];
+      return next;
+    });
     setQueue(prev => {
       const remaining = prev.filter(q => q.queueId !== activeItem.queueId);
       setSelectedQueueId(remaining[0]?.queueId || null);
@@ -527,7 +712,11 @@ export const VatOcrScannerPanel: React.FC<VatOcrScannerPanelProps> = ({
     }
 
     approvable.forEach(({ item, classification }) => {
-      const { invoice, meta } = buildApprovedPayload(item, classification!);
+      const { invoice, meta } = buildApprovedPayload(
+        item,
+        classification!,
+        overridesByQueueId[item.queueId]
+      );
       onApproveInvoice(invoice, meta);
     });
 
@@ -549,7 +738,7 @@ export const VatOcrScannerPanel: React.FC<VatOcrScannerPanelProps> = ({
 
     const ref = generateSubmissionRef('SARS-INV-SCHED');
     const headers = [
-      'INVOICE_ID,DATE,SUPPLIER_NAME,SUPPLIER_VAT,INVOICE_NUMBER,CATEGORY,TAX_RATE,NET_ZAR,CLAIMABLE_VAT_ZAR,TOTAL_ZAR,VAT201_BOX,INCOME_TAX_SECTION,DEDUCTIBLE'
+      'INVOICE_ID,DATE,SUPPLIER_NAME,SUPPLIER_VAT,INVOICE_NUMBER,SARS_TAX_CODE,CATEGORY,TAX_RATE,NET_ZAR,CLAIMABLE_VAT_ZAR,TOTAL_ZAR,VAT201_BOX,INCOME_TAX_SECTION,DEDUCTIBLE,OVERRIDE_REASON'
     ];
     const rows = existingInvoices.map(inv => {
       const box = deriveVat201BoxForInvoice(inv);
@@ -560,6 +749,7 @@ export const VatOcrScannerPanel: React.FC<VatOcrScannerPanelProps> = ({
         esc(inv.supplierName),
         esc(inv.vatNumber),
         esc(inv.invoiceNumber),
+        esc(inv.sarsTaxCode || '4005'),
         esc(inv.category),
         esc(inv.taxRate || '15% VAT'),
         inv.netAmount.toFixed(2),
@@ -567,7 +757,8 @@ export const VatOcrScannerPanel: React.FC<VatOcrScannerPanelProps> = ({
         inv.totalAmount.toFixed(2),
         esc(box),
         esc(inv.sarsSection),
-        inv.isDeductible ? 'YES' : 'NO'
+        inv.isDeductible ? 'YES' : 'NO',
+        esc(inv.overrideReasonCode || 'NONE')
       ].join(',');
     });
 
@@ -975,21 +1166,31 @@ export const VatOcrScannerPanel: React.FC<VatOcrScannerPanelProps> = ({
                 <span className="text-[10px] text-emerald-400 font-mono uppercase">
                   7-Stage Classified Tax Record
                 </span>
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-white/10 text-white/80">
+                {activeDecision && (
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-200 border border-indigo-400/40 font-bold">
+                    SARS Code: {activeDecision.effectiveSarsCode}
+                  </span>
+                )}
+                {activeDecision?.isOverridden && (
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-500/20 text-amber-200 border border-amber-400/40 font-bold">
+                    Manual Override ({activeDecision.override?.reasonCode})
+                  </span>
+                )}
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-white/10 text-white/80">
                   {activeClassification.taxRate}
                 </span>
                 {activeClassification.matchedRuleName && (
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">
                     Rule: {activeClassification.matchedRuleName}
                   </span>
                 )}
                 {activeClassification.needsManualReview && (
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40">
                     Manual Review Triggered
                   </span>
                 )}
                 {activeClassification.isDuplicate && (
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/40">
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40">
                     Duplicate Blocked
                   </span>
                 )}
@@ -1003,6 +1204,21 @@ export const VatOcrScannerPanel: React.FC<VatOcrScannerPanelProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
+              {activeDecision && (
+                <span
+                  className={`font-bold px-3 py-1.5 rounded-xl border ${
+                    activeDecision.preAudit.overallRisk === 'CRITICAL_DISALLOWANCE' ||
+                    activeDecision.preAudit.overallRisk === 'HIGH_EXPOSURE'
+                      ? 'text-rose-300 bg-rose-500/15 border-rose-500/35'
+                      : activeDecision.preAudit.overallRisk === 'MEDIUM_RISK'
+                      ? 'text-amber-200 bg-amber-500/15 border-amber-500/35'
+                      : 'text-emerald-300 bg-emerald-500/15 border-emerald-500/30'
+                  }`}
+                  title={`Pre-Audit Risk Score ${activeDecision.preAudit.riskScore}/100`}
+                >
+                  Pre-Audit: {activeDecision.preAudit.riskScore}/100 ({formatZAR(activeDecision.preAudit.totalPotentialSarsExposureZAR)} exp.)
+                </span>
+              )}
               <span className="font-bold text-white bg-white/10 px-3 py-1.5 rounded-xl border border-white/15">
                 Gross: {formatZAR(activeClassification.totalAmount)}
               </span>
@@ -1062,11 +1278,11 @@ export const VatOcrScannerPanel: React.FC<VatOcrScannerPanelProps> = ({
             </div>
           </div>
 
-          {/* LINE-ITEM MIXED VAT BREAKDOWN */}
-          {extraction.lineItems && extraction.lineItems.length > 0 && (
+          {/* LINE-ITEM MIXED VAT & SARS TAX CODE ALLOCATIONS */}
+          {activeDecision && activeDecision.lineItemAllocations.length > 0 && (
             <div className="bg-slate-950/70 border border-white/10 rounded-2xl p-3.5 space-y-2 text-xs">
-              <div className="flex justify-between items-center">
-                <span className="font-bold text-white">Extracted Line-Item VAT Breakdown</span>
+              <div className="flex flex-wrap justify-between items-center gap-2">
+                <span className="font-bold text-white">Line-Item Tax &amp; VAT Allocations</span>
                 {activeClassification.taxRate === 'Mixed' && (
                   <span className="text-[10px] font-mono text-cyan-300">
                     15% Net: {formatZAR(activeClassification.standardRatedBaseZAR || 0)} · Zero-Rated: {formatZAR(activeClassification.zeroRatedBaseZAR || 0)}
@@ -1074,13 +1290,16 @@ export const VatOcrScannerPanel: React.FC<VatOcrScannerPanelProps> = ({
                 )}
               </div>
               <div className="space-y-1">
-                {extraction.lineItems.map((li, idx) => (
+                {activeDecision.lineItemAllocations.map((li, idx) => (
                   <div
                     key={idx}
-                    className="flex justify-between items-center bg-white/5 px-2.5 py-1.5 rounded-lg font-mono text-[11px]"
+                    className="flex flex-wrap justify-between items-center gap-2 bg-white/5 px-2.5 py-1.5 rounded-lg font-mono text-[11px]"
                   >
-                    <span className="text-white/85 truncate pr-2">{li.description}</span>
+                    <span className="text-white/85 truncate max-w-[360px]">{li.description}</span>
                     <div className="flex items-center gap-2 shrink-0">
+                      <span className="px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-200 text-[9px] font-bold">
+                        {li.sarsTaxCode}
+                      </span>
                       <span
                         className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
                           li.vatIndicator === '0%'
@@ -1090,12 +1309,140 @@ export const VatOcrScannerPanel: React.FC<VatOcrScannerPanelProps> = ({
                             : 'bg-emerald-500/20 text-emerald-300'
                         }`}
                       >
-                        {li.vatIndicator || '15%'}
+                        {li.vatIndicator} · VAT {formatZAR(li.vatAmountZAR)}
                       </span>
-                      <span className="text-white font-bold">{formatZAR(li.amount)}</span>
+                      <span className="text-white font-bold">{formatZAR(li.grossAmountZAR)}</span>
                     </div>
                   </div>
                 ))}
+              </div>
+            </div>
+          )}
+
+          {/* SARS TAX CODE CATALOG OVERRIDE & PROMOTE-TO-RULE WORKBENCH */}
+          {activeDecision && (
+            <div className="bg-slate-950/80 border border-indigo-500/30 rounded-2xl p-4 space-y-3" id="sars-code-override-workbench">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+                <div>
+                  <h5 className="text-xs font-bold text-white flex items-center gap-1.5">
+                    <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-400" />
+                    <span>SARS Tax Code Catalog Override &amp; Rule Promotion</span>
+                  </h5>
+                  <p className="text-[11px] text-white/50">
+                    Reassign SARS deduction code with mandatory statutory justification, live pre-audit check, and firm rule promotion
+                  </p>
+                </div>
+                {activeDecision.isOverridden && (
+                  <button
+                    type="button"
+                    onClick={handleResetManualOverride}
+                    className="px-2.5 py-1 bg-white/10 hover:bg-white/20 text-white/80 rounded-lg text-[11px] font-bold transition cursor-pointer"
+                  >
+                    Reset to Engine
+                  </button>
+                )}
+              </div>
+
+              {activeDecision.overrideBlockedReason && (
+                <div className="p-2.5 rounded-xl bg-amber-950/40 border border-amber-500/40 text-[11px] text-amber-200 flex items-start gap-2">
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                  <span>{activeDecision.overrideBlockedReason}</span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                <div>
+                  <label className="text-[10px] uppercase text-white/50 block mb-1">SARS Source / Deduction Code</label>
+                  <select
+                    value={draftTaxCode}
+                    onChange={e => {
+                      const code = e.target.value;
+                      setDraftTaxCode(code);
+                      const def = getSarsTaxCodeByCode(code);
+                      if (def) setDraftDeductiblePct(def.defaultDeductiblePercentage);
+                    }}
+                    disabled={!canEditRules && !canApprove}
+                    className="w-full bg-slate-900 border border-white/15 rounded-xl px-2.5 py-2 font-mono text-white text-[11px] focus:outline-none focus:border-indigo-400 disabled:opacity-50"
+                    id="override-sars-tax-code-select"
+                  >
+                    {SARS_TAX_CODE_CATALOG.map(entry => (
+                      <option key={entry.code} value={entry.code}>
+                        {entry.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-[10px] uppercase text-white/50 block mb-1">Override Reason Code</label>
+                  <select
+                    value={draftReasonCode}
+                    onChange={e => setDraftReasonCode(e.target.value as OverrideReasonCode)}
+                    disabled={!canEditRules && !canApprove}
+                    className="w-full bg-slate-900 border border-white/15 rounded-xl px-2.5 py-2 text-white text-[11px] focus:outline-none focus:border-indigo-400 disabled:opacity-50"
+                    id="override-reason-code-select"
+                  >
+                    {(Object.keys(OVERRIDE_REASON_LABELS) as OverrideReasonCode[]).map(key => (
+                      <option key={key} value={key}>
+                        {OVERRIDE_REASON_LABELS[key]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-[10px] uppercase text-white/50 flex justify-between mb-1">
+                    <span>Deductible Split %</span>
+                    <span className="font-mono text-cyan-300">{draftTaxCode === 'NON-DED' ? 0 : draftDeductiblePct}%</span>
+                  </label>
+                  <input
+                    type="range"
+                    min={0}
+                    max={draftTaxCode === '4035' ? 150 : draftTaxCode === 'CAP-12BA' ? 125 : 100}
+                    step={5}
+                    value={draftTaxCode === 'NON-DED' ? 0 : draftDeductiblePct}
+                    disabled={draftTaxCode === 'NON-DED' || (!canEditRules && !canApprove)}
+                    onChange={e => setDraftDeductiblePct(Number(e.target.value))}
+                    className="w-full accent-indigo-400 mt-1.5"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center">
+                <input
+                  type="text"
+                  value={draftOverrideNotes}
+                  onChange={e => setDraftOverrideNotes(e.target.value)}
+                  disabled={!canEditRules && !canApprove}
+                  placeholder="Required auditor justification for manual override (e.g., Floor-area verified at 60%, Logbook #789 trip confirmed)..."
+                  className="flex-1 bg-slate-900 border border-white/15 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-400 disabled:opacity-50"
+                  id="override-justification-notes-input"
+                />
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleApplyManualOverride}
+                    disabled={!canEditRules && !canApprove}
+                    className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-bold rounded-xl text-xs transition cursor-pointer disabled:opacity-40"
+                    id="apply-sars-override-btn"
+                  >
+                    Apply Override
+                  </button>
+
+                  {onSaveCategorizationRule && (
+                    <button
+                      type="button"
+                      onClick={handlePromoteOverrideToRule}
+                      disabled={!canEditRules}
+                      className="px-3.5 py-2 bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-200 border border-cyan-500/40 font-bold rounded-xl text-xs transition flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                      id="promote-override-rule-btn"
+                    >
+                      <BookmarkPlus className="w-3.5 h-3.5" />
+                      <span>Promote to Firm Rule</span>
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           )}
@@ -1319,7 +1666,7 @@ export const VatOcrScannerPanel: React.FC<VatOcrScannerPanelProps> = ({
                     <td className="py-2 pr-3">
                       <div className="font-semibold text-white">{inv.supplierName}</div>
                       <div className="text-[10px] font-mono text-white/45">
-                        #{inv.invoiceNumber} · VAT {inv.vatNumber}
+                        #{inv.invoiceNumber} · VAT {inv.vatNumber} · Code {inv.sarsTaxCode || '4005'}
                       </div>
                     </td>
                     <td className="py-2 pr-3 whitespace-nowrap">
@@ -1355,6 +1702,42 @@ export const VatOcrScannerPanel: React.FC<VatOcrScannerPanelProps> = ({
           </table>
         </div>
       </div>
+
+      {/* CATEGORIZATION OVERRIDE AUDIT DIFF TRAIL */}
+      {categorizationDiffs.length > 0 && (
+        <div className="bg-slate-900/90 border border-indigo-500/25 rounded-2xl p-4 space-y-2.5" id="categorization-audit-diff-panel">
+          <div className="flex items-center justify-between border-b border-white/10 pb-2">
+            <h4 className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
+              <History className="w-3.5 h-3.5 text-indigo-400" />
+              <span>Categorization &amp; Manual Override Audit Trail ({categorizationDiffs.length})</span>
+            </h4>
+            <span className="text-[10px] font-mono text-white/45">Immutable Before / After Log</span>
+          </div>
+          <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+            {categorizationDiffs.map(diff => (
+              <div key={diff.id} className="bg-black/35 border border-white/10 rounded-xl p-2.5 text-[11px] space-y-1">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-white">
+                    {diff.supplierName} (#{diff.invoiceNumber})
+                  </span>
+                  <span className="font-mono text-[10px] text-white/50">
+                    {diff.actorRole} · {diff.timestamp.slice(0, 19).replace('T', ' ')}
+                  </span>
+                </div>
+                <div className="font-mono text-cyan-200">
+                  [{diff.previousCode} · {diff.previousDeductiblePct}% · VAT {formatZAR(diff.previousVatClaimableZAR)}] →{' '}
+                  <strong className="text-emerald-300">
+                    [{diff.newCode} · {diff.newDeductiblePct}% · VAT {formatZAR(diff.newVatClaimableZAR)}]
+                  </strong>
+                </div>
+                <div className="text-white/65">
+                  Reason: <span className="font-mono text-indigo-300">{diff.reasonCode}</span> — {diff.notes}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -71,7 +71,7 @@ export const PopiaComplianceCenterModal: React.FC<PopiaComplianceCenterModalProp
       try {
         await fetch('/api/popia/scrub', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'x-user-role': currentUserRole },
           body: JSON.stringify({ initiatedBy: `${currentUserRole} (${profile.name})` })
         });
       } catch (err) {
