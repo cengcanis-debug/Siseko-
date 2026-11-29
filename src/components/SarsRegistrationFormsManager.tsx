@@ -20,12 +20,29 @@ import {
   FileCheck2,
   Users,
   ShieldAlert,
-  Terminal
+  Terminal,
+  Eye,
+  EyeOff
 } from 'lucide-react';
 import { UserTaxProfile, RoleType } from '../types';
 import { validateCipcRegistrationNumber, validateSarsTaxReferenceNumber } from '../utils/formatValidation';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
-import { maskSarsTaxNumber, maskName, maskEmail } from '../utils/popiaMasking';
+import {
+  maskSarsTaxNumber,
+  maskName,
+  maskEmail,
+  maskCipcNumber,
+  maskVatNumber,
+  maskCompanyTaxRef,
+  maskPayeNumber,
+  sanitizeSandboxEmail,
+  maskCompanyAddress
+} from '../utils/popiaMasking';
+import {
+  SANDBOX_MASKED_BADGE,
+  SANDBOX_SUPPORT_EMAIL,
+  isSandboxEnvironment
+} from '../utils/envConfig';
 
 export interface SarsRegistrationFormData {
   // 1. Legal Entity
@@ -151,6 +168,15 @@ export const SarsRegistrationFormsManager: React.FC<SarsRegistrationFormsManager
   const [formData, setFormData] = useState<SarsRegistrationFormData>(DEFAULT_SARS_REGISTRATION_DATA);
   const [activeFormTab, setActiveFormTab] = useState<'form_isv_reg' | 'form_pki_csr' | 'form_popia_io' | 'covering_letter' | 'compliance_checklist'>('form_isv_reg');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [showFullDetails, setShowFullDetails] = useState<boolean>(false);
+
+  const isMasked = !showFullDetails && isSandboxEnvironment();
+  const displayCipc = maskCipcNumber(formData.cipcRegistrationNumber, isMasked);
+  const displayTaxRef = maskCompanyTaxRef(formData.sarsTaxReferenceNumber, isMasked);
+  const displayVat = maskVatNumber(formData.vatRegistrationNumber, isMasked);
+  const displayPaye = maskPayeNumber(formData.payeNumber, isMasked);
+  const displayAddress = maskCompanyAddress(formData.physicalAddress, isMasked);
+  const displayEmail = isMasked ? SANDBOX_SUPPORT_EMAIL : sanitizeSandboxEmail(formData.technicalLeadEmail, false);
 
   // Field validation checks
   const cipcValidation = useMemo(() => validateCipcRegistrationNumber(formData.cipcRegistrationNumber), [formData.cipcRegistrationNumber]);
@@ -178,6 +204,7 @@ export const SarsRegistrationFormsManager: React.FC<SarsRegistrationFormsManager
   // Generate Formal Covering Letter
   const coveringLetterText = useMemo(() => {
     return `OFFICIAL APPLICATION FOR DIRECT ISV GATEWAY SANDBOX ACCESS & UAT PROVISIONING
+${isMasked ? `PROTECTION STATUS: ${SANDBOX_MASKED_BADGE} (Toggle "Show Full Details" for unmasked filing copy)` : 'STATUS: OFFICIAL UNMASKED ISV APPLICATION COPY'}
 
 To: South African Revenue Service (SARS)
 Attention: Digital Service Provider & ISV Accreditation Unit
@@ -187,16 +214,16 @@ Date: ${formData.submissionDate}
 1. APPLICANT & SOFTWARE VENDOR DETAILS:
 - Registered Legal Name: ${formData.legalEntityName}
 - Trading / Software Brand: ${formData.tradingName}
-- CIPC Registration Number: ${formData.cipcRegistrationNumber} (Status: In Business / Verified)
-- SARS Income Tax Reference Number: ${formData.sarsTaxReferenceNumber} (Verified Mod-10 Luhn)
-- VAT Registration Number: ${formData.vatRegistrationNumber} (15% Registered Vendor)
-- PAYE / UIF / SDL Registration: ${formData.payeNumber}
-- Registered Sovereign Office: ${formData.physicalAddress}, ${formData.postalCode}
+- CIPC Registration Number: ${displayCipc} (Status: In Business / Verified)
+- SARS Income Tax Reference Number: ${displayTaxRef} (Verified Mod-10 Luhn)
+- VAT Registration Number: ${displayVat} (15% Registered Vendor)
+- PAYE / UIF / SDL Registration: ${displayPaye}
+- Registered Sovereign Office: ${displayAddress}, ${isMasked ? '****' : formData.postalCode}
 
 2. STATUTORY OFFICERS & POPIA DESIGNATION:
 - Appointed Corporate Public Officer (TAA §246): ${formData.publicOfficerName} (${formData.publicOfficerDesignation})
 - Registered Information Officer (POPIA §55): ${formData.informationOfficerName} (Regulator Ref: ${formData.informationRegulatorRef})
-- Technical Lead / Security Architect: ${formData.technicalLeadName} (${formData.technicalLeadEmail})
+- Technical Lead / Security Architect: ${formData.technicalLeadName} (${displayEmail})
 
 3. ARCHITECTURE, CYBERSECURITY & DATA RESIDENCY:
 - Software Application Name: ${formData.softwareName} (${formData.softwareVersion})
@@ -218,7 +245,7 @@ The applicant certifies under Section 255 of the Tax Administration Act No. 28 o
 Signed on behalf of ${formData.legalEntityName}:
 ${formData.publicOfficerName} — Director & Appointed Public Officer
 Cryptographic Seal: SHA256-${generateSubmissionRef('SEAL')}`;
-  }, [formData]);
+  }, [formData, isMasked, displayCipc, displayTaxRef, displayVat, displayPaye, displayAddress, displayEmail]);
 
   // Generate PKI Certificate Signing Request (CSR) Spec
   const pkiCsrSpecText = useMemo(() => {
@@ -248,28 +275,30 @@ Security Hardware Attestation:
 Authorized Key Custodian:
   Name:        ${formData.technicalLeadName}
   Designation: Cybersecurity & Gateway Lead
-  Email:       ${formData.technicalLeadEmail}`;
-  }, [formData]);
+  Email:       ${displayEmail}`;
+  }, [formData, displayEmail]);
 
   // Export Form Data as JSON/CSV
   const handleExportFormDossier = () => {
     const csvContent = [
       '# =====================================================================',
       '# SARS ISV DIRECT GATEWAY SANDBOX REGISTRATION DOSSIER (FORM ISV-REG-01)',
+      `# PROTECTION: ${isMasked ? SANDBOX_MASKED_BADGE : 'UNMASKED OFFICIAL ISV APPLICATION EXPORT'}`,
       `# SUBMISSION REF: ${generateSubmissionRef('ISV-REG')}`,
       `# DATE: ${formData.submissionDate}`,
       '# =====================================================================',
       '',
       'Field_Category,Field_Parameter,Declared_Value,Statutory_Authority',
       `Entity,Legal Entity Name,"${formData.legalEntityName}",Companies Act 71 of 2008`,
-      `Entity,CIPC Registration,"${formData.cipcRegistrationNumber}",CIPC Verification Registry`,
-      `Entity,SARS Income Tax Reference,"${formData.sarsTaxReferenceNumber}",TAA §24 / Mod-10 Luhn`,
-      `Entity,VAT Registration Number,"${formData.vatRegistrationNumber}",VAT Act 89 of 1991 §23`,
-      `Entity,PAYE Reference Number,"${formData.payeNumber}",Fourth Schedule Income Tax Act`,
-      `Entity,Registered Address,"${formData.physicalAddress}, ${formData.postalCode}",CIPC Registered Office`,
+      `Entity,CIPC Registration,"${displayCipc}",CIPC Verification Registry`,
+      `Entity,SARS Income Tax Reference,"${displayTaxRef}",TAA §24 / Mod-10 Luhn`,
+      `Entity,VAT Registration Number,"${displayVat}",VAT Act 89 of 1991 §23`,
+      `Entity,PAYE Reference Number,"${displayPaye}",Fourth Schedule Income Tax Act`,
+      `Entity,Registered Address,"${displayAddress}, ${isMasked ? '****' : formData.postalCode}",CIPC Registered Office`,
       `Governance,Public Officer Name,"${formData.publicOfficerName}",Tax Administration Act §246`,
       `Governance,Information Officer Name,"${formData.informationOfficerName}",POPIA Section 55`,
       `Governance,Information Regulator Ref,"${formData.informationRegulatorRef}",Information Regulator (RSA)`,
+      `Governance,Technical Contact Email,"${displayEmail}",ISV Technical Contact`,
       `Cybersecurity,Deployment Architecture,"${formData.deploymentModel}",Sovereign RSA Cloud`,
       `Cybersecurity,Data Residency Zone,"${formData.dataResidencyZone}",POPIA Section 72`,
       `Cybersecurity,Ingress Encryption,"${formData.tlsVersion}",SARS-ISV-SEC-01`,
@@ -277,8 +306,8 @@ Authorized Key Custodian:
     ].join('\n');
 
     downloadBlobFile(`SARS_ISV_Registration_Form_ISV_REG_01_${Date.now()}.csv`, csvContent, 'text/csv;charset=utf-8;');
-    showBanner('📥 Downloaded SARS ISV Registration Dossier (CSV)');
-    addAuditLog('REGISTRATION_DOSSIER_DOWNLOADED', 'Downloaded official Form ISV-REG-01 dossier CSV.', 'info');
+    showBanner(`📥 Downloaded SARS ISV Registration Dossier (CSV${isMasked ? ' - Masked' : ' - Full Unmasked Details'})`);
+    addAuditLog('REGISTRATION_DOSSIER_DOWNLOADED', `Downloaded Form ISV-REG-01 dossier CSV (${isMasked ? 'masked' : 'unmasked'}).`, 'info');
   };
 
   return (
@@ -292,11 +321,16 @@ Authorized Key Custodian:
               <FileCheck2 className="w-6 h-6" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h3 className="text-base font-bold text-white">SARS ISV Sandbox Registration & Onboarding Suite</h3>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-bold">
                   {isFormCompliant ? '100% Compliant' : 'Review Required'}
                 </span>
+                {isMasked && (
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-200 border border-cyan-500/40 font-bold" id="isv-forms-masked-badge">
+                    {SANDBOX_MASKED_BADGE}
+                  </span>
+                )}
               </div>
               <p className="text-xs text-white/60">
                 Official Digital Service Provider (DSP) onboarding documentation, Form ISV-REG-01, PKI CSR generator, and POPIA undertakings.
@@ -306,6 +340,27 @@ Authorized Key Custodian:
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setShowFullDetails(prev => !prev);
+              addAuditLog(
+                'ISV_FORM_VISIBILITY_TOGGLED',
+                `${showFullDetails ? 'Masked' : 'Revealed full unmasked'} official ISV application details by ${currentUserRole}.`,
+                'info'
+              );
+            }}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition flex items-center gap-1.5 cursor-pointer ${
+              showFullDetails
+                ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                : 'bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 border-cyan-500/40'
+            }`}
+            id="toggle-show-full-details-btn"
+          >
+            {showFullDetails ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+            <span>{showFullDetails ? 'Hide Full Details' : 'Show Full Details'}</span>
+          </button>
+
           <button
             onClick={() => copyToClipboard(coveringLetterText, 'cover_letter', 'Covering Letter')}
             className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-md shadow-indigo-600/20 cursor-pointer"
@@ -445,7 +500,8 @@ Authorized Key Custodian:
                   </label>
                   <input
                     type="text"
-                    value={formData.cipcRegistrationNumber}
+                    readOnly={isMasked}
+                    value={displayCipc}
                     onChange={(e) => setFormData({ ...formData, cipcRegistrationNumber: e.target.value })}
                     className={`w-full bg-black/40 border rounded-xl px-3 py-2 font-mono text-white ${
                       cipcValidation.isValid ? 'border-white/15 focus:border-indigo-400' : 'border-rose-500/50'
@@ -464,7 +520,8 @@ Authorized Key Custodian:
                   </label>
                   <input
                     type="text"
-                    value={formData.sarsTaxReferenceNumber}
+                    readOnly={isMasked}
+                    value={displayTaxRef}
                     onChange={(e) => setFormData({ ...formData, sarsTaxReferenceNumber: e.target.value })}
                     className={`w-full bg-black/40 border rounded-xl px-3 py-2 font-mono text-white ${
                       taxValidation.isValid ? 'border-white/15 focus:border-indigo-400' : 'border-rose-500/50'
@@ -476,7 +533,8 @@ Authorized Key Custodian:
                   <label className="block text-slate-400 text-[11px] mb-1">VAT Registration Number (10 Digits)</label>
                   <input
                     type="text"
-                    value={formData.vatRegistrationNumber}
+                    readOnly={isMasked}
+                    value={displayVat}
                     onChange={(e) => setFormData({ ...formData, vatRegistrationNumber: e.target.value })}
                     className="w-full bg-black/40 border border-white/15 rounded-xl px-3 py-2 font-mono text-white focus:border-indigo-400"
                   />
@@ -486,7 +544,8 @@ Authorized Key Custodian:
                   <label className="block text-slate-400 text-[11px] mb-1">PAYE / SDL / UIF Reference Number</label>
                   <input
                     type="text"
-                    value={formData.payeNumber}
+                    readOnly={isMasked}
+                    value={displayPaye}
                     onChange={(e) => setFormData({ ...formData, payeNumber: e.target.value })}
                     className="w-full bg-black/40 border border-white/15 rounded-xl px-3 py-2 font-mono text-white focus:border-indigo-400"
                   />
@@ -496,7 +555,8 @@ Authorized Key Custodian:
                   <label className="block text-slate-400 text-[11px] mb-1">Registered Sovereign Business Address</label>
                   <input
                     type="text"
-                    value={formData.physicalAddress}
+                    readOnly={isMasked}
+                    value={displayAddress}
                     onChange={(e) => setFormData({ ...formData, physicalAddress: e.target.value })}
                     className="w-full bg-black/40 border border-white/15 rounded-xl px-3 py-2 text-white focus:border-indigo-400"
                   />
@@ -506,7 +566,8 @@ Authorized Key Custodian:
                   <label className="block text-slate-400 text-[11px] mb-1">Postal Code</label>
                   <input
                     type="text"
-                    value={formData.postalCode}
+                    readOnly={isMasked}
+                    value={isMasked ? '****' : formData.postalCode}
                     onChange={(e) => setFormData({ ...formData, postalCode: e.target.value })}
                     className="w-full bg-black/40 border border-white/15 rounded-xl px-3 py-2 font-mono text-white focus:border-indigo-400"
                   />
@@ -568,7 +629,8 @@ Authorized Key Custodian:
                   <label className="block text-slate-400 text-[11px] mb-1">Technical Contact Email (For Staging Keys)</label>
                   <input
                     type="email"
-                    value={formData.technicalLeadEmail}
+                    readOnly={isMasked}
+                    value={displayEmail}
                     onChange={(e) => setFormData({ ...formData, technicalLeadEmail: e.target.value })}
                     className="w-full bg-black/40 border border-white/15 rounded-xl px-3 py-2 font-mono text-cyan-300 focus:border-indigo-400"
                   />
@@ -766,8 +828,8 @@ Authorized Key Custodian:
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
               {[
-                { title: 'CIPC Enterprise Verification', desc: 'Valid active enterprise 2026/707498/07 registered with CIPC.', status: 'PASSED' },
-                { title: 'SARS Income Tax Number Mod-10', desc: 'Tax reference 9304318273 passes Mod-10 Luhn checksum check.', status: 'PASSED' },
+                { title: 'CIPC Enterprise Verification', desc: `Valid active enterprise ${displayCipc} registered with CIPC.`, status: 'PASSED' },
+                { title: 'SARS Income Tax Number Mod-10', desc: `Tax reference ${displayTaxRef} passes Mod-10 Luhn checksum check.`, status: 'PASSED' },
                 { title: 'POPIA Information Officer Registered', desc: 'Registered with Information Regulator (Ref: IR-POPIA-ZA-2026-98124).', status: 'PASSED' },
                 { title: 'POPIA Section 19 AES-256 Storage', desc: 'All taxpayer identity and ledger records encrypted at rest.', status: 'PASSED' },
                 { title: 'Sovereign South African Hosting', desc: 'Data hosted strictly within South Africa (Cape Town / JHB data centers).', status: 'PASSED' },

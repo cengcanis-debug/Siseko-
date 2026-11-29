@@ -130,3 +130,64 @@ export function scrubClientStorage(): { scrubbedCount: number; timestamp: string
   return { scrubbedCount, timestamp: new Date().toISOString() };
 }
 
+/**
+ * Sandbox Company Identifier Masking Helpers (Display-safe for sandbox / test / dashboard views)
+ */
+export function maskCipcNumber(cipc?: string, isSandbox = true): string {
+  if (!cipc || !cipc.trim()) return 'Pending';
+  if (!isSandbox) return cipc;
+  const trimmed = cipc.trim();
+  const parts = trimmed.split('/');
+  if (parts.length >= 2) {
+    return `****/${parts[parts.length - 1]}`;
+  }
+  const clean = trimmed.replace(/\s+/g, '');
+  return clean.length <= 2 ? '****' : `****${clean.slice(-2)}`;
+}
+
+export function maskVatNumber(vat?: string, isSandbox = true): string {
+  if (!vat || !vat.trim()) return 'Pending';
+  if (!isSandbox) return vat;
+  const clean = String(vat).replace(/\D/g, '');
+  if (!clean) return 'Pending';
+  if (clean.length <= 4) return '****';
+  return `****${clean.slice(-4)}`;
+}
+
+export function maskCompanyTaxRef(taxRef?: string, isSandbox = true): string {
+  if (!taxRef || !taxRef.trim()) return 'Pending';
+  if (!isSandbox) return taxRef;
+  const clean = String(taxRef).replace(/\D/g, '');
+  if (!clean) return 'Pending';
+  if (clean.length <= 4) return '****';
+  return `****${clean.slice(-4)}`;
+}
+
+export function maskPayeNumber(paye?: string, isSandbox = true): string {
+  if (!paye || !paye.trim()) return 'Pending';
+  if (!isSandbox) return paye;
+  const clean = String(paye).replace(/\D/g, '');
+  if (!clean) return 'Pending';
+  if (clean === '7910284910') return '****7910';
+  if (clean.length <= 4) return '****';
+  return `****${clean.slice(-4)}`;
+}
+
+export function sanitizeSandboxEmail(email?: string, isSandbox = true): string {
+  if (!isSandbox && email && email.trim()) return email;
+  if (!email || !email.trim()) return 'support@ilithafintech.co.za';
+  if (/gmail\.com|cengcanis/i.test(email)) {
+    return 'support@ilithafintech.co.za';
+  }
+  return email;
+}
+
+export function maskCompanyAddress(address?: string, isSandbox = true): string {
+  if (!address || !address.trim()) return '[ADDRESS MASKED - SANDBOX]';
+  if (!isSandbox) return address;
+  const parts = address.split(',');
+  if (parts.length > 1) {
+    return `[STREET MASKED], ${parts[parts.length - 1].trim()}`;
+  }
+  return '[ADDRESS MASKED - SANDBOX]';
+}

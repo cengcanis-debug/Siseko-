@@ -121,6 +121,8 @@ import { TransactionPreAuditResult } from './types';
 import { IUserRepository } from './types/user';
 import { TeamMemberUserRepository, mapTeamStatusToUserStatus } from './services/userRepository';
 import { systemBus, downloadBlobFile, generateSubmissionRef } from './utils/systemBridge';
+import { SANDBOX_MASKED_BADGE, isSandboxEnvironment } from './utils/envConfig';
+import { maskCipcNumber, maskCompanyTaxRef } from './utils/popiaMasking';
 import { sarsUpdatesFeed } from './data/mockData';
 import {
   createBaselineTaxRegimeSnapshot,
@@ -1228,11 +1230,12 @@ export default function App() {
 
     const timestamp = new Date().toISOString();
     const submissionRef = generateSubmissionRef('SARS-LEDGER');
+    const isSandbox = isSandboxEnvironment();
     const headers = [
       '# =====================================================================',
       '# ZATAX GENERAL TAX COMPLIANCE LEDGER EXPORT (SARS COMPLIANT)',
       `# SUBMISSION REFERENCE: ${submissionRef}`,
-      `# TAXPAYER: ${profile.name} [Ref: ${profile.sarsTaxNumber || '9304318273'}]`,
+      `# TAXPAYER: ${profile.name} [Tax Ref: ${maskCompanyTaxRef(profile.sarsTaxNumber || '9304318273', isSandbox)}]`,
       `# EXPORT TIMESTAMP: ${timestamp}`,
       `# EXPORTED BY: ${session.userName} (${currentUserRole})`,
       `# TOTAL TRANSACTIONS: ${transactions.length}`,
@@ -1291,7 +1294,7 @@ export default function App() {
               <ShieldCheck className="w-6 h-6 text-amber-400" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-base font-bold text-white tracking-tight">ZAtax Compliance Advisor</h1>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-400/10 text-amber-300 border border-amber-400/20 font-semibold">
                   TAA Rule 7 • 2026/2027
@@ -1299,6 +1302,11 @@ export default function App() {
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-300 border border-cyan-500/20 font-semibold hidden sm:inline-block">
                   Candidate ISV Gateway • Sandbox Testing Mode
                 </span>
+                {isSandboxEnvironment() && (
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-200 border border-cyan-500/40 font-bold" id="global-sandbox-masked-badge">
+                    {SANDBOX_MASKED_BADGE}
+                  </span>
+                )}
               </div>
               <p className="text-[11px] text-slate-400 font-mono flex items-center gap-1.5">
                 <span>Internal Self-Assessment Register</span>
@@ -1353,6 +1361,7 @@ export default function App() {
                 id="role-selector-dropdown"
               >
                 <option value="Owner" className="bg-slate-900 text-white">Owner</option>
+                <option value="Admin" className="bg-slate-900 text-white">Admin</option>
                 <option value="Accountant" className="bg-slate-900 text-white">Accountant</option>
                 <option value="Bookkeeper" className="bg-slate-900 text-white">Bookkeeper</option>
                 <option value="Auditor" className="bg-slate-900 text-white">Auditor</option>
@@ -2440,6 +2449,7 @@ export default function App() {
               addAuditLog={addAuditLog}
               showBanner={showBanner}
               currentUserRole={currentUserRole}
+              gatewayMode="SANDBOX_SIMULATION"
             />
           </div>
         )}
@@ -2599,7 +2609,7 @@ export default function App() {
       <footer className="border-t border-white/10 bg-[#0B0F19] px-4 py-4 text-center text-xs text-slate-500 font-mono">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
           <div>
-            Directive8SafeRegister Tracker • S Cengcani IP / Ilitha Fintech Operations (Pty) Ltd Reg 2026/707498/07 • Simulated System (Accreditations Pending Approval)
+            Directive8SafeRegister Tracker • S Cengcani IP / Ilitha Fintech Operations (Pty) Ltd CIPC {maskCipcNumber('2026/707498/07', isSandboxEnvironment())} • Simulated System (Accreditations Pending Approval)
           </div>
           <div className="text-[11px] text-slate-400">
             Rule 7 TAA (80-day limitation window) • SARS Source Code 4015 Audited • Real-Time Pre-Audit Active

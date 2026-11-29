@@ -29,6 +29,22 @@ import {
   Zap,
   Terminal
 } from 'lucide-react';
+import {
+  CANONICAL_SANDBOX_HOST,
+  GOVTECH_ISOLATED_TARGET,
+  SANDBOX_SIMULATION_BADGE,
+  SANDBOX_MASKED_BADGE,
+  SANDBOX_SUPPORT_EMAIL,
+  isSandboxEnvironment
+} from '../utils/envConfig';
+import {
+  maskCipcNumber,
+  maskVatNumber,
+  maskCompanyTaxRef,
+  maskPayeNumber,
+  sanitizeSandboxEmail,
+  maskCompanyAddress
+} from '../utils/popiaMasking';
 import { 
   SandboxStage, 
   StatutoryCertificate, 
@@ -61,7 +77,7 @@ export const SandboxStageAndCertificatesPanel: React.FC<SandboxStageAndCertifica
 }) => {
   // Stages State
   const [stages, setStages] = useState<SandboxStage[]>(INITIAL_SANDBOX_STAGES);
-  const [selectedStageId, setSelectedStageId] = useState<number>(5); // Default to Stage 5 (Accreditation 100% Active)
+  const [selectedStageId, setSelectedStageId] = useState<number>(4); // Default to Stage 4 (Current Active Sandbox Stage)
   
   // Certificates State
   const [certificates, setCertificates] = useState<StatutoryCertificate[]>(INITIAL_STATUTORY_CERTIFICATES);
@@ -72,7 +88,7 @@ export const SandboxStageAndCertificatesPanel: React.FC<SandboxStageAndCertifica
   const [attestingCertId, setAttestingCertId] = useState<string | null>(null);
 
   // Gateway Environment Mode State
-  const [gatewayMode, setGatewayMode] = useState<GatewayEnvironmentMode>('PRODUCTION_LIVE');
+  const [gatewayMode, setGatewayMode] = useState<GatewayEnvironmentMode>('SANDBOX_SIMULATION');
   const [gatewayLatencyMs, setGatewayLatencyMs] = useState<number>(42);
   const [isPingingGateway, setIsPingingGateway] = useState<boolean>(false);
 
@@ -359,26 +375,38 @@ DQEBAQUAA4IBDwAwggEKAoIBAQC7rOqW8xV91k9L8P4mQ9A8bC2mD1xY5k8R9a7
     addAuditLog('CERTIFICATE_PEM_DOWNLOADED', `Downloaded PEM certificate for ${cert.code}.`, 'info');
   };
 
-  // Download Official Dossier PDF Simulation
-  const handleDownloadDossierPdf = () => {
+  // Download Official Dossier PDF Simulation (masked by default unless Show Full Details toggle enabled)
+  const handleDownloadDossierPdf = (includeUnmasked = false) => {
     if (currentUserRole !== 'Owner' && currentUserRole !== 'Accountant' && currentUserRole !== 'Auditor') {
       showBanner(`⛔ Access Denied: Role "${currentUserRole}" is not authorized to export production dossiers. Requires Owner, Accountant, or Auditor.`);
       return;
     }
 
+    const maskInExport = !includeUnmasked && isSandboxEnvironment(gatewayMode);
+    const cipcVal = maskCipcNumber(DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.cipcRegistration, maskInExport);
+    const taxRefVal = maskCompanyTaxRef(DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.sarsTaxReference, maskInExport);
+    const vatVal = maskVatNumber('4910284910', maskInExport);
+    const payeVal = maskPayeNumber('7910284910', maskInExport);
+    const addrVal = maskCompanyAddress(DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.registeredAddress || '6787 Unique Homes, Mangaung, Bloemfontein 9301', maskInExport);
+    const emailVal = maskInExport ? SANDBOX_SUPPORT_EMAIL : sanitizeSandboxEmail(SANDBOX_SUPPORT_EMAIL, false);
+
     const dossierText = `================================================================================
 REPUBLIC OF SOUTH AFRICA • SARS ISV ONBOARDING APPLICATION
+${maskInExport ? `SANDBOX PROTECTION: ${SANDBOX_MASKED_BADGE}` : 'OFFICIAL UNMASKED ISV APPLICATION EXPORT'}
 CANDIDATE DOSSIER: ISV DIRECT GATEWAY ONBOARDING & TESTING
 Candidate Application Ref: ${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.accreditationNumber}
 Statutory Reference: Tax Administration Act No. 28 of 2011 Section 255 (Evaluation)
 Government Gazette Notice: ${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.gazetteNoticeRef}
 ================================================================================
 Applicant Candidate Entity: ${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.entityName}
-CIPC Registration: ${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.cipcRegistration}
+CIPC Registration: ${cipcVal}
+VAT Registration: ${vatVal}
+PAYE Reference: ${payeVal}
 Director: ${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.directorName || 'V Zenzile'}
 Lead Developer: ${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.leadDeveloper || 'S Cengcani'}
-Registered Address: ${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.registeredAddress || '6787 Unique Homes, Mangaung, Bloemfontein 9301'}
-SARS Tax Reference: ${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.sarsTaxReference}
+Support / Technical Email: ${emailVal}
+Registered Address: ${addrVal}
+SARS Tax Reference: ${taxRefVal}
 Public Officer: ${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.publicOfficerName} (${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.publicOfficerDesignation})
 Issue Date: ${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.issuedDate}
 Valid Through: ${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.validThrough}
@@ -399,15 +427,15 @@ Evaluation Notice: ${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.sarsExcoSignoff}
     );
 
     showBanner('📥 Exported Official SARS ISV Production Accreditation Dossier.');
-    addAuditLog('PROD_ACCREDITATION_DOSSIER_DOWNLOADED', 'Exported formal SARS ISV Production Accreditation Dossier.', 'info');
+    addAuditLog('PROD_ACCREDITATION_DOSSIER_DOWNLOADED', `Exported SARS ISV Accreditation Dossier (${maskInExport ? 'Identifiers Masked' : 'Full Unmasked Details'}).`, 'info');
   };
 
-  const probeIP = 'sars-edi-gateway.govtech.internal:1364';
-  const isProduction = gatewayMode === 'PRODUCTION_LIVE' || 
-    (typeof process !== 'undefined' && process.env?.NEXT_PUBLIC_SARS_MODE === 'production');
+  const probeIP = `${CANONICAL_SANDBOX_HOST}:1364`;
+  const viteMode = typeof import.meta !== 'undefined' ? (import.meta as any).env?.VITE_SARS_MODE : undefined;
+  const isProduction = gatewayMode === 'PRODUCTION_LIVE' || viteMode === 'production';
   const displayProbe = isProduction
     ? 'Probe EDI No (Production HSM Secured - Cloud HSM)'
-    : `Probe EDI No (${probeIP})`;
+    : `Probe Sandbox EDI (${probeIP} • Isolated: ${GOVTECH_ISOLATED_TARGET})`;
 
   return (
     <div className="space-y-6 animate-fadeIn" id="sandbox-stage-certificates-panel">
@@ -432,7 +460,7 @@ Evaluation Notice: ${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.sarsExcoSignoff}
                 <Layers className="w-5 h-5" />
               </div>
               <div>
-                <h2 className="text-base font-extrabold text-white flex items-center gap-2">
+                <h2 className="text-base font-extrabold text-white flex flex-wrap items-center gap-2">
                   <span>SARS Gateway Testing Stage, Certification & Production Execution</span>
                   <span className={`text-[10.5px] font-mono px-2.5 py-0.5 rounded-full font-bold border ${
                     gatewayMode === 'PRODUCTION_LIVE'
@@ -441,12 +469,25 @@ Evaluation Notice: ${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.sarsExcoSignoff}
                   }`}>
                     {gatewayMode === 'PRODUCTION_LIVE' ? 'LIVE PRODUCTION GATEWAY' : `STAGE ${currentActiveStage.id}: ${currentActiveStage.shortTitle.split(':')[1]?.trim()}`}
                   </span>
+                  <span className="text-[10px] font-mono px-2.5 py-0.5 rounded-full font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                    {SANDBOX_SIMULATION_BADGE}
+                  </span>
+                  {!isProduction && (
+                    <span className="text-[10px] font-mono px-2.5 py-0.5 rounded-full font-bold bg-cyan-500/20 text-cyan-200 border border-cyan-500/40" data-testid="sandbox-masked-badge">
+                      {SANDBOX_MASKED_BADGE}
+                    </span>
+                  )}
                 </h2>
                 <p className="text-xs text-white/60">
-                  Gateway Mode: <strong className={gatewayMode === 'PRODUCTION_LIVE' ? 'text-emerald-400' : 'text-cyan-300'}>
+                  Canonical Sandbox Host: <strong className="text-cyan-300 font-mono">{CANONICAL_SANDBOX_HOST}</strong> • Gateway Ingress: <strong className={gatewayMode === 'PRODUCTION_LIVE' ? 'text-emerald-400' : 'text-cyan-300'}>
                     {gatewayMode === 'PRODUCTION_LIVE' ? 'Production eFiling Gateway (/api/sars-gateway/v3)' : 'Sandbox UAT Gateway (/api/sars-gateway/v3)'}
                   </strong> • Current Stage: <span className="text-amber-300 font-bold">{currentActiveStage.name} ({currentActiveStage.progressPercentage}%)</span>
                 </p>
+                {!isProduction && (
+                  <p className="text-[11px] font-mono text-slate-300 pt-1">
+                    {DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.entityName} · CIPC {maskCipcNumber(DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.cipcRegistration, true)} · VAT {maskVatNumber('4910284910', true)} · Tax Ref {maskCompanyTaxRef(DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.sarsTaxReference, true)} · PAYE {maskPayeNumber('7910284910', true)} · <span className="text-cyan-300">{SANDBOX_SUPPORT_EMAIL}</span>
+                  </p>
+                )}
               </div>
             </div>
           </div>
@@ -973,7 +1014,7 @@ Evaluation Notice: ${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.sarsExcoSignoff}
         currentUserRole={currentUserRole}
         gatewayMode={gatewayMode}
         onConfirmProductionSwitchover={handleConfirmProductionSwitchover}
-        onDownloadDossierPdf={handleDownloadDossierPdf}
+        onDownloadDossierPdf={(includeUnmasked) => handleDownloadDossierPdf(includeUnmasked)}
       />
 
     </div>

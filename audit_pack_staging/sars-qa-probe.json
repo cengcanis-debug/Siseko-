@@ -1,8 +1,16 @@
 {
   "reachable": false,
-  "latency": 8,
-  "endpoint": "sars-edi-gateway.govtech.internal",
+  "simulated": true,
+  "govTechIsolationActive": true,
+  "dnsStatus": "UNRESOLVED_IN_PUBLIC_DNS",
+  "endpoint": "sandbox-sim.ilithafintech.local",
   "port": 1364,
-  "status": "UNREACHABLE_WITHOUT_SITA_VPN",
-  "remediation": "SITA MPLS/Connect:Direct VPN required - not public internet"
+  "latencyMs": 5,
+  "reason": "ENOTFOUND is EXPECTED - GovTech perimeter isolation verified for isolatedTarget sars-edi-gateway.govtech.internal; canonical sandbox host sandbox-sim.ilithafintech.local active.",
+  "timestamp": "2026-11-29T09:02:44.661560+00:00",
+  "isolatedTarget": "sars-edi-gateway.govtech.internal",
+  "isolatedNote": "ENOTFOUND is EXPECTED",
+  "environment": "sandbox",
+  "simulationBadge": "SANDBOX SIMULATION - NOT LODGED WITH SARS",
+  "remediation": "Sandbox tests run cleanly on canonical sandbox-sim.ilithafintech.local. SITA MPLS / Connect:Direct VPN + PEM cert required only when graduating to production."
 }

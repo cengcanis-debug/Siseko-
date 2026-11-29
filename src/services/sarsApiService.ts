@@ -5,7 +5,13 @@
  * to perform mock data validation checks, taxpayer verification, and statutory batch validation.
  */
 
-import { loadAppConfig, AppEnvConfig } from '../utils/envConfig';
+import {
+  loadAppConfig,
+  AppEnvConfig,
+  CANONICAL_SANDBOX_HOST,
+  GOVTECH_ISOLATED_TARGET,
+  SANDBOX_SIMULATION_BADGE
+} from '../utils/envConfig';
 
 export interface SarsTaxpayerValidationRequest {
   taxNumber: string;
@@ -18,6 +24,9 @@ export interface SarsValidationResponse {
   statusCode: number;
   environment: string;
   simulation: boolean;
+  simulationBadge?: string;
+  isolatedTarget?: string;
+  govTechIsolationActive?: boolean;
   reference: string;
   verified: boolean;
   details: {
@@ -33,6 +42,10 @@ export interface SarsValidationResponse {
 export interface SarsGatewayHealthStatus {
   endpoint: string;
   environment: string;
+  simulation: boolean;
+  simulationBadge?: string;
+  isolatedTarget: string;
+  govTechIsolationActive: boolean;
   isReachable: boolean;
   statusCode: number;
   authorized: boolean;
@@ -45,6 +58,32 @@ export class SarsApiService {
 
   constructor(customConfig?: AppEnvConfig) {
     this.config = customConfig || loadAppConfig();
+  }
+
+  getConfig(): AppEnvConfig {
+    return this.config;
+  }
+
+  async syncWithServerEnv(): Promise<AppEnvConfig> {
+    if (typeof window === 'undefined') return this.config;
+    try {
+      const res = await fetch('/api/env/status');
+      const data = await res.json();
+      if (res.ok && data?.report) {
+        const taxEnv = (data.report.taxEnv || 'sandbox') as AppEnvConfig['taxEnv'];
+        const sarsSimulation = Boolean(data.report.sarsSimulation);
+        this.config = {
+          ...this.config,
+          taxEnv,
+          sarsSimulation,
+          isProduction: taxEnv === 'production' && !sarsSimulation,
+          isSimulationPermitted: taxEnv === 'sandbox' || sarsSimulation,
+        };
+      }
+    } catch {
+      // Keep local config if backend status probe is temporarily unreachable
+    }
+    return this.config;
   }
 
   /**
@@ -106,6 +145,9 @@ export class SarsApiService {
         statusCode: 200,
         environment: this.config.taxEnv,
         simulation: true,
+        simulationBadge: SANDBOX_SIMULATION_BADGE,
+        isolatedTarget: GOVTECH_ISOLATED_TARGET,
+        govTechIsolationActive: true,
         reference,
         verified: isValid,
         details: {
@@ -172,8 +214,12 @@ export class SarsApiService {
 
     if (this.config.sarsSimulation) {
       return {
-        endpoint: this.config.sarsApiEndpoint,
+        endpoint: CANONICAL_SANDBOX_HOST,
         environment: this.config.taxEnv,
+        simulation: true,
+        simulationBadge: SANDBOX_SIMULATION_BADGE,
+        isolatedTarget: GOVTECH_ISOLATED_TARGET,
+        govTechIsolationActive: true,
         isReachable: true,
         statusCode: 200,
         authorized: true,
@@ -192,6 +238,9 @@ export class SarsApiService {
       return {
         endpoint: this.config.sarsApiEndpoint,
         environment: this.config.taxEnv,
+        simulation: false,
+        isolatedTarget: GOVTECH_ISOLATED_TARGET,
+        govTechIsolationActive: true,
         isReachable: res.ok,
         statusCode: res.status,
         authorized: res.status !== 401 && res.status !== 403,
@@ -202,6 +251,9 @@ export class SarsApiService {
       return {
         endpoint: this.config.sarsApiEndpoint,
         environment: this.config.taxEnv,
+        simulation: false,
+        isolatedTarget: GOVTECH_ISOLATED_TARGET,
+        govTechIsolationActive: true,
         isReachable: false,
         statusCode: 504,
         authorized: false,

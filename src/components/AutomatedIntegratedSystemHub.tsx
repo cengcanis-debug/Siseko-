@@ -40,6 +40,18 @@ import { formatZAR } from '../utils/taxCalculations';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
 import { isRoleAuthorized, getRoleScopes } from '../utils/sessionSecurity';
 import { SarsDisputePackModal } from './SarsDisputePackModal';
+import {
+  SANDBOX_MASKED_BADGE,
+  SANDBOX_SUPPORT_EMAIL,
+  isSandboxEnvironment
+} from '../utils/envConfig';
+import {
+  maskCipcNumber,
+  maskVatNumber,
+  maskCompanyTaxRef,
+  maskPayeNumber,
+  sanitizeSandboxEmail
+} from '../utils/popiaMasking';
 
 interface VaultItem {
   id: string;
@@ -103,6 +115,7 @@ export const AutomatedIntegratedSystemHub: React.FC<AutomatedIntegratedSystemHub
   const [isDisputePackModalOpen, setIsDisputePackModalOpen] = useState<boolean>(false);
   const [vaultVerifiedStatus, setVaultVerifiedStatus] = useState<boolean>(true);
   const [deductionsCommitted, setDeductionsCommitted] = useState<boolean>(false);
+  const isSandbox = isSandboxEnvironment();
 
   // Audit-Ready Vault Mock Source
   const vaultItems: VaultItem[] = [
@@ -376,10 +389,15 @@ export const AutomatedIntegratedSystemHub: React.FC<AutomatedIntegratedSystemHub
       'CONFIDENTIAL STATUTORY ADVISORY PACK - ZERO REPETITIONS ARCHITECTURE',
       '=========================================================================',
       `Generated At: ${new Date().toISOString()}`,
+      ...(isSandbox ? [`Environment Protection: ${SANDBOX_MASKED_BADGE}`] : []),
       `Dossier Submission Ref: ${submissionRef}`,
       `Taxpayer Name: ${profile.name}`,
       `Entity Type: ${profile.entityType}`,
-      `VAT Registration: ${profile.vatNumber || '4920184719'} (Registered Vendor: ${profile.vatRegistered ? 'YES' : 'NO'})`,
+      `CIPC Registration: ${maskCipcNumber(profile.registrationNumber || '2026/707498/07', isSandbox)}`,
+      `SARS Tax Reference: ${maskCompanyTaxRef(profile.sarsTaxNumber || '9304318273', isSandbox)}`,
+      `VAT Registration: ${maskVatNumber(profile.vatNumber || '4910284910', isSandbox)} (Registered Vendor: ${profile.vatRegistered ? 'YES' : 'NO'})`,
+      `PAYE Reference: ${maskPayeNumber(profile.payeNumber || '7910284910', isSandbox)}`,
+      `Support Email: ${isSandbox ? SANDBOX_SUPPORT_EMAIL : sanitizeSandboxEmail(profile.email, false)}`,
       `Authorized Operator Role: ${currentUserRole}`,
       `Tax Year of Assessment: 2026`,
       '',
@@ -563,11 +581,18 @@ export const AutomatedIntegratedSystemHub: React.FC<AutomatedIntegratedSystemHub
 
         <div className="relative z-10 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
           <div className="space-y-3 max-w-3xl">
-            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 text-xs font-semibold">
-              <Zap className="w-3.5 h-3.5 text-cyan-400 animate-pulse" />
-              <span>Automated Integrated System Engine</span>
-              <span className="text-slate-500">•</span>
-              <span className="text-slate-300">Zero Overlaps & Repetitions</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 text-xs font-semibold">
+                <Zap className="w-3.5 h-3.5 text-cyan-400 animate-pulse" />
+                <span>Automated Integrated System Engine</span>
+                <span className="text-slate-500">•</span>
+                <span className="text-slate-300">Zero Overlaps & Repetitions</span>
+              </div>
+              {isSandbox && (
+                <span className="px-2.5 py-1 rounded-full bg-cyan-500/15 border border-cyan-500/40 text-cyan-200 font-mono text-[10px] font-bold">
+                  {SANDBOX_MASKED_BADGE}
+                </span>
+              )}
             </div>
 
             <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
@@ -577,6 +602,20 @@ export const AutomatedIntegratedSystemHub: React.FC<AutomatedIntegratedSystemHub
             <p className="text-slate-300 text-sm leading-relaxed">
               Unified statutory intelligence architecture coordinating multi-user RBAC, ITA34 Source Code 4015 disallowance detection, Audit-Ready Vault corroboration, Rule 7 ADR1 legal objection formulation, VAT201 return lodgement, and AI-powered deduction discovery in a single automated pipeline.
             </p>
+
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] font-mono text-slate-300 bg-black/35 border border-white/10 rounded-xl px-3 py-2">
+              <span className="text-white font-semibold">{profile.name}</span>
+              <span className="text-slate-600">•</span>
+              <span>CIPC {maskCipcNumber(profile.registrationNumber || '2026/707498/07', isSandbox)}</span>
+              <span className="text-slate-600">•</span>
+              <span>VAT {maskVatNumber(profile.vatNumber || '4910284910', isSandbox)}</span>
+              <span className="text-slate-600">•</span>
+              <span>Tax Ref {maskCompanyTaxRef(profile.sarsTaxNumber || '9304318273', isSandbox)}</span>
+              <span className="text-slate-600">•</span>
+              <span>PAYE {maskPayeNumber(profile.payeNumber || '7910284910', isSandbox)}</span>
+              <span className="text-slate-600">•</span>
+              <span className="text-cyan-300">{isSandbox ? SANDBOX_SUPPORT_EMAIL : sanitizeSandboxEmail(profile.email, false)}</span>
+            </div>
 
             <div className="flex flex-wrap items-center gap-4 text-xs text-slate-400 pt-1">
               <div className="flex items-center gap-1.5">
@@ -796,7 +835,7 @@ export const AutomatedIntegratedSystemHub: React.FC<AutomatedIntegratedSystemHub
                 Test and observe real-time simulated 4-tier role boundaries for transaction manipulation, invoice approval, tax projection inspection, and ledger exports:
               </p>
               <div className="flex flex-wrap items-center gap-2">
-                {(['Owner', 'Accountant', 'Bookkeeper', 'Auditor'] as RoleType[]).map((r) => (
+                {(['Owner', 'Admin', 'Accountant', 'Bookkeeper', 'Auditor'] as RoleType[]).map((r) => (
                   <button
                     key={r}
                     onClick={() => handleSelectRole(r)}

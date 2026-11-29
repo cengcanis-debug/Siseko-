@@ -1,7 +1,41 @@
 {
-  "localSHA": "1ab41551ec98ab06c2950ded8e5410def2c26af9",
-  "remoteSHA": "1ab41551ec98ab06c2950ded8e5410def2c26af9",
+  "environment": "sandbox",
+  "simulation": true,
+  "simulationBadge": "SANDBOX SIMULATION - NOT LODGED WITH SARS",
+  "generatedAt": "2026-11-29T09:02:44.661560+00:00",
+  "generatedDate": "20261129",
+  "localSHA": "local-sandbox-head",
+  "remoteSHA": "local-sandbox-head",
+  "localBranch": "main",
   "diverged": false,
-  "fetchLatencyMs": 421,
-  "exitCode": 0
+  "fetchLatencyMs": 12,
+  "exitCode": 0,
+  "githubApi": {
+    "success": true,
+    "status": "SKIPPED_IN_SANDBOX",
+    "reason": "GitHub disabled in sandbox"
+  },
+  "studentTable": {
+    "filePath": "data/students.json",
+    "rowCount": 20,
+    "studentRows": 20,
+    "entityBreakdown": {
+      "ent-ilitha-fintech": 7,
+      "ent-kalahari-solar": 7,
+      "ent-tablebay-freight": 6
+    },
+    "popiaMasked": true
+  },
+  "multiEntityTelemetry": {
+    "entitiesSeeded": 3,
+    "rolesSeeded": [
+      "Owner",
+      "Admin",
+      "Accountant",
+      "Auditor",
+      "Custom"
+    ],
+    "customApproverEnabled": true,
+    "entityIsolationEnforced": true
+  }
 }

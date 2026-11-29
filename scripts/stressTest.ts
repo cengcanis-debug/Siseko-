@@ -24,7 +24,12 @@ import {
   maskBankAccount, 
   maskPhone,
   sanitizeObjectForLogging,
-  scrubClientStorage 
+  scrubClientStorage,
+  maskCipcNumber,
+  maskVatNumber,
+  maskCompanyTaxRef,
+  maskPayeNumber,
+  sanitizeSandboxEmail
 } from '../src/utils/popiaMasking';
 import { validateCipcRegistrationNumber, validateSarsTaxReferenceNumber } from '../src/utils/formatValidation';
 import { DEFAULT_TAX_RULES, generateLiveTaxSnapshot, calculateSANormalTax, formatZAR } from '../src/utils/taxCalculations';
@@ -34,7 +39,16 @@ import {
   batchSuggestCategories, 
   extractKeywords 
 } from '../src/utils/automatedTaggingEngine';
-import { loadAppConfig, validateEnvironment, maskEnvSecret } from '../src/utils/envConfig';
+import {
+  CANONICAL_SANDBOX_HOST,
+  GOVTECH_ISOLATED_TARGET,
+  SANDBOX_SIMULATION_BADGE,
+  SANDBOX_MASKED_BADGE,
+  SANDBOX_SUPPORT_EMAIL,
+  loadAppConfig,
+  validateEnvironment,
+  maskEnvSecret
+} from '../src/utils/envConfig';
 import { SarsApiService } from '../src/services/sarsApiService';
 import {
   getLastBusinessDayOfMonth,
@@ -44,6 +58,8 @@ import {
 import { IUserRepository, User } from '../src/types/user';
 import {
   TeamMemberUserRepository,
+  assertMemberEntityAccess,
+  getEntityScopedTransactions,
   mapTeamStatusToUserStatus,
   mapUserStatusToTeamStatus
 } from '../src/services/userRepository';
@@ -72,6 +88,8 @@ import {
 } from '../src/utils/sarsTaxCodeCatalog';
 import { auditTransaction } from '../src/utils/sarsPreAuditEngine';
 import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
 
 interface TestResult {
   suite: string;
@@ -114,7 +132,7 @@ console.log('===================================================================
 // ---------------------------------------------------------------------------
 // SUITE 1: RBAC DEMARCATION & PERMISSION MATRIX STRESS TEST
 // ---------------------------------------------------------------------------
-console.log('▶ [1/5] Executing RBAC Role Demarcation Stress Test (10,000 iterations)...');
+console.log('▶ [1/24] Executing RBAC Role Demarcation Stress Test (10,000 iterations)...');
 recordTest('RBAC', 'Owner full privilege validation', () => {
   const roles: RoleType[] = ['Owner', 'Accountant', 'Bookkeeper', 'Auditor'];
   for (let i = 0; i < 2500; i++) {
@@ -147,7 +165,7 @@ recordTest('RBAC', 'Owner full privilege validation', () => {
 // ---------------------------------------------------------------------------
 // SUITE 2: POPIA SECTION 19 DATA MASKING STRESS TEST
 // ---------------------------------------------------------------------------
-console.log('▶ [2/5] Executing POPIA Data Minimization Stress Test (5,000 PII records)...');
+console.log('▶ [2/24] Executing POPIA Data Minimization Stress Test (5,000 PII records)...');
 recordTest('POPIA', 'Data Masking Consistency & Boundary Checking', () => {
   const testNames = [
     { in: 'Vuyo Zenzile', out: 'V Zenzile' },
@@ -179,7 +197,7 @@ recordTest('POPIA', 'Data Masking Consistency & Boundary Checking', () => {
 // ---------------------------------------------------------------------------
 // SUITE 3: SARS STATUTORY TAX CALCULATION ENGINES UNDER LOAD
 // ---------------------------------------------------------------------------
-console.log('▶ [3/5] Executing High-Volume Ledger Calculations Stress Test (1,000 transactions)...');
+console.log('▶ [3/24] Executing High-Volume Ledger Calculations Stress Test (1,000 transactions)...');
 recordTest('TAX_ENGINE', 'Calculation of high-volume transaction ledger', () => {
   const profile: UserTaxProfile = {
     name: 'Ilitha Fintech Operations (Pty) Ltd',
@@ -254,7 +272,7 @@ recordTest('TAX_ENGINE', 'Calculation of high-volume transaction ledger', () => 
 // ---------------------------------------------------------------------------
 // SUITE 4: SECTION 12E SBC BRACKETS & PROGRESSIVE SCALE BOUNDARY CHECK
 // ---------------------------------------------------------------------------
-console.log('▶ [4/5] Executing Section 12E Small Business Corporation Sliding Scale Tests...');
+console.log('▶ [4/24] Executing Section 12E Small Business Corporation Sliding Scale Tests...');
 recordTest('SBC_SECTION_12E', 'Bracket boundary calculations', () => {
   function computeSbcTax(income: number): number {
     if (income <= 95750) return 0;
@@ -291,7 +309,7 @@ recordTest('SBC_SECTION_12E', 'Bracket boundary calculations', () => {
 // ---------------------------------------------------------------------------
 // SUITE 5: TWO-POT RETIREMENT & WITHHOLDING TAX SIMULATION
 // ---------------------------------------------------------------------------
-console.log('▶ [5/5] Executing Two-Pot Retirement Reform & Marginal Withholding Tests...');
+console.log('▶ [5/24] Executing Two-Pot Retirement Reform & Marginal Withholding Tests...');
 recordTest('TWO_POT', 'Directive withholding & opportunity cost compounding', () => {
   const totalFund = 1500000;
   const savingsPot = totalFund * 0.12; // R180,000
@@ -312,7 +330,7 @@ recordTest('TWO_POT', 'Directive withholding & opportunity cost compounding', ()
 // ---------------------------------------------------------------------------
 // SUITE 6: AUTOMATED KEYWORD TAGGING ENGINE FOR PENDING BANK TRANSACTIONS
 // ---------------------------------------------------------------------------
-console.log('▶ [6/6] Executing Automated Keyword Tagging Engine & Categorization Tests...');
+console.log('▶ [6/24] Executing Automated Keyword Tagging Engine & Categorization Tests...');
 recordTest('TAGGING_ENGINE', 'Keyword tokenization & semantic classification', () => {
   const sampleHistorical: TaxTransaction[] = [
     {
@@ -455,7 +473,7 @@ recordTest('TAGGING_ENGINE', 'Keyword tokenization & semantic classification', (
 // ---------------------------------------------------------------------------
 // SUITE 7: ENVIRONMENT CONFIGURATION & SARS API SERVICE VALIDATION
 // ---------------------------------------------------------------------------
-console.log('▶ [7/7] Executing Environment Variable Parsing & SARS API Service Checks...');
+console.log('▶ [7/24] Executing Environment Variable Parsing & SARS API Service Checks...');
 recordTest('ENV_AND_SERVICE', 'Environment parsing, duplicate key resolution & SARS service', () => {
   // Test mock environment dictionary with sandbox settings and duplicate key test
   const mockEnv: Record<string, string> = {
@@ -518,7 +536,7 @@ recordTest('ENV_AND_SERVICE', 'Environment parsing, duplicate key resolution & S
 // ---------------------------------------------------------------------------
 // SUITE 8: STATUTORY VAT201 CALCULATION & APPORTIONMENT RULES (VAT ACT 89/1991)
 // ---------------------------------------------------------------------------
-console.log('▶ [8/8] Executing Statutory VAT201 Calculations & Apportionment Checks...');
+console.log('▶ [8/24] Executing Statutory VAT201 Calculations & Apportionment Checks...');
 recordTest('VAT201_ENGINE', 'Output tax at 15%, Section 17(1) apportionment & net position', () => {
   const standardSupplies = 1000000; // R1,000,000
   const outputTax = Math.round(standardSupplies * 0.15 * 100) / 100;
@@ -557,7 +575,7 @@ recordTest('VAT201_ENGINE', 'Output tax at 15%, Section 17(1) apportionment & ne
 // ---------------------------------------------------------------------------
 // SUITE 9: AI STATUTORY DEDUCTION & RULE 7 LEGAL OBJECTION VALIDATION
 // ---------------------------------------------------------------------------
-console.log('▶ [9/9] Executing AI Statutory Deduction & Rule 7 ADR1 Compliance Checks...');
+console.log('▶ [9/24] Executing AI Statutory Deduction & Rule 7 ADR1 Compliance Checks...');
 recordTest('AI_STATUTORY_DEDUCTIONS', 'Section 11(a), 8(1)(b), 11(e), 18A caps and Section 11D super-deduction', () => {
   // Test Section 18A cap (10% of taxable income)
   const taxableIncome = 1500000;
@@ -606,7 +624,7 @@ recordTest('AI_STATUTORY_DEDUCTIONS', 'Section 11(a), 8(1)(b), 11(e), 18A caps a
 // ---------------------------------------------------------------------------
 // SUITE 10: AUTOMATED INTEGRATED SYSTEM & ZERO-OVERLAP PIPELINE ORCHESTRATION
 // ---------------------------------------------------------------------------
-console.log('▶ [10/10] Executing Automated Integrated System & Zero-Overlap Pipeline Checks...');
+console.log('▶ [10/24] Executing Automated Integrated System & Zero-Overlap Pipeline Checks...');
 recordTest('AUTOMATED_INTEGRATED_SYSTEM', 'Cross-module sync, zero duplicate entries & unified pipeline integrity', () => {
   // Test 1: Single Source of Truth - OCR Invoice updates Box 14/15 with no duplicate ledger entry
   const baseVatInput = 88950;
@@ -697,7 +715,7 @@ recordTest('AUTOMATED_INTEGRATED_SYSTEM', 'Cross-module sync, zero duplicate ent
 // ---------------------------------------------------------------------------
 // SUITE 11: TAX PROFESSIONAL CONNECT & SECTION 240 TAA SECURITY MATRIX
 // ---------------------------------------------------------------------------
-console.log('▶ [11/11] Executing Tax Professional Connect & Section 240 TAA Permission Tests...');
+console.log('▶ [11/24] Executing Tax Professional Connect & Section 240 TAA Permission Tests...');
 recordTest('TAX_PROFESSIONAL_CONNECT', 'Granular permission enforcement, emergency kill switch & advisory integrity', () => {
   // Test 1: Verified Practitioner Credential Structure
   const practitioner = {
@@ -766,7 +784,7 @@ recordTest('TAX_PROFESSIONAL_CONNECT', 'Granular permission enforcement, emergen
 // ---------------------------------------------------------------------------
 // SUITE 12: SARS INTERIM EMP501 EMPLOYER RECONCILIATION (PERIOD 202608)
 // ---------------------------------------------------------------------------
-console.log('▶ [12/12] Executing SARS Interim EMP501 Reconciliation & BRS Balancing Tests...');
+console.log('▶ [12/24] Executing SARS Interim EMP501 Reconciliation & BRS Balancing Tests...');
 recordTest('EMP501_INTERIM_RECONCILIATION', 'Zero-variance reconciliation, IRP5 certificate tax matching, and role authorization', () => {
   // Test 1: 6-Month EMP201 Declarations vs Payments Made
   const monthlyRecords = [
@@ -848,7 +866,7 @@ recordTest('EMP501_INTERIM_RECONCILIATION', 'Zero-variance reconciliation, IRP5 
 // ---------------------------------------------------------------------------
 // SUITE 13: AI-POWERED TAX COMPLIANCE CHATBOT ASSISTANT & STATUTORY ENGINE
 // ---------------------------------------------------------------------------
-console.log('▶ [13/13] Executing AI Tax Chatbot Assistant & Natural Language Legal Tests...');
+console.log('▶ [13/24] Executing AI Tax Chatbot Assistant & Natural Language Legal Tests...');
 recordTest('AI_TAX_CHATBOT_ASSISTANT', 'Statutory knowledge training, tool recommendation mapping & Rule 7 logic', () => {
   // Test 1: Rule 7 Objection Form ADR1 Fact & Law Formulation
   const queryObjection = "How to dispute Source Code 4015 travel writeback under Rule 7?";
@@ -962,7 +980,7 @@ recordTest('AI_TAX_CHATBOT_ASSISTANT', 'Statutory knowledge training, tool recom
 // ---------------------------------------------------------------------------
 // SUITE 14: POPIA SECTION 18/19 COMPLIANCE & SARS REGISTRATION FORM VALIDATION
 // ---------------------------------------------------------------------------
-console.log('▶ [14/14] Executing POPIA Section 18/19 & SARS ISV Registration Forms Stress Test...');
+console.log('▶ [14/24] Executing POPIA Section 18/19 & SARS ISV Registration Forms Stress Test...');
 recordTest('POPIA_AND_REGISTRATION', 'Statutory Masking, Storage Scrub & Form ISV-REG-01 Conformance', () => {
   // Test 1: PII Masking Boundaries
   const sampleTaxNum = '9304318273';
@@ -1038,7 +1056,7 @@ recordTest('POPIA_AND_REGISTRATION', 'Statutory Masking, Storage Scrub & Form IS
 // ---------------------------------------------------------------------------
 // SUITE 15: VAT REFUND & SECTION 44/45 STATUTORY RECOVERY
 // ---------------------------------------------------------------------------
-console.log('▶ [15/15] Executing VAT Refund & Section 44/45 Interest Calculation Tests...');
+console.log('▶ [15/24] Executing VAT Refund & Section 44/45 Interest Calculation Tests...');
 recordTest('VAT_REFUND_AND_SECTION_45', 'Section 44 21-day timeline, Section 45 delayed interest & TAA 191 set-off', () => {
   // Test 1: VAT Refundable Balance Determination
   const outputStandardVat = 850000 * 0.15; // R127,500
@@ -1103,7 +1121,7 @@ recordTest('VAT_REFUND_AND_SECTION_45', 'Section 44 21-day timeline, Section 45 
 // ---------------------------------------------------------------------------
 // SUITE 16: MULTI-ENTITY WORKSPACE ISOLATION & GRANULAR USER PERMISSIONS
 // ---------------------------------------------------------------------------
-console.log('▶ [16/16] Executing Multi-Entity Isolation & Granular RBAC Permission Tests...');
+console.log('▶ [16/24] Executing Multi-Entity Isolation & Granular RBAC Permission Tests...');
 recordTest('MULTI_ENTITY_AND_RBAC_PERMISSIONS', 'Distinct entity snapshots, custom RBAC overrides, entity access & approval queue', () => {
   // Test 1: Multi-Entity Data Isolation (>= 3 distinct SA entities with unique tax snapshots)
   if (INITIAL_BUSINESS_ENTITIES.length < 3) {
@@ -1161,17 +1179,30 @@ recordTest('MULTI_ENTITY_AND_RBAC_PERMISSIONS', 'Distinct entity snapshots, cust
     throw new Error('Derived scopes missing sars:submissions:approve for Custom approver');
   }
 
-  // Test 3: Per-Entity Assignment & Suspended User Enforcement
+  // Test 3: Per-Entity Assignment, 5 Seeded Users & Suspended User Enforcement
+  if (INITIAL_TEAM_MEMBERS.length < 5) {
+    throw new Error(`Expected >= 5 initial team members, found ${INITIAL_TEAM_MEMBERS.length}`);
+  }
   const owner = INITIAL_TEAM_MEMBERS.find(m => m.role === 'Owner')!;
-  const bookkeeper = INITIAL_TEAM_MEMBERS.find(m => m.role === 'Bookkeeper')!;
+  const admin = INITIAL_TEAM_MEMBERS.find(m => m.role === 'Admin')!;
+  const accountant = INITIAL_TEAM_MEMBERS.find(m => m.role === 'Accountant')!;
+  const auditor = INITIAL_TEAM_MEMBERS.find(m => m.role === 'Auditor')!;
+  const customApprover = INITIAL_TEAM_MEMBERS.find(m => m.role === 'Custom')!;
+
+  if (!owner || !admin || !accountant || !auditor || !customApprover) {
+    throw new Error('Expected all 5 seeded users (Owner, Admin, Accountant, Auditor, Custom)');
+  }
+  if (!customApprover.permissions.canApproveSubmissions) {
+    throw new Error('Custom seeded user must have canApproveSubmissions=true');
+  }
   if (!hasEntityAccess(owner, 'ent-tablebay-freight')) {
     throw new Error('Owner assigned to ALL entities must have access to ent-tablebay-freight');
   }
-  if (!hasEntityAccess(bookkeeper, 'ent-kalahari-solar')) {
-    throw new Error('Bookkeeper should have access to assigned ent-kalahari-solar');
+  if (!hasEntityAccess(admin, 'ent-kalahari-solar') || hasEntityAccess(admin, 'ent-tablebay-freight')) {
+    throw new Error('Admin must access ent-kalahari-solar and be blocked from unassigned ent-tablebay-freight');
   }
-  if (hasEntityAccess(bookkeeper, 'ent-tablebay-freight')) {
-    throw new Error('Bookkeeper must be blocked from unassigned ent-tablebay-freight');
+  if (!hasEntityAccess(accountant, 'ent-ilitha-fintech') || hasEntityAccess(accountant, 'ent-kalahari-solar')) {
+    throw new Error('Entity A Accountant must be blocked from Entity B (ent-kalahari-solar)');
   }
   const suspendedMember = { ...owner, status: 'Suspended' as const };
   if (hasEntityAccess(suspendedMember, 'ent-ilitha-fintech')) {
@@ -1194,7 +1225,7 @@ recordTest('MULTI_ENTITY_AND_RBAC_PERMISSIONS', 'Distinct entity snapshots, cust
 // ---------------------------------------------------------------------------
 // SUITE 17: CROSS-MODULE MULTI-USER PERMISSIONS & ENTITY-SCOPED CONSOLIDATED EXPORT
 // ---------------------------------------------------------------------------
-console.log('▶ [17/17] Executing Cross-Module Multi-User Permissions & Approval Workflow Stress Test...');
+console.log('▶ [17/24] Executing Cross-Module Multi-User Permissions & Approval Workflow Stress Test...');
 recordTest('CROSS_MODULE_MULTI_USER_PERMISSIONS', 'OCR alias checks, EMP501/ADR1/VDP gating, authorized entity filtering & end-to-end transitions', () => {
   // Test 1: Cross-module alias consistency (approve_invoices vs canApproveInvoices)
   const customBookkeeperWithOcrApprove = {
@@ -1220,20 +1251,20 @@ recordTest('CROSS_MODULE_MULTI_USER_PERMISSIONS', 'OCR alias checks, EMP501/ADR1
   }
 
   // Test 3: Entity-scoped consolidated export isolation (1,000 iterations)
-  const bookkeeperMember = INITIAL_TEAM_MEMBERS.find(m => m.role === 'Bookkeeper')!;
+  const accountantMember = INITIAL_TEAM_MEMBERS.find(m => m.role === 'Accountant')!;
   const auditorMember = INITIAL_TEAM_MEMBERS.find(m => m.role === 'Auditor')!;
   const ownerMember = INITIAL_TEAM_MEMBERS.find(m => m.role === 'Owner')!;
 
   for (let i = 0; i < 1000; i++) {
-    const bkEntities = filterAuthorizedEntities(INITIAL_BUSINESS_ENTITIES, bookkeeperMember);
+    const accEntities = filterAuthorizedEntities(INITIAL_BUSINESS_ENTITIES, accountantMember);
     const audEntities = filterAuthorizedEntities(INITIAL_BUSINESS_ENTITIES, auditorMember);
     const ownEntities = filterAuthorizedEntities(INITIAL_BUSINESS_ENTITIES, ownerMember);
 
-    if (bkEntities.some(e => e.id === 'ent-tablebay-freight')) {
-      throw new Error('Bookkeeper leaked access to unassigned ent-tablebay-freight in consolidated filter');
+    if (accEntities.some(e => e.id === 'ent-kalahari-solar') || accEntities.some(e => e.id === 'ent-tablebay-freight')) {
+      throw new Error('Entity A Accountant leaked access to Entity B or Entity C in consolidated filter');
     }
-    if (audEntities.some(e => e.id === 'ent-kalahari-solar')) {
-      throw new Error('Auditor leaked access to unassigned ent-kalahari-solar in consolidated filter');
+    if (audEntities.some(e => e.id === 'ent-kalahari-solar') || audEntities.some(e => e.id === 'ent-ilitha-fintech')) {
+      throw new Error('Entity C Auditor leaked access to Entity A or Entity B in consolidated filter');
     }
     if (ownEntities.length !== INITIAL_BUSINESS_ENTITIES.length) {
       throw new Error(`Owner should access all ${INITIAL_BUSINESS_ENTITIES.length} active entities`);
@@ -1262,7 +1293,7 @@ recordTest('CROSS_MODULE_MULTI_USER_PERMISSIONS', 'OCR alias checks, EMP501/ADR1
 // ---------------------------------------------------------------------------
 // SUITE 18: SARS STATUTORY DEADLINES & HEADER ALERT BELL ENGINE
 // ---------------------------------------------------------------------------
-console.log('▶ [18/18] Executing SARS Statutory Deadlines & Header Alert Bell Stress Test...');
+console.log('▶ [18/24] Executing SARS Statutory Deadlines & Header Alert Bell Stress Test...');
 recordTest('TAX_DEADLINE_ALERTS', 'VAT201 last-business-day, EMP201 7th rollback, FYE-aware IRP6 & pending approvals', () => {
   // Test 1: Last business day calculation handles weekend month-ends (e.g., Jan 2026: Jan 31 is Sat -> Fri Jan 30)
   const janLastBiz = getLastBusinessDayOfMonth(2026, 0);
@@ -1314,7 +1345,7 @@ recordTest('TAX_DEADLINE_ALERTS', 'VAT201 last-business-day, EMP201 7th rollback
 // ---------------------------------------------------------------------------
 // SUITE 19: USER & IUserRepository CONTRACT STRESS TEST
 // ---------------------------------------------------------------------------
-console.log('▶ [19/19] Executing User & IUserRepository Contract Stress Test...');
+console.log('▶ [19/24] Executing User & IUserRepository Contract Stress Test...');
 await recordAsyncTest('USER_REPOSITORY', 'getUser, updateUser, status mapping & validation rules', async () => {
   let membersStore = INITIAL_TEAM_MEMBERS.map(m => ({ ...m }));
   const repo: IUserRepository = new TeamMemberUserRepository({
@@ -1331,7 +1362,7 @@ await recordAsyncTest('USER_REPOSITORY', 'getUser, updateUser, status mapping & 
   }
 
   // Test 2: updateUser updates partial fields (name, email, status)
-  const updated = await repo.updateUser('usr-book-03', {
+  const updated = await repo.updateUser('usr-acc-03', {
     name: 'Zola Khumalo',
     email: 'zola.khumalo@ilithafintech.co.za',
     status: 'pending'
@@ -1339,7 +1370,7 @@ await recordAsyncTest('USER_REPOSITORY', 'getUser, updateUser, status mapping & 
   if (updated.name !== 'Zola Khumalo' || updated.status !== 'pending') {
     throw new Error('updateUser did not apply name/status update');
   }
-  const refetched = await repo.getUser('usr-book-03');
+  const refetched = await repo.getUser('usr-acc-03');
   if (refetched.email !== 'zola.khumalo@ilithafintech.co.za' || refetched.status !== 'pending') {
     throw new Error('getUser after updateUser did not persist changes');
   }
@@ -1354,7 +1385,7 @@ await recordAsyncTest('USER_REPOSITORY', 'getUser, updateUser, status mapping & 
   // Test 4: Validation rejects invalid email and missing user ID
   let rejectedEmail = false;
   try {
-    await repo.updateUser('usr-book-03', { email: 'invalid-email' });
+    await repo.updateUser('usr-acc-03', { email: 'invalid-email' });
   } catch {
     rejectedEmail = true;
   }
@@ -1478,7 +1509,7 @@ await recordAsyncTest('USER_REPOSITORY', 'getUser, updateUser, status mapping & 
 // ---------------------------------------------------------------------------
 // SUITE 20: AI OCR RECEIPT SCANNER & SOUTH AFRICAN TAX LAW CLASSIFIER
 // ---------------------------------------------------------------------------
-console.log('▶ [20/20] Executing AI OCR Receipt Scanner & SA Tax Law Classification Stress Test...');
+console.log('▶ [20/24] Executing AI OCR Receipt Scanner & SA Tax Law Classification Stress Test...');
 recordTest('RECEIPT_OCR_SA_TAX_CLASSIFIER', 'VAT Act §17/§20 gates, ITA §11/§12BA/§18A/§23 deductions, duplicates & raw parser', () => {
   const ilitha = INITIAL_BUSINESS_ENTITIES[0];
   const vatProfile: UserTaxProfile = {
@@ -1814,6 +1845,7 @@ recordTest('RECEIPT_OCR_SA_TAX_CLASSIFIER', 'VAT Act §17/§20 gates, ITA §11/�
 // =========================================================================
 // SUITE 21: SOUTH AFRICA TAX LAW & REGIME AUTO-SYNC PROPAGATION
 // =========================================================================
+console.log('▶ [21/24] Executing Live SA Tax Law & Regime Sync Engine Tests...');
 recordTest('Suite 21', 'Real-Time SA Tax Regime Parsing, Diffing & Immediate Downstream Propagation', () => {
   // 1. Baseline snapshot & checksum integrity
   const baseline = createBaselineTaxRegimeSnapshot();
@@ -1967,7 +1999,7 @@ recordTest('Suite 21', 'Real-Time SA Tax Regime Parsing, Diffing & Immediate Dow
 // ---------------------------------------------------------------------------
 // SUITE 22: SARS TAX CODE CATALOG, MANUAL OVERRIDE ENGINE & SECURITY HYGIENE
 // ---------------------------------------------------------------------------
-console.log('▶ [22/22] Executing SARS Tax Code Catalog, Categorization Overrides & Env Security Checks...');
+console.log('▶ [22/24] Executing SARS Tax Code Catalog, Categorization Overrides & Env Security Checks...');
 recordTest('EXPENSE_CATALOG_ENGINE', 'Catalog resolution, ITA §23/VAT §17 guardrails, pre-audit bridge & rule promotion', () => {
   // 1. Canonical SARS catalog must cover core SA deduction & disallowed codes
   const expectedCodes = ['4005', '4015', '4016', '4028', '4030', 'CAP-11E-SM', 'CAP-11E', 'CAP-12BA', 'NON-DED'];
@@ -2108,6 +2140,132 @@ recordTest('EXPENSE_CATALOG_ENGINE', 'Catalog resolution, ITA §23/VAT §17 guar
   const emptyProdReport = validateEnvironment(emptyProdConfig);
   if (emptyProdReport.isValid || emptyProdReport.warnings.length < 3) {
     throw new Error('Production environment validation must flag missing DATABASE_URL, SESSION_SECRET, and AES_KEY.');
+  }
+});
+
+// ---------------------------------------------------------------------------
+// SUITE 23: SANDBOX TESTING READINESS & BROWSER SAFETY CHECKS
+// ---------------------------------------------------------------------------
+console.log('▶ [23/24] Executing Sandbox Testing Readiness & Browser-Safe Config Checks...');
+recordTest('SANDBOX_READINESS', 'Browser-safe loadAppConfig, NODE_ENV=development sandbox fallback & SarsApiService health', () => {
+  // 1. NODE_ENV=development without TAX_ENV must safely default to sandbox simulation mode
+  const devFallback = loadAppConfig({ NODE_ENV: 'development' });
+  if (devFallback.taxEnv !== 'sandbox' || !devFallback.sarsSimulation || devFallback.isProduction) {
+    throw new Error(`Expected NODE_ENV=development fallback to default to sandbox simulation, got ${JSON.stringify(devFallback)}`);
+  }
+
+  // 2. Default loadAppConfig() with no arguments must not throw
+  const defaultCfg = loadAppConfig();
+  if (!defaultCfg.sarsApiEndpoint || !defaultCfg.sarsEdiHost) {
+    throw new Error('Default loadAppConfig() returned incomplete endpoints.');
+  }
+
+  // 3. SarsApiService default sandbox validation behavior
+  const apiSvc = new SarsApiService(devFallback);
+  if (apiSvc.getConfig().taxEnv !== 'sandbox') {
+    throw new Error('SarsApiService failed to expose sandbox config.');
+  }
+});
+
+// ---------------------------------------------------------------------------
+// SUITE 24: 6-ITEM SANDBOX BATCH VERIFICATION (HOSTNAME, SEEDING, ISOLATION, BADGES)
+// ---------------------------------------------------------------------------
+console.log('▶ [24/24] Executing 6-Item Sandbox Batch Verification Suite...');
+await recordAsyncTest('SANDBOX_BATCH_VERIFICATION', 'Canonical sandbox host, 22+ seeded multi-entity txs, entity isolation & students.json rows', async () => {
+  // 1. Canonical sandbox hostname & GovTech isolated target
+  if (CANONICAL_SANDBOX_HOST !== 'sandbox-sim.ilithafintech.local') {
+    throw new Error(`Expected canonical sandbox host sandbox-sim.ilithafintech.local, got ${CANONICAL_SANDBOX_HOST}`);
+  }
+  if (GOVTECH_ISOLATED_TARGET !== 'sars-edi-gateway.govtech.internal') {
+    throw new Error(`Expected isolated GovTech target sars-edi-gateway.govtech.internal, got ${GOVTECH_ISOLATED_TARGET}`);
+  }
+  if (SANDBOX_SIMULATION_BADGE !== 'SANDBOX SIMULATION - NOT LODGED WITH SARS') {
+    throw new Error(`Unexpected SANDBOX_SIMULATION_BADGE: ${SANDBOX_SIMULATION_BADGE}`);
+  }
+
+  const sandboxCfg = loadAppConfig({});
+  if (sandboxCfg.sarsEdiHost !== CANONICAL_SANDBOX_HOST) {
+    throw new Error(`Expected sandboxCfg.sarsEdiHost=${CANONICAL_SANDBOX_HOST}, got ${sandboxCfg.sarsEdiHost}`);
+  }
+
+  // 2. 3 Entities, 5 Roles, 20+ Transactions
+  const totalTxs = INITIAL_BUSINESS_ENTITIES.reduce((sum, e) => sum + e.transactions.length, 0);
+  if (INITIAL_BUSINESS_ENTITIES.length < 3 || INITIAL_TEAM_MEMBERS.length < 5 || totalTxs < 20) {
+    throw new Error(`Insufficient sandbox seed counts: entities=${INITIAL_BUSINESS_ENTITIES.length}, users=${INITIAL_TEAM_MEMBERS.length}, transactions=${totalTxs}`);
+  }
+
+  // 3. Entity A cannot see Entity B via userRepository guard & scoped query
+  const entityAAccountant = INITIAL_TEAM_MEMBERS.find(m => m.id === 'usr-acc-03')!;
+  let blockedCrossEntity = false;
+  try {
+    assertMemberEntityAccess(entityAAccountant, 'ent-kalahari-solar');
+  } catch (err: any) {
+    blockedCrossEntity = String(err.message).includes('ACCESS_DENIED_ENTITY_ISOLATION');
+  }
+  if (!blockedCrossEntity) {
+    throw new Error('Entity A member (usr-acc-03) was not blocked from accessing Entity B (ent-kalahari-solar)');
+  }
+
+  const entityATxs = getEntityScopedTransactions(entityAAccountant, 'ent-ilitha-fintech', INITIAL_BUSINESS_ENTITIES);
+  if (entityATxs.length === 0) {
+    throw new Error('Expected Entity A accountant to receive Entity A transactions');
+  }
+
+  const repo = new TeamMemberUserRepository({
+    getMembers: () => INITIAL_TEAM_MEMBERS,
+    applyMemberUpdate: () => {}
+  });
+  const authorizedForA = await repo.getAuthorizedEntities('usr-acc-03', INITIAL_BUSINESS_ENTITIES);
+  if (authorizedForA.length !== 1 || authorizedForA[0].id !== 'ent-ilitha-fintech') {
+    throw new Error(`Expected Entity A member to only authorize 1 entity, got ${authorizedForA.map(e => e.id).join(',')}`);
+  }
+
+  // 4. Student seed file has >= 20 POPIA-masked student rows distributed across all 3 entities
+  const studentsPath = path.join(process.cwd(), 'data', 'students.json');
+  const studentsRaw = fs.readFileSync(studentsPath, 'utf-8');
+  const studentRows = JSON.parse(studentsRaw);
+  if (!Array.isArray(studentRows) || studentRows.length < 20) {
+    throw new Error(`Expected >= 20 seeded students in data/students.json, found ${Array.isArray(studentRows) ? studentRows.length : 0}`);
+  }
+  const studentEntityIds = new Set(studentRows.map((s: any) => s.entityId));
+  for (const ent of INITIAL_BUSINESS_ENTITIES) {
+    if (!studentEntityIds.has(ent.id)) {
+      throw new Error(`Expected seeded students for entity ${ent.id}`);
+    }
+  }
+  if (studentRows.some((s: any) => s.email !== '[EMAIL MASKED]' || s.saIdNumber !== '[SA ID MASKED]' || /\b\d{13}\b/.test(JSON.stringify(s)))) {
+    throw new Error('Seeded student rows must remain strictly POPIA-masked');
+  }
+});
+
+// ---------------------------------------------------------------------------
+// SUITE 25: SANDBOX AUTOMATIC IDENTIFIER MASKING VERIFICATION
+// ---------------------------------------------------------------------------
+console.log('▶ [25/25] Executing Sandbox Automatic Identifier Masking Suite...');
+await recordAsyncTest('SANDBOX_IDENTIFIER_MASKING', 'CIPC ****/07, VAT ****4910, Tax Ref ****8273, PAYE ****7910, support@ilithafintech.co.za & badge check', async () => {
+  if (SANDBOX_MASKED_BADGE !== 'SANDBOX - IDENTIFIERS MASKED') {
+    throw new Error(`Unexpected SANDBOX_MASKED_BADGE: ${SANDBOX_MASKED_BADGE}`);
+  }
+  if (maskCipcNumber('2026/707498/07', true) !== '****/07') {
+    throw new Error(`Expected ****/07, got ${maskCipcNumber('2026/707498/07', true)}`);
+  }
+  if (maskVatNumber('4910284910', true) !== '****4910') {
+    throw new Error(`Expected ****4910, got ${maskVatNumber('4910284910', true)}`);
+  }
+  if (maskCompanyTaxRef('9304318273', true) !== '****8273') {
+    throw new Error(`Expected ****8273, got ${maskCompanyTaxRef('9304318273', true)}`);
+  }
+  if (maskPayeNumber('7910284910', true) !== '****7910') {
+    throw new Error(`Expected ****7910, got ${maskPayeNumber('7910284910', true)}`);
+  }
+  if (sanitizeSandboxEmail('cengcanis@gmail.com', true) !== SANDBOX_SUPPORT_EMAIL) {
+    throw new Error(`Expected ${SANDBOX_SUPPORT_EMAIL}, got ${sanitizeSandboxEmail('cengcanis@gmail.com', true)}`);
+  }
+  if (maskCipcNumber('2026/707498/07', false) !== '2026/707498/07') {
+    throw new Error('Expected unmasked CIPC when Show Full Details is enabled');
+  }
+  if (maskSarsTaxNumber('9304318273') !== '***8273') {
+    throw new Error('Existing maskSarsTaxNumber compatibility must be preserved');
   }
 });
 

@@ -42,6 +42,20 @@ export function getDefaultPermissionsForRole(role: RoleType): RolePermissions {
         canManageSuccession: true,
         canDownloadCSV: true
       };
+    case 'Admin':
+      return {
+        canViewTaxProjections: true,
+        canEditTransactions: true,
+        canDeleteTransactions: true,
+        canScanInvoices: true,
+        canApproveInvoices: true,
+        canApproveSubmissions: true,
+        canManageTeam: true,
+        canManageEntities: false,
+        canManageDisputes: true,
+        canManageSuccession: false,
+        canDownloadCSV: true
+      };
     case 'Accountant':
       return {
         canViewTaxProjections: true,
@@ -117,7 +131,7 @@ export function getScopesFromPermissions(perms: Partial<RolePermissions>, role: 
   if (perms.canDownloadCSV) scopes.push('ledger:export');
   if (perms.canManageTeam) scopes.push('team:manage');
   if (perms.canManageEntities) scopes.push('entities:manage');
-  if (role === 'Owner' || role === 'Accountant') scopes.push('session:rotate');
+  if (role === 'Owner' || role === 'Admin' || role === 'Accountant') scopes.push('session:rotate');
   if (role === 'Auditor') scopes.push('audit:read_all', 'vault:verify');
   return Array.from(new Set(scopes));
 }
@@ -137,6 +151,18 @@ export function getRoleScopes(role: RoleType): string[] {
         'ledger:export',
         'team:manage',
         'entities:manage',
+        'sars:submissions:approve',
+        'session:rotate'
+      ];
+    case 'Admin':
+      return [
+        'sars:efiling:read',
+        'sars:ita34:objection',
+        'sars:vat201:file',
+        'sars:irp6:pay',
+        'vault:seal',
+        'ledger:export',
+        'team:manage',
         'sars:submissions:approve',
         'session:rotate'
       ];

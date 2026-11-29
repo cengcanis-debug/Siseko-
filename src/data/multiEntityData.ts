@@ -32,6 +32,13 @@ export const ROLE_DEFINITIONS: RoleDefinitionMeta[] = [
     permissions: getDefaultPermissionsForRole('Owner')
   },
   {
+    role: 'Admin',
+    label: 'Workspace Admin',
+    tierSummary: 'Full Operations · Team Management · Multi-Entity Filing Approval',
+    description: 'Administrative control over assigned business entities, team access onboarding, invoice approvals, and VAT201/EMP501 submission release.',
+    permissions: getDefaultPermissionsForRole('Admin')
+  },
+  {
     role: 'Accountant',
     label: 'Accountant / Practitioner',
     tierSummary: 'Data Entry · Invoice Approval · Submission Approval',
@@ -192,6 +199,74 @@ export const INITIAL_BUSINESS_ENTITIES: BusinessEntityWorkspace[] = [
         explanation: 'Verified engineering site transit corroborated with GPS fleet logbook.',
         bankAccountSource: 'Nedbank Fleet Card',
         status: 'classified'
+      },
+      {
+        id: 'tx-kal-204',
+        date: '2026-06-18',
+        description: 'Battery Energy Storage Rack (LFP 100kWh) Commissioning',
+        amount: 287500,
+        type: 'asset',
+        category: 'Renewable Generation Plant',
+        vatIncluded: true,
+        vatAmount: 37500,
+        sarsSection: 'Section 12BA 125% Renewable Energy Allowance',
+        isDeductible: true,
+        deductiblePercentage: 100,
+        taxPositionImpactZAR: -84375,
+        explanation: 'Integrated solar storage qualifying under Section 12BA energy generation infrastructure.',
+        bankAccountSource: 'Investec Corporate Call',
+        status: 'classified'
+      },
+      {
+        id: 'tx-kal-205',
+        date: '2026-06-21',
+        description: 'SANS 10142-1 Certificate of Compliance & Grid Tie Testing',
+        amount: 9200,
+        type: 'expense',
+        category: 'Professional Fees',
+        vatIncluded: true,
+        vatAmount: 1200,
+        sarsSection: 'Section 11(a) Statutory Compliance Expense',
+        isDeductible: true,
+        deductiblePercentage: 100,
+        taxPositionImpactZAR: -2160,
+        explanation: 'Electrical CoC sign-off required to substantiate Section 12BA vault audit trail.',
+        bankAccountSource: 'Nedbank Project Treasury',
+        status: 'classified'
+      },
+      {
+        id: 'tx-kal-206',
+        date: '2026-06-24',
+        description: 'Upington Solar Park O&M Maintenance Retainer',
+        amount: 138000,
+        type: 'income',
+        category: 'EPC Engineering Revenue',
+        vatIncluded: true,
+        vatAmount: 18000,
+        sarsSection: 'Gross Income (Section 1 definition)',
+        isDeductible: false,
+        deductiblePercentage: 0,
+        taxPositionImpactZAR: 32400,
+        explanation: 'Monthly commercial solar operations & telemetry retainer including 15% output VAT.',
+        bankAccountSource: 'Investec Corporate Call',
+        status: 'classified'
+      },
+      {
+        id: 'tx-kal-207',
+        date: '2026-06-26',
+        description: 'Steel Roof Mounting Rails & DC Surge Arrestors',
+        amount: 40250,
+        type: 'expense',
+        category: 'Materials & Hardware',
+        vatIncluded: true,
+        vatAmount: 5250,
+        sarsSection: 'Section 11(a) Cost of Sales',
+        isDeductible: true,
+        deductiblePercentage: 100,
+        taxPositionImpactZAR: -9450,
+        explanation: 'Direct EPC project materials supported by valid Section 20(4) tax invoice.',
+        bankAccountSource: 'Nedbank Project Treasury',
+        status: 'classified'
       }
     ],
     invoices: [
@@ -315,6 +390,74 @@ export const INITIAL_BUSINESS_ENTITIES: BusinessEntityWorkspace[] = [
         explanation: 'Direct operational GPS telemetry fee with valid Section 20(4) tax invoice.',
         bankAccountSource: 'ABSA Commercial Logistics',
         status: 'classified'
+      },
+      {
+        id: 'tx-tb-304',
+        date: '2026-06-19',
+        description: 'Transnet Port Terminal Wharfage & Refrigerated Plug-In Fee',
+        amount: 17250,
+        type: 'expense',
+        category: 'Logistics & Port Charges',
+        vatIncluded: true,
+        vatAmount: 2250,
+        sarsSection: 'Section 11(a) Operating Trade Expense',
+        isDeductible: true,
+        deductiblePercentage: 100,
+        taxPositionImpactZAR: -4650,
+        explanation: 'Cold-chain container terminal storage and power charges directly in production of income.',
+        bankAccountSource: 'ABSA Commercial Logistics',
+        status: 'classified'
+      },
+      {
+        id: 'tx-tb-305',
+        date: '2026-06-21',
+        description: 'ThermoKing Reefer Unit Preventative Service (Paarden Eiland)',
+        amount: 11500,
+        type: 'expense',
+        category: 'Repairs & Maintenance',
+        vatIncluded: true,
+        vatAmount: 1500,
+        sarsSection: 'Section 11(d) Repairs & Maintenance',
+        isDeductible: true,
+        deductiblePercentage: 100,
+        taxPositionImpactZAR: -3100,
+        explanation: 'Statutory truck refrigeration repair deductible in full under Section 11(d).',
+        bankAccountSource: 'ABSA Commercial Logistics',
+        status: 'classified'
+      },
+      {
+        id: 'tx-tb-306',
+        date: '2026-06-23',
+        description: 'Western Cape Citrus Export Corridor Haulage Billing',
+        amount: 92000,
+        type: 'income',
+        category: 'Logistics & Haulage',
+        vatIncluded: true,
+        vatAmount: 12000,
+        sarsSection: 'Gross Income (Section 1 definition)',
+        isDeductible: false,
+        deductiblePercentage: 0,
+        taxPositionImpactZAR: 24800,
+        explanation: 'Domestic agricultural export haulage billed at standard 15% VAT rate.',
+        bankAccountSource: 'ABSA Commercial Logistics',
+        status: 'classified'
+      },
+      {
+        id: 'tx-tb-307',
+        date: '2026-06-26',
+        description: 'SANRAL N1/N2 E-Toll & Huguenot Tunnel Commercial Pass',
+        amount: 3450,
+        type: 'expense',
+        category: 'Travel & Transport',
+        vatIncluded: false,
+        vatAmount: 0,
+        sarsSection: 'Section 11(a) Transit Tolls',
+        isDeductible: true,
+        deductiblePercentage: 100,
+        taxPositionImpactZAR: -1069.5,
+        explanation: 'Exempt public road toll fees incurred strictly on commercial freight corridors.',
+        bankAccountSource: 'ABSA Commercial Logistics',
+        status: 'classified'
       }
     ],
     invoices: [
@@ -375,49 +518,49 @@ export const INITIAL_TEAM_MEMBERS: TeamMember[] = [
     assignedEntityIds: ['ALL'],
     status: 'Active',
     joinedAt: '2026-01-10',
-    lastActiveAt: '2026-11-13 20:45 SAST'
+    lastActiveAt: '2026-11-29 08:45 SAST'
   },
   {
-    id: 'usr-acc-02',
-    name: 'Khanyi M.',
-    email: 'khanyi@kma-taxpractitioners.co.za',
-    title: 'Registered Tax Practitioner (PR-0041928)',
-    role: 'Accountant',
-    permissions: getDefaultPermissionsForRole('Accountant'),
-    assignedEntityIds: ['ALL'],
-    status: 'Active',
-    joinedAt: '2026-01-15',
-    lastActiveAt: '2026-11-13 18:10 SAST'
-  },
-  {
-    id: 'usr-book-03',
+    id: 'usr-admin-02',
     name: 'Zola K.',
     email: 'zola.k@ilithafintech.co.za',
-    title: 'Finance Bookkeeper (Data Entry)',
-    role: 'Bookkeeper',
-    permissions: getDefaultPermissionsForRole('Bookkeeper'),
+    title: 'Group Workspace Administrator',
+    role: 'Admin',
+    permissions: getDefaultPermissionsForRole('Admin'),
     assignedEntityIds: ['ent-ilitha-fintech', 'ent-kalahari-solar'],
     status: 'Active',
+    joinedAt: '2026-01-15',
+    lastActiveAt: '2026-11-29 08:30 SAST'
+  },
+  {
+    id: 'usr-acc-03',
+    name: 'Khanyi M.',
+    email: 'khanyi@kma-taxpractitioners.co.za',
+    title: 'Entity A Tax Practitioner (PR-0041928)',
+    role: 'Accountant',
+    permissions: getDefaultPermissionsForRole('Accountant'),
+    assignedEntityIds: ['ent-ilitha-fintech'],
+    status: 'Active',
     joinedAt: '2026-02-01',
-    lastActiveAt: '2026-11-13 16:30 SAST'
+    lastActiveAt: '2026-11-29 08:10 SAST'
   },
   {
     id: 'usr-aud-04',
     name: 'Priya N.',
     email: 'priya.n@shieldaudit.co.za',
-    title: 'External Statutory Auditor (View-Only)',
+    title: 'External Statutory Auditor (Entity C View-Only)',
     role: 'Auditor',
     permissions: getDefaultPermissionsForRole('Auditor'),
-    assignedEntityIds: ['ent-ilitha-fintech', 'ent-tablebay-freight'],
+    assignedEntityIds: ['ent-tablebay-freight'],
     status: 'Active',
     joinedAt: '2026-03-12',
-    lastActiveAt: '2026-11-12 11:20 SAST'
+    lastActiveAt: '2026-11-28 17:20 SAST'
   },
   {
     id: 'usr-cust-05',
     name: 'S Cengcani',
-    email: 'cengcanis@gmail.com',
-    title: 'Group Compliance Lead',
+    email: 'support@ilithafintech.co.za',
+    title: 'Group Compliance Lead (Delegated Approver)',
     role: 'Custom',
     permissions: {
       canViewTaxProjections: true,
@@ -435,7 +578,7 @@ export const INITIAL_TEAM_MEMBERS: TeamMember[] = [
     assignedEntityIds: ['ALL'],
     status: 'Active',
     joinedAt: '2026-01-10',
-    lastActiveAt: '2026-11-13 21:00 SAST'
+    lastActiveAt: '2026-11-29 08:50 SAST'
   }
 ];
 

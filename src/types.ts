@@ -11,6 +11,8 @@ export interface UserTaxProfile {
   idNumber?: string;
   registrationNumber?: string; // CIPC company registration code
   sarsTaxNumber?: string;
+  payeNumber?: string;
+  email?: string;
   ficaStatus?: 'Verified' | 'Pending' | 'Action Required';
   ficaProgress?: number;
   directorsList?: string[];
@@ -223,7 +225,7 @@ export interface TaxCycleSnapshot {
   projectionStatus: 'Heading for Safe Refund' | 'On Track - Minor Liability' | 'Urgent Cash Flow Warning';
 }
 
-export type RoleType = 'Owner' | 'Accountant' | 'Bookkeeper' | 'Auditor' | 'Custom';
+export type RoleType = 'Owner' | 'Admin' | 'Accountant' | 'Bookkeeper' | 'Auditor' | 'Custom';
 
 export interface RolePermissions {
   canEditTransactions: boolean; // Data Entry (Add/Classify transactions & logbook)
@@ -504,12 +506,15 @@ export interface Vat201Declaration {
   customsVatPaid: number;
   totalInputTax: number; // Box 19
   netVatPayableOrRefund: number; // Positive = Payable to SARS, Negative = Refundable
-  status: 'DRAFT' | 'CALCULATED' | 'LODGED_PENDING' | 'LODGED_CONFIRMED';
+  status: 'DRAFT' | 'CALCULATED' | 'LODGED_PENDING' | 'LODGED_CONFIRMED' | 'SANDBOX_SIMULATED_LODGEMENT';
   lodgedAt?: string;
   lodgedByRole?: RoleType;
   sarsReceiptNumber?: string;
   paymentDueDate?: string;
   notes?: string;
+  simulation?: boolean;
+  environment?: string;
+  simulationBadge?: string;
 }
 
 export type VatRefundStatus = 

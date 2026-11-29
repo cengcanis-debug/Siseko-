@@ -35,6 +35,8 @@ import {
 } from '../types';
 import { formatZAR } from '../utils/taxCalculations';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
+import { SANDBOX_MASKED_BADGE, isSandboxEnvironment } from '../utils/envConfig';
+import { maskVatNumber, maskCipcNumber, maskCompanyTaxRef } from '../utils/popiaMasking';
 
 interface VatRefundManagerProps {
   profile: UserTaxProfile;
@@ -52,11 +54,12 @@ export const VatRefundManager: React.FC<VatRefundManagerProps> = ({
   currentUserRole,
   netVatPosition = -88400, // Default to a simulated refund if not set
   activeTaxPeriod = '2026/02 - Category B (Bimonthly: Jan-Feb)',
-  vatRegistrationNumber = profile.vatNumber || '4920184719',
+  vatRegistrationNumber = profile.vatNumber || '4910284910',
   onNavigateToLodgement,
   showBanner = (_msg?: string) => {},
   addAuditLog = (_action?: string, _details?: string, _severity?: 'info' | 'warn' | 'crit') => {}
 }) => {
+  const isSandbox = isSandboxEnvironment();
   // Current active refund amount (if negative in VAT201, take absolute value; otherwise use custom/preset)
   const currentEligibleRefund = useMemo(() => {
     return netVatPosition < 0 ? Math.abs(netVatPosition) : 88400;
@@ -296,9 +299,9 @@ export const VatRefundManager: React.FC<VatRefundManagerProps> = ({
       '',
       '1. VENDOR IDENTIFICATION & REGISTRATION PARTICULARS:',
       `   Vendor Legal Name:         ${profile.name}`,
-      `   VAT Registration Number:   ${vatRegistrationNumber}`,
-      `   CIPC Registration Number:  ${profile.registrationNumber || '2023/108924/07'}`,
-      `   SARS Tax Reference:        ${profile.sarsTaxNumber || '9401829384'}`,
+      `   VAT Registration Number:   ${maskVatNumber(vatRegistrationNumber, isSandbox)}`,
+      `   CIPC Registration Number:  ${maskCipcNumber(profile.registrationNumber || '2026/707498/07', isSandbox)}`,
+      `   SARS Tax Reference:        ${maskCompanyTaxRef(profile.sarsTaxNumber || '9304318273', isSandbox)}`,
       `   Designated Public Officer: V Zenzile (TAA §246 Legal Attestation)`,
       '',
       '2. STATUTORY REFUND CLAIM PARTICULARS:',
@@ -344,7 +347,7 @@ export const VatRefundManager: React.FC<VatRefundManagerProps> = ({
       '# ================================================================================',
       '# REPUBLIC OF SOUTH AFRICA • SARS VAT201 REFUND SUBSTANTIATION SCHEDULE',
       '# SECTION 20(4) COMPLIANT TAX INVOICE DOSSIER FOR AUDIT RELEASE',
-      `# VENDOR: ${profile.name} [VAT: ${vatRegistrationNumber}]`,
+      `# VENDOR: ${profile.name} [VAT: ${maskVatNumber(vatRegistrationNumber, isSandbox)}]`,
       `# TAX PERIOD: ${taxPeriod}`,
       `# TOTAL REFUND CLAIMED: ${formatZAR(refundAmount)}`,
       '# ================================================================================',
@@ -404,11 +407,16 @@ export const VatRefundManager: React.FC<VatRefundManagerProps> = ({
               <Banknote className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-extrabold text-white flex items-center gap-2">
+              <h2 className="text-base font-extrabold text-white flex flex-wrap items-center gap-2">
                 <span>Client VAT Refund & Payout Hub</span>
                 <span className="text-[10px] font-mono bg-teal-500/20 text-teal-300 border border-teal-500/40 px-2 py-0.5 rounded-full font-bold">
                   SECTIONS 44 & 45 STATUTORY RECOVERY
                 </span>
+                {isSandbox && (
+                  <span className="text-[10px] font-mono bg-cyan-500/20 text-cyan-200 border border-cyan-500/40 px-2 py-0.5 rounded-full font-bold">
+                    {SANDBOX_MASKED_BADGE}
+                  </span>
+                )}
               </h2>
               <p className="text-xs text-white/60">
                 Track SARS 21-business-day refund releases, compute Section 45 delayed refund interest, verify banking details, and prepare audit substantiation packs

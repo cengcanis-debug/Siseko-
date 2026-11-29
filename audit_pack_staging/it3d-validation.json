@@ -1,5 +1,31 @@
 {
-  "filename": "IT3d.9301234567.20260516.120000.txt",
+  "environment": "sandbox",
+  "simulation": true,
+  "simulationBadge": "SANDBOX SIMULATION - NOT LODGED WITH SARS",
+  "generatedAt": "2026-11-29T09:02:44.661560+00:00",
+  "filename": "IT3d.9301234567.20261129.120000.txt",
   "errors": [],
-  "brsVersion": "v4.0.0D-10"
+  "brsVersion": "v4.0.0D-10",
+  "validatedRules": [
+    {
+      "ruleId": "BRS-IT3D-01",
+      "description": "PBO 10-digit 930-series reference verification",
+      "passed": true
+    },
+    {
+      "ruleId": "BRS-IT3D-02",
+      "description": "ISO date segment matches current reporting period",
+      "passed": true
+    },
+    {
+      "ruleId": "BRS-IT3D-03",
+      "description": "Fixed-width header/body/trailer balancing (v4.0.0D-10)",
+      "passed": true
+    },
+    {
+      "ruleId": "BRS-IT3D-04",
+      "description": "POPIA recipient ID & email masking check on disk exports",
+      "passed": true
+    }
+  ]
 }

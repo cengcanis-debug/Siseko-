@@ -24,8 +24,13 @@ import {
   maskSAId,
   maskSarsTaxNumber,
   maskBankAccount,
-  scrubClientStorage
+  scrubClientStorage,
+  maskCipcNumber,
+  maskCompanyTaxRef,
+  sanitizeSandboxEmail,
+  maskCompanyAddress
 } from '../utils/popiaMasking';
+import { SANDBOX_MASKED_BADGE, SANDBOX_SUPPORT_EMAIL, isSandboxEnvironment } from '../utils/envConfig';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
 
 interface PopiaComplianceCenterModalProps {
@@ -86,6 +91,8 @@ export const PopiaComplianceCenterModal: React.FC<PopiaComplianceCenterModalProp
     }
   };
 
+  const isSandbox = isSandboxEnvironment();
+
   const handleDownloadDsar = () => {
     const dsarReference = generateSubmissionRef('DSAR');
     const dsarData = {
@@ -94,13 +101,14 @@ export const PopiaComplianceCenterModal: React.FC<PopiaComplianceCenterModalProp
       generatedAt: new Date().toISOString(),
       responsibleParty: {
         legalName: 'Ilitha Fintech Operations (Pty) Ltd',
-        cipcRegistration: '2026/707498/07',
-        taxReferenceNumber: '9304318273',
+        cipcRegistration: maskCipcNumber(profile.registrationNumber || '2026/707498/07', isSandbox),
+        taxReferenceNumber: maskCompanyTaxRef(profile.sarsTaxNumber || '9304318273', isSandbox),
+        supportEmail: isSandbox ? SANDBOX_SUPPORT_EMAIL : sanitizeSandboxEmail(profile.email, false),
         informationOfficer: 'V Zenzile (Regulator Ref: IR-POPIA-ZA-2026-98124)'
       },
       dataSubject: {
         accountHolder: profile.name,
-        maskedEmail: maskEmail(profile.email || 'cengcanis@gmail.com'),
+        maskedEmail: maskEmail(sanitizeSandboxEmail(profile.email || SANDBOX_SUPPORT_EMAIL, isSandbox)),
         maskedIdNumber: maskSAId(profile.idNumber || '9001015000085'),
         maskedTaxReference: maskSarsTaxNumber(profile.sarsTaxNumber || '9304318273'),
         entityType: profile.entityType,
@@ -137,11 +145,16 @@ export const PopiaComplianceCenterModal: React.FC<PopiaComplianceCenterModalProp
               <ShieldCheck className="w-6 h-6" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-[10px] font-mono uppercase px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-bold border border-emerald-500/30">
                   POPIA STATUTORY GOVERNANCE & PRIVACY CENTER
                 </span>
                 <span className="text-[10.5px] font-mono text-cyan-300 font-bold">Act No. 4 of 2013</span>
+                {isSandbox && (
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-200 border border-cyan-500/40 font-bold">
+                    {SANDBOX_MASKED_BADGE}
+                  </span>
+                )}
               </div>
               <h3 className="text-base font-bold text-white leading-tight mt-0.5">
                 POPIA Section 18/19 Statutory Safeguards & Storage Sanitizer
@@ -223,7 +236,7 @@ export const PopiaComplianceCenterModal: React.FC<PopiaComplianceCenterModalProp
                   <span>Mandatory Statutory Notification under Section 18 of POPIA</span>
                 </div>
                 <p className="text-xs text-white/80 leading-relaxed">
-                  You are hereby informed that your personal information is collected and processed by <strong>Ilitha Fintech Operations (Pty) Ltd</strong> (CIPC: 2026/707498/07) strictly for lawful South African tax compliance calculations, SARS eFiling lodgements, and statutory audit readiness.
+                  You are hereby informed that your personal information is collected and processed by <strong>Ilitha Fintech Operations (Pty) Ltd</strong> (CIPC: {maskCipcNumber(profile.registrationNumber || '2026/707498/07', isSandbox)}) strictly for lawful South African tax compliance calculations, SARS eFiling lodgements, and statutory audit readiness.
                 </p>
               </div>
 
@@ -233,7 +246,7 @@ export const PopiaComplianceCenterModal: React.FC<PopiaComplianceCenterModalProp
                   <p className="text-slate-300">
                     <strong>Ilitha Fintech Operations (Pty) Ltd</strong><br />
                     Information Officer: V Zenzile (Registered with Information Regulator Ref: IR-POPIA-ZA-2026-98124)<br />
-                    Office: 6787 Unique Homes, Mangaung, Bloemfontein 9301
+                    Office: {maskCompanyAddress('6787 Unique Homes, Mangaung, Bloemfontein 9301', isSandbox)} • Contact: {isSandbox ? SANDBOX_SUPPORT_EMAIL : sanitizeSandboxEmail(profile.email, false)}
                   </p>
                 </div>
 
@@ -358,8 +371,8 @@ export const PopiaComplianceCenterModal: React.FC<PopiaComplianceCenterModalProp
                   {[
                     { field: 'Full Legal Name', masked: maskName(profile.name), raw: profile.name },
                     { field: 'National ID Number', masked: maskSAId('9001015000085'), raw: '9001015000085' },
-                    { field: 'Primary Email', masked: maskEmail('cengcanis@gmail.com'), raw: 'cengcanis@gmail.com' },
-                    { field: 'SARS Tax Reference', masked: maskSarsTaxNumber('9304318273'), raw: '9304318273' },
+                    { field: 'Primary Email', masked: maskEmail(SANDBOX_SUPPORT_EMAIL), raw: isSandbox ? SANDBOX_SUPPORT_EMAIL : sanitizeSandboxEmail(profile.email, false) },
+                    { field: 'SARS Tax Reference', masked: maskSarsTaxNumber(profile.sarsTaxNumber || '9304318273'), raw: maskCompanyTaxRef(profile.sarsTaxNumber || '9304318273', isSandbox) },
                     { field: 'Primary Business Bank', masked: maskBankAccount('62849102849'), raw: '62849102849 (FNB)' }
                   ].map((row, idx) => (
                     <div key={idx} className="grid grid-cols-3 p-3 bg-black/40 rounded-xl border border-white/5 items-center font-mono text-xs">

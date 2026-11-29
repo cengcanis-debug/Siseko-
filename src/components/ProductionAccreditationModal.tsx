@@ -13,7 +13,9 @@ import {
   ArrowRight,
   AlertTriangle,
   UserCheck,
-  ShieldAlert
+  ShieldAlert,
+  Eye,
+  EyeOff
 } from 'lucide-react';
 import { 
   ProductionAccreditationDossier, 
@@ -21,6 +23,20 @@ import {
 } from '../utils/sandboxStagesAndCertificates';
 import { RoleType } from '../types';
 import { validateCipcRegistrationNumber, validateSarsTaxReferenceNumber } from '../utils/formatValidation';
+import {
+  SANDBOX_SIMULATION_BADGE,
+  SANDBOX_MASKED_BADGE,
+  SANDBOX_SUPPORT_EMAIL,
+  isSandboxEnvironment
+} from '../utils/envConfig';
+import {
+  maskCipcNumber,
+  maskVatNumber,
+  maskCompanyTaxRef,
+  maskPayeNumber,
+  sanitizeSandboxEmail,
+  maskCompanyAddress
+} from '../utils/popiaMasking';
 
 interface ProductionAccreditationModalProps {
   isOpen: boolean;
@@ -29,7 +45,7 @@ interface ProductionAccreditationModalProps {
   currentUserRole: RoleType;
   gatewayMode: GatewayEnvironmentMode;
   onConfirmProductionSwitchover: () => void;
-  onDownloadDossierPdf: () => void;
+  onDownloadDossierPdf: (includeUnmasked?: boolean) => void;
 }
 
 export const ProductionAccreditationModal: React.FC<ProductionAccreditationModalProps> = ({
@@ -44,10 +60,19 @@ export const ProductionAccreditationModal: React.FC<ProductionAccreditationModal
   const [publicOfficerSigned, setPublicOfficerSigned] = useState<boolean>(true);
   const [isExecutingSwitch, setIsExecutingSwitch] = useState<boolean>(false);
   const [agreeTerms, setAgreeTerms] = useState<boolean>(true);
+  const [showFullDetails, setShowFullDetails] = useState<boolean>(false);
 
   if (!isOpen) return null;
 
-  // Primary source verification check
+  const isMasked = !showFullDetails && isSandboxEnvironment(gatewayMode);
+  const displayCipc = maskCipcNumber(dossier.cipcRegistration, isMasked);
+  const displayTaxRef = maskCompanyTaxRef(dossier.sarsTaxReference, isMasked);
+  const displayVat = maskVatNumber('4910284910', isMasked);
+  const displayPaye = maskPayeNumber('7910284910', isMasked);
+  const displayAddress = maskCompanyAddress(dossier.registeredAddress || '6787 Unique Homes, Mangaung, Bloemfontein 9301', isMasked);
+  const displayEmail = isMasked ? SANDBOX_SUPPORT_EMAIL : sanitizeSandboxEmail(SANDBOX_SUPPORT_EMAIL, false);
+
+  // Primary source verification check (validates underlying official dossier record)
   const cipcCheck = validateCipcRegistrationNumber(dossier.cipcRegistration || '');
   const taxCheck = validateSarsTaxReferenceNumber(dossier.sarsTaxReference || '');
   const isEntityVerified = 
@@ -77,10 +102,15 @@ export const ProductionAccreditationModal: React.FC<ProductionAccreditationModal
               <Award className="w-6 h-6" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] font-mono uppercase px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30">
-                  STAGE 5 SIMULATION DOSSIER • ACCREDITATION PENDING APPROVAL
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[10px] font-mono uppercase px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-bold border border-amber-500/40">
+                  {SANDBOX_SIMULATION_BADGE}
                 </span>
+                {isMasked && (
+                  <span className="text-[10px] font-mono uppercase px-2.5 py-0.5 rounded-full bg-cyan-500/15 text-cyan-200 font-bold border border-cyan-500/40">
+                    {SANDBOX_MASKED_BADGE}
+                  </span>
+                )}
                 <span className="text-[10.5px] font-mono text-cyan-300 font-bold">{dossier.accreditationNumber} (Simulated)</span>
               </div>
               <h3 className="text-base font-bold text-white leading-tight mt-0.5">
@@ -89,13 +119,29 @@ export const ProductionAccreditationModal: React.FC<ProductionAccreditationModal
             </div>
           </div>
 
-          <button
-            onClick={onClose}
-            className="p-2 text-white/50 hover:text-white hover:bg-white/10 rounded-xl transition-all cursor-pointer"
-            id="close-prod-modal-btn"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowFullDetails(prev => !prev)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all flex items-center gap-1.5 cursor-pointer ${
+                showFullDetails
+                  ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                  : 'bg-cyan-500/15 text-cyan-200 border-cyan-500/40 hover:bg-cyan-500/25'
+              }`}
+              id="prod-modal-show-full-details-btn"
+            >
+              {showFullDetails ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+              <span>{showFullDetails ? 'Hide Full Details' : 'Show Full Details'}</span>
+            </button>
+
+            <button
+              onClick={onClose}
+              className="p-2 text-white/50 hover:text-white hover:bg-white/10 rounded-xl transition-all cursor-pointer"
+              id="close-prod-modal-btn"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* MODAL BODY */}
@@ -155,21 +201,23 @@ export const ProductionAccreditationModal: React.FC<ProductionAccreditationModal
                   {dossier.entityName}
                 </h3>
                 <div className="flex flex-wrap justify-center gap-3 text-[11px] font-mono text-white/60">
-                  <span>CIPC: <strong className="text-white">{dossier.cipcRegistration}</strong></span>
+                  <span>CIPC: <strong className="text-white">{displayCipc}</strong></span>
+                  <span>•</span>
+                  <span>VAT: <strong className="text-white">{displayVat}</strong></span>
+                  <span>•</span>
+                  <span>PAYE: <strong className="text-white">{displayPaye}</strong></span>
                   <span>•</span>
                   <span>Director: <strong className="text-white">{dossier.directorName || 'V Zenzile'}</strong></span>
                   <span>•</span>
                   <span>Lead Developer: <strong className="text-white">{dossier.leadDeveloper || 'S Cengcani'}</strong></span>
                   <span>•</span>
-                  <span>SARS Tax Ref: <strong className="text-white">{dossier.sarsTaxReference}</strong></span>
+                  <span>SARS Tax Ref: <strong className="text-white">{displayTaxRef}</strong> <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[9.5px] font-bold">{SANDBOX_SIMULATION_BADGE}</span></span>
                   <span>•</span>
                   <span>Application Ref: <strong className="text-cyan-300">{dossier.accreditationNumber}</strong></span>
                 </div>
-                {dossier.registeredAddress && (
-                  <p className="text-[10.5px] text-white/50 font-mono text-center pt-0.5">
-                    Registered Address: <span className="text-white/80">{dossier.registeredAddress}</span>
-                  </p>
-                )}
+                <p className="text-[10.5px] text-white/50 font-mono text-center pt-0.5">
+                  Registered Address: <span className="text-white/80">{displayAddress}</span> • Support: <span className="text-cyan-300">{displayEmail}</span>
+                </p>
               </div>
               <p className="text-xs text-white/70 leading-relaxed max-w-xl mx-auto">
                 has completed candidate Gateway Schema Conformance Suites, Mutual TLS Cryptographic Provisioning, 
@@ -277,14 +325,14 @@ export const ProductionAccreditationModal: React.FC<ProductionAccreditationModal
         {/* MODAL FOOTER */}
         <div className="p-5 border-t border-white/10 flex flex-col sm:flex-row justify-between items-center gap-3 bg-slate-900/95 sticky bottom-0">
           <button
-            onClick={onDownloadDossierPdf}
+            onClick={() => onDownloadDossierPdf(showFullDetails)}
             disabled={!isEntityVerified}
             className="px-4 py-2 bg-white/10 hover:bg-white/20 text-white font-bold rounded-xl text-xs transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             id="download-dossier-pdf-btn"
-            title={isEntityVerified ? "Download Official Accreditation PDF" : "Blocked: Accreditation Pending Verification"}
+            title={isEntityVerified ? "Download Official Accreditation Dossier" : "Blocked: Accreditation Pending Verification"}
           >
             <Download className="w-3.5 h-3.5" />
-            <span>Download Official Accreditation PDF</span>
+            <span>{showFullDetails ? 'Download Official ISV Dossier (Unmasked)' : 'Download Official Accreditation PDF'}</span>
           </button>
 
           <div className="flex items-center gap-2">

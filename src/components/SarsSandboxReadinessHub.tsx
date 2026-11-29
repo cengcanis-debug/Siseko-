@@ -26,7 +26,9 @@ import {
   ShieldAlert,
   Search,
   HeartHandshake,
-  FileCheck2
+  FileCheck2,
+  Eye,
+  EyeOff
 } from 'lucide-react';
 import { UserTaxProfile, RoleType } from '../types';
 import { 
@@ -56,6 +58,19 @@ import { SarsConnectDirectDiagnostic } from './SarsConnectDirectDiagnostic';
 import { SarsRegistrationFormsManager } from './SarsRegistrationFormsManager';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
 import { sarsApiService, SarsValidationResponse } from '../services/sarsApiService';
+import {
+  SANDBOX_MASKED_BADGE,
+  SANDBOX_SUPPORT_EMAIL,
+  isSandboxEnvironment
+} from '../utils/envConfig';
+import {
+  maskCipcNumber,
+  maskVatNumber,
+  maskCompanyTaxRef,
+  maskPayeNumber,
+  sanitizeSandboxEmail,
+  maskCompanyAddress
+} from '../utils/popiaMasking';
 
 interface SarsSandboxReadinessHubProps {
   profile: UserTaxProfile;
@@ -87,6 +102,9 @@ export const SarsSandboxReadinessHub: React.FC<SarsSandboxReadinessHubProps> = (
   const [copiedSection, setCopiedSection] = useState<string | null>(null);
   const [isRunningTests, setIsRunningTests] = useState<boolean>(false);
   const [testFilter, setTestFilter] = useState<string>('all');
+  const [showFullDetails, setShowFullDetails] = useState<boolean>(false);
+  const isSandbox = isSandboxEnvironment();
+  const isIsvMasked = !showFullDetails && isSandbox;
 
   // Interactive State for SBD 4/9 Test
   const [sbdDirectors, setSbdDirectors] = useState<DirectorCsdRecord[]>([
@@ -342,10 +360,18 @@ export const SarsSandboxReadinessHub: React.FC<SarsSandboxReadinessHubProps> = (
   const emailRecipient = "isvsupport@sars.gov.za; thirdpartydata@sars.gov.za";
   const emailSubject = "APPLICATION FOR DIRECT ISV GATEWAY SANDBOX ACCESS & UAT ACCREDITATION - SOUTH AFRICA TAX COMPLIANCE ADVISOR";
 
+  const isvCipc = maskCipcNumber(profile.registrationNumber || '2026/707498/07', isIsvMasked);
+  const isvTaxRef = maskCompanyTaxRef(profile.sarsTaxNumber || '9304318273', isIsvMasked);
+  const isvVat = maskVatNumber(profile.vatNumber || '4910284910', isIsvMasked);
+  const isvPaye = maskPayeNumber(profile.payeNumber || '7910284910', isIsvMasked);
+  const isvAddress = maskCompanyAddress('6787 Unique Homes, Mangaung, Bloemfontein 9301', isIsvMasked);
+  const isvEmail = isIsvMasked ? SANDBOX_SUPPORT_EMAIL : sanitizeSandboxEmail(profile.email || 'cengcanis@gmail.com', false);
+
   const emailBodyCoveringLetter = `To: The ISV & Third-Party Gateway Accreditation Committee
 South African Revenue Service (SARS)
 Lehae la SARS, 299 Bronkhorst Street, Nieuw Muckleneuk, Pretoria
 Email: isvsupport@sars.gov.za / thirdpartydata@sars.gov.za
+${isIsvMasked ? `PROTECTION: ${SANDBOX_MASKED_BADGE} (Toggle "Show Full Details" for unmasked ISV application copy)` : 'OFFICIAL UNMASKED ISV APPLICATION DOSSIER'}
 
 DATE: 28 August 2026
 SUBJECT: APPLICATION FOR DIRECT ISV GATEWAY SANDBOX ACCESS & UAT ACCREDITATION - SOUTH AFRICA TAX COMPLIANCE ADVISOR (PTY) LTD
@@ -359,9 +385,10 @@ We hereby submit our formal application for Independent Software Vendor (ISV) Sa
 - Legal Entity / System Developer: Ilitha Fintech Operations (Pty) Ltd
 - Platform Architecture: Cloud-Native Microservices (TypeScript, Node.js, PostgreSQL with pgcrypto, React Frontend, REST/SOAP Bridge)
 - Director: V Zenzile | Lead Developer: S Cengcani
-- Registered Address: 6787 Unique Homes, Mangaung, Bloemfontein 9301
-- Authorized Technical Lead / Compliance Officer: ${profile.name} (${profile.email || 'cengcanis@gmail.com'})
-- Registered Practice / Tax Practitioner Number: PR-0098412 / CIPC 2026/707498/07
+- Registered Address: ${isvAddress}
+- Authorized Technical Lead / Compliance Officer: ${profile.name} (${isvEmail})
+- Registered Practice / Tax Practitioner Number: PR-0098412 / CIPC ${isvCipc}
+- SARS References: Income Tax ${isvTaxRef} | VAT ${isvVat} | PAYE ${isvPaye}
 - Target Gateway Protocols: SARS Direct eFiling REST API v3, SOAP Gateway, TCS Tax PIN Verification, and Third-Party Data IT3(d) Reporting Endpoints
 
 3. SCOPE OF INTEGRATION MODULES READY FOR SANDBOX TESTING
@@ -396,7 +423,7 @@ Yours sincerely,
 ${profile.name}
 Technical Director & Lead Tax Architect
 South Africa Tax Compliance Advisor (Pty) Ltd
-Email: ${profile.email || 'cengcanis@gmail.com'}`;
+Email: ${isvEmail}`;
 
   const annexureAText = `=== ANNEXURE A: SYSTEM ARCHITECTURE & GATEWAY DATA FLOW ===
 
@@ -449,10 +476,19 @@ TEST RUN RESULTS:
 [TC-010] SARS TCS Tax PIN Verification Gateway Interface ......... PASSED (31ms)
   SHA-256: 7f98a280e4399b1128c0316499824058b09341aa6981cb70409a25b30349811f`;
 
+  const maskedTaxPinPreview = {
+    ...taxPinRequest,
+    taxpayerReferenceNumber: maskCompanyTaxRef(taxPinRequest.taxpayerReferenceNumber, isIsvMasked)
+  };
+  const sandboxSafeTaxPinPreview = {
+    ...taxPinRequest,
+    taxpayerReferenceNumber: maskCompanyTaxRef(taxPinRequest.taxpayerReferenceNumber, isSandbox)
+  };
+
   const annexureCText = `=== ANNEXURE C: SAMPLE PAYLOAD SPECIFICATIONS ===
 
 1. SARS TCS TAX PIN VERIFICATION REQUEST PAYLOAD (JSON)
-${JSON.stringify(taxPinRequest, null, 2)}
+${JSON.stringify(maskedTaxPinPreview, null, 2)}
 
 2. SARS TCS TAX PIN VERIFICATION RESPONSE PAYLOAD (JSON)
 ${JSON.stringify(taxPinResult, null, 2)}
@@ -471,7 +507,7 @@ ${JSON.stringify(taxPinResult, null, 2)}
     "header": {
       "objectionReference": "OBJ-2026-88194",
       "assessmentNoticeNumber": "ITA34-2026-98124901",
-      "taxpayerReferenceNumber": "9304318273",
+      "taxpayerReferenceNumber": "${isvTaxRef}",
       "taxYear": 2026,
       "submissionTimestamp": "2026-08-28T08:30:00Z"
     },
@@ -543,11 +579,16 @@ ${annexureDText}`;
               <Server className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-extrabold text-white flex items-center gap-2">
+              <h2 className="text-base font-extrabold text-white flex flex-wrap items-center gap-2">
                 <span>SARS eFiling Direct ISV Gateway Sandbox & Procurement Readiness Hub</span>
                 <span className="text-[10px] font-mono bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 px-2 py-0.5 rounded-full font-bold">
                   100% READY
                 </span>
+                {isSandbox && (
+                  <span className="text-[10px] font-mono bg-cyan-500/15 text-cyan-200 border border-cyan-500/40 px-2 py-0.5 rounded-full font-bold">
+                    {SANDBOX_MASKED_BADGE}
+                  </span>
+                )}
               </h2>
               <p className="text-xs text-white/60">
                 Automated pre-flight gateway verification, SBD 4/9 conflict check, CIDB JV math calculator, and ready-to-send ISV Sandbox Dossier
@@ -744,7 +785,7 @@ ${annexureDText}`;
           addAuditLog={addAuditLog}
           showBanner={showBanner}
           currentUserRole={currentUserRole}
-          gatewayMode="PRODUCTION_LIVE"
+          gatewayMode="SANDBOX_SIMULATION"
         />
       )}
 
@@ -1112,10 +1153,11 @@ ${annexureDText}`;
 
               <div className="space-y-3 text-xs">
                 <div>
-                  <label className="text-[10px] text-white/50 block mb-1">Taxpayer Reference Number (10 Digits)</label>
+                  <label className="text-[10px] text-white/50 block mb-1">Taxpayer Reference Number (10 Digits — Masked in Sandbox)</label>
                   <input
                     type="text"
-                    value={taxPinRequest.taxpayerReferenceNumber}
+                    readOnly={isSandbox}
+                    value={maskCompanyTaxRef(taxPinRequest.taxpayerReferenceNumber, isSandbox)}
                     onChange={(e) => setTaxPinRequest({ ...taxPinRequest, taxpayerReferenceNumber: e.target.value })}
                     className="w-full bg-slate-950 border border-white/15 rounded-lg px-2.5 py-1.5 font-mono text-white"
                   />
@@ -1260,13 +1302,36 @@ ${annexureDText}`;
               </div>
             </div>
 
-            <a
-              href={`mailto:${emailRecipient}?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(emailBodyCoveringLetter)}`}
-              className="px-3.5 py-1.5 bg-indigo-500/20 hover:bg-indigo-500 text-indigo-300 hover:text-slate-950 text-xs font-bold rounded-xl border border-indigo-500/30 transition-all flex items-center gap-1.5 whitespace-nowrap"
-            >
-              <ExternalLink className="w-3.5 h-3.5" />
-              <span>Open in Default Mail Client</span>
-            </a>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowFullDetails(prev => !prev);
+                  addAuditLog(
+                    'ISV_DOSSIER_VISIBILITY_TOGGLED',
+                    `${showFullDetails ? 'Masked' : 'Revealed unmasked'} Official ISV Cover Letter & Dossier view.`,
+                    'info'
+                  );
+                }}
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                  showFullDetails
+                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                    : 'bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 border-cyan-500/40'
+                }`}
+                id="isv-hub-show-full-details-btn"
+              >
+                {showFullDetails ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                <span>{showFullDetails ? 'Hide Full Details' : 'Show Full Details'}</span>
+              </button>
+
+              <a
+                href={`mailto:${emailRecipient}?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(emailBodyCoveringLetter)}`}
+                className="px-3.5 py-1.5 bg-indigo-500/20 hover:bg-indigo-500 text-indigo-300 hover:text-slate-950 text-xs font-bold rounded-xl border border-indigo-500/30 transition-all flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Open in Default Mail Client</span>
+              </a>
+            </div>
           </div>
 
           {/* EMAIL METADATA HEADER */}
@@ -1770,7 +1835,7 @@ ${annexureDText}`;
     "header": {
       "objectionReference": "OBJ-2026-88194",
       "assessmentNoticeNumber": "ITA34-2026-98124901",
-      "taxpayerReferenceNumber": "9304318273",
+      "taxpayerReferenceNumber": "${maskCompanyTaxRef('9304318273', isSandbox)}",
       "submissionTimestamp": "2026-08-28T08:30:00Z"
     },
     "disallowedSourceCodes": [
@@ -1802,7 +1867,7 @@ ${annexureDText}`;
                     <p className="text-[10px] text-white/50">Request payload transmitted over mutual TLS to SARS eFiling Gateway</p>
                   </div>
                   <button
-                    onClick={() => copyToClipboard(JSON.stringify(taxPinRequest, null, 2), 'payload_taxpin', 'Tax PIN Payload')}
+                    onClick={() => copyToClipboard(JSON.stringify(sandboxSafeTaxPinPreview, null, 2), 'payload_taxpin', 'Tax PIN Payload')}
                     className="px-2.5 py-1 bg-cyan-500/20 text-cyan-300 hover:bg-cyan-500 hover:text-slate-950 rounded-lg text-xs font-bold transition-all flex items-center gap-1 cursor-pointer"
                   >
                     <Copy className="w-3 h-3" />
@@ -1811,7 +1876,7 @@ ${annexureDText}`;
                 </div>
 
                 <pre className="text-[11px] text-cyan-300 font-mono bg-black/60 p-4 rounded-xl border border-white/5 overflow-x-auto max-h-96">
-{JSON.stringify(taxPinRequest, null, 2)}
+{JSON.stringify(sandboxSafeTaxPinPreview, null, 2)}
                 </pre>
               </div>
             )}

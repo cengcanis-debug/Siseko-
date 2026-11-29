@@ -28,6 +28,8 @@ import {
 import { UserTaxProfile, RoleType, Vat201Declaration, InvoiceRecord, CategorizationRule } from '../types';
 import { formatZAR, TaxRulesConfig } from '../utils/taxCalculations';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
+import { SANDBOX_SIMULATION_BADGE, SANDBOX_MASKED_BADGE, SANDBOX_SUPPORT_EMAIL, isSandboxEnvironment } from '../utils/envConfig';
+import { maskVatNumber, maskCipcNumber, maskCompanyTaxRef, maskPayeNumber, sanitizeSandboxEmail } from '../utils/popiaMasking';
 import { VatOcrScannerPanel, ApprovedInvoiceClassificationMeta } from './VatOcrScannerPanel';
 import { VatRefundManager } from './VatRefundManager';
 
@@ -69,9 +71,11 @@ export const VatFilingCenter: React.FC<VatFilingCenterProps> = ({
   taxRegimeChecksum
 }) => {
   // VAT Registration State
-  const [vatNumber, setVatNumber] = useState<string>(profile.vatNumber || '4920184719');
+  const isSandbox = isSandboxEnvironment();
+  const [vatNumber, setVatNumber] = useState<string>(profile.vatNumber || '4910284910');
+  const [isEditingVat, setIsEditingVat] = useState<boolean>(false);
   useEffect(() => {
-    setVatNumber(profile.vatNumber || '4920184719');
+    setVatNumber(profile.vatNumber || '4910284910');
     setLodgedDeclaration(null);
   }, [profile.vatNumber, profile.name]);
   const [taxPeriod, setTaxPeriod] = useState<string>('2026/02 - Category B (Bimonthly: Jan-Feb)');
@@ -223,7 +227,7 @@ export const VatFilingCenter: React.FC<VatFilingCenterProps> = ({
     }
 
     if (!isVatValid) {
-      showBanner(`⚠️ Invalid VAT Registration Number: Must be 10 digits starting with 4 (e.g., 4920184719).`);
+      showBanner(`⚠️ Invalid VAT Registration Number: Must be 10 digits starting with 4 (e.g., 4910284910).`);
       return;
     }
 
@@ -233,7 +237,10 @@ export const VatFilingCenter: React.FC<VatFilingCenterProps> = ({
     try {
       const response = await fetch('/api/vat/calculate-and-lodge', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-user-role': currentUserRole
+        },
         body: JSON.stringify({
           vatRegistrationNumber: cleanVat,
           vendorName: profile.name,
@@ -247,6 +254,7 @@ export const VatFilingCenter: React.FC<VatFilingCenterProps> = ({
           badDebtRelief,
           customsVatPaid,
           userRole: currentUserRole,
+          canApproveSubmissions: canApproveSubmission,
           action: 'lodge'
         })
       });
@@ -258,6 +266,7 @@ export const VatFilingCenter: React.FC<VatFilingCenterProps> = ({
       }
 
       const receiptRef = data.receiptNumber || generateSubmissionRef('SARS-VAT201');
+      const simBadge = data.simulationBadge || SANDBOX_SIMULATION_BADGE;
       const declaration: Vat201Declaration = {
         id: `vat-${Date.now()}`,
         submissionRef: data.submissionRef,
@@ -277,7 +286,10 @@ export const VatFilingCenter: React.FC<VatFilingCenterProps> = ({
         customsVatPaid,
         totalInputTax,
         netVatPayableOrRefund,
-        status: 'LODGED_CONFIRMED',
+        status: data.status || 'SANDBOX_SIMULATED_LODGEMENT',
+        simulation: data.simulation ?? true,
+        environment: data.environment || 'sandbox',
+        simulationBadge: simBadge,
         lodgedAt: new Date().toISOString(),
         lodgedByRole: currentUserRole,
         sarsReceiptNumber: receiptRef,
@@ -287,12 +299,12 @@ export const VatFilingCenter: React.FC<VatFilingCenterProps> = ({
       setLodgedDeclaration(declaration);
 
       addAuditLog(
-        'VAT201_LODGED_WITH_SARS',
-        `Successfully lodged official VAT201 declaration for ${profile.name} (${taxPeriod}). Output: ${formatZAR(totalOutputTax)}, Input: ${formatZAR(totalInputTax)}, Net Position: ${formatZAR(netVatPayableOrRefund)}. SARS Receipt: ${receiptRef}.`,
+        'VAT201_SANDBOX_SIMULATED',
+        `[${simBadge}] Simulated VAT201 lodgement for ${profile.name} (${taxPeriod}). Output: ${formatZAR(totalOutputTax)}, Input: ${formatZAR(totalInputTax)}, Net Position: ${formatZAR(netVatPayableOrRefund)}. Sandbox Receipt: ${receiptRef}.`,
         'info'
       );
 
-      showBanner(`🎉 VAT201 Successfully Lodged with SARS! Receipt: ${receiptRef}`);
+      showBanner(`🧪 ${simBadge} • Sandbox Ref: ${receiptRef}`);
     } catch (err: any) {
       showBanner(`Lodgement Error: ${err.message}`);
     } finally {
@@ -303,14 +315,16 @@ export const VatFilingCenter: React.FC<VatFilingCenterProps> = ({
   // Download VAT201 Return Schedule CSV
   const handleDownloadVatSchedule = () => {
     const submissionRef = generateSubmissionRef('SARS-VAT201');
+    const maskedVatForExport = maskVatNumber(cleanVat, isSandbox);
     const headers = [
       '# =====================================================================',
+      `# ${SANDBOX_SIMULATION_BADGE}${isSandbox ? ` | ${SANDBOX_MASKED_BADGE}` : ''}`,
       '# REPUBLIC OF SOUTH AFRICA - VALUE-ADDED TAX ACT NO. 89 OF 1991',
-      '# STATUTORY FORM VAT201 VENDOR DECLARATION SCHEDULE',
-      `# SUBMISSION REFERENCE: ${submissionRef}`,
-      `# VENDOR: ${profile.name} [VAT Registration No: ${cleanVat}]`,
+      '# STATUTORY FORM VAT201 VENDOR DECLARATION SCHEDULE (SANDBOX SIMULATION)',
+      `# SUBMISSION REFERENCE: ${submissionRef} [${SANDBOX_SIMULATION_BADGE}]`,
+      `# VENDOR: ${profile.name} [VAT Registration No: ${maskedVatForExport}]`,
       `# TAX PERIOD: ${taxPeriod}`,
-      `# LODGED STATUS: ${lodgedDeclaration ? `LODGED (${lodgedDeclaration.sarsReceiptNumber})` : 'DRAFT / VERIFIED'}`,
+      `# LODGED STATUS: ${lodgedDeclaration ? `${lodgedDeclaration.status} (${lodgedDeclaration.sarsReceiptNumber})` : 'SANDBOX DRAFT / VERIFIED'}`,
       `# GENERATED BY ROLE: ${currentUserRole}`,
       '# =====================================================================',
       '',
@@ -346,17 +360,19 @@ export const VatFilingCenter: React.FC<VatFilingCenterProps> = ({
     if (!lodgedDeclaration) return;
     const content = [
       '================================================================================',
-      'REPUBLIC OF SOUTH AFRICA • SOUTH AFRICAN REVENUE SERVICE (SARS)',
-      'OFFICIAL ELECTRONIC VAT201 RETURN SUBMISSION RECEIPT & FILING ACKNOWLEDGEMENT',
+      `ENVIRONMENT BANNER:       ${lodgedDeclaration.simulationBadge || SANDBOX_SIMULATION_BADGE}`,
+      'REPUBLIC OF SOUTH AFRICA • SOUTH AFRICAN REVENUE SERVICE (SARS SANDBOX)',
+      'SANDBOX VAT201 RETURN SUBMISSION SIMULATION RECEIPT',
       '================================================================================',
-      `SARS Receipt Number:      ${lodgedDeclaration.sarsReceiptNumber}`,
-      `Submission Reference:     ${lodgedDeclaration.submissionRef}`,
+      `Sandbox Receipt Number:   ${lodgedDeclaration.sarsReceiptNumber} [${SANDBOX_SIMULATION_BADGE}]`,
+      `Submission Reference:     ${lodgedDeclaration.submissionRef} [${SANDBOX_SIMULATION_BADGE}]`,
+      `Simulation Status:        ${lodgedDeclaration.status}`,
       `Filing Timestamp:         ${lodgedDeclaration.lodgedAt}`,
       `Filing Officer Role:      ${lodgedDeclaration.lodgedByRole}`,
       '',
       'VENDOR IDENTIFICATION:',
       `Vendor Trading Name:      ${lodgedDeclaration.vendorName}`,
-      `VAT Registration Number:  ${lodgedDeclaration.vatRegistrationNumber}`,
+      `VAT Registration Number:  ${maskVatNumber(lodgedDeclaration.vatRegistrationNumber, isSandbox)}`,
       `VAT Tax Period:           ${lodgedDeclaration.taxPeriod}`,
       `Prescribed Due Date:      ${lodgedDeclaration.paymentDueDate}`,
       '',
@@ -396,14 +412,22 @@ export const VatFilingCenter: React.FC<VatFilingCenterProps> = ({
               <Receipt className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-extrabold text-white flex items-center gap-2">
+              <h2 className="text-base font-extrabold text-white flex flex-wrap items-center gap-2">
                 <span>SARS Form VAT201 Calculator & Electronic Lodgement Center</span>
                 <span className="text-[10px] font-mono bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 px-2 py-0.5 rounded-full font-bold">
                   VAT ACT 89 OF 1991
                 </span>
+                <span className="text-[10px] font-mono bg-amber-500/20 text-amber-300 border border-amber-500/40 px-2.5 py-0.5 rounded-full font-bold">
+                  {SANDBOX_SIMULATION_BADGE}
+                </span>
+                {isSandbox && (
+                  <span className="text-[10px] font-mono bg-cyan-500/20 text-cyan-200 border border-cyan-500/40 px-2.5 py-0.5 rounded-full font-bold" data-testid="sandbox-masked-badge">
+                    {SANDBOX_MASKED_BADGE}
+                  </span>
+                )}
               </h2>
               <p className="text-xs text-white/60">
-                Statutory 15% Standard Output Tax, Section 11 Zero-rating, Section 17(1) Apportionment, and direct SARS eFiling lodgement
+                Statutory 15% Standard Output Tax, Section 11 Zero-rating, Section 17(1) Apportionment, and sandbox VAT201 lodgement simulation
               </p>
             </div>
           </div>
@@ -541,52 +565,95 @@ export const VatFilingCenter: React.FC<VatFilingCenterProps> = ({
       ) : (
         <>
       {/* VENDOR & PERIOD CONFIGURATION STRIP */}
-      <div className="bg-slate-900 border border-white/10 rounded-2xl p-4 grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-        <div>
-          <label className="text-[10px] text-white/50 block mb-1">Vendor Trading Legal Name</label>
-          <input
-            type="text"
-            value={profile.name}
-            readOnly
-            className="w-full bg-slate-950 border border-white/10 rounded-lg px-2.5 py-1.5 text-white/70 font-mono"
-          />
-        </div>
-
-        <div>
-          <label className="text-[10px] text-white/50 block mb-1">
-            VAT Registration Number (10 Digits starting with 4)
-          </label>
-          <div className="relative">
+      <div className="bg-slate-900 border border-white/10 rounded-2xl p-4 space-y-3 text-xs">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div>
+            <label className="text-[10px] text-white/50 block mb-1">Vendor Trading Legal Name</label>
             <input
               type="text"
-              value={vatNumber}
-              maxLength={10}
-              onChange={(e) => setVatNumber(e.target.value)}
-              className={`w-full bg-slate-950 border rounded-lg px-2.5 py-1.5 text-white font-mono ${
-                isVatValid ? 'border-emerald-500/50' : 'border-rose-500/50'
-              }`}
-              placeholder="e.g. 4920184719"
+              value={profile.name}
+              readOnly
+              className="w-full bg-slate-950 border border-white/10 rounded-lg px-2.5 py-1.5 text-white/70 font-mono"
             />
-            <span className="absolute right-2.5 top-2 text-[10px] font-bold">
-              {isVatValid ? <span className="text-emerald-400">VALID</span> : <span className="text-rose-400">INVALID</span>}
-            </span>
+          </div>
+
+          <div>
+            <label className="text-[10px] text-white/50 flex items-center justify-between mb-1">
+              <span>VAT Registration Number (10 Digits starting with 4)</span>
+              {isSandbox && (
+                <button
+                  type="button"
+                  onClick={() => setIsEditingVat(prev => !prev)}
+                  className="text-[10px] text-cyan-300 hover:text-cyan-200 font-mono underline cursor-pointer"
+                >
+                  {isEditingVat ? 'Mask VAT' : 'Edit VAT'}
+                </button>
+              )}
+            </label>
+            <div className="relative">
+              {isSandbox && !isEditingVat ? (
+                <div className={`w-full bg-slate-950 border rounded-lg px-2.5 py-1.5 text-white font-mono flex items-center justify-between ${
+                  isVatValid ? 'border-emerald-500/50' : 'border-rose-500/50'
+                }`}>
+                  <span>VAT {maskVatNumber(vatNumber, true)}</span>
+                  <span className="text-[10px] font-bold">
+                    {isVatValid ? <span className="text-emerald-400">VALID</span> : <span className="text-rose-400">INVALID</span>}
+                  </span>
+                </div>
+              ) : (
+                <>
+                  <input
+                    type="text"
+                    value={vatNumber}
+                    maxLength={10}
+                    onChange={(e) => setVatNumber(e.target.value)}
+                    className={`w-full bg-slate-950 border rounded-lg px-2.5 py-1.5 text-white font-mono ${
+                      isVatValid ? 'border-emerald-500/50' : 'border-rose-500/50'
+                    }`}
+                    placeholder="e.g. 4910284910"
+                  />
+                  <span className="absolute right-2.5 top-2 text-[10px] font-bold">
+                    {isVatValid ? <span className="text-emerald-400">VALID</span> : <span className="text-rose-400">INVALID</span>}
+                  </span>
+                </>
+              )}
+            </div>
+          </div>
+
+          <div>
+            <label className="text-[10px] text-white/50 block mb-1">SARS Tax Period (Bi-monthly / Monthly)</label>
+            <select
+              value={taxPeriod}
+              onChange={(e) => setTaxPeriod(e.target.value)}
+              className="w-full bg-slate-950 border border-white/15 rounded-lg px-2.5 py-1.5 text-white"
+            >
+              <option value="2026/02 - Category B (Bimonthly: Jan-Feb)">2026/02 - Category B (Bimonthly: Jan-Feb)</option>
+              <option value="2026/04 - Category B (Bimonthly: Mar-Apr)">2026/04 - Category B (Bimonthly: Mar-Apr)</option>
+              <option value="2026/06 - Category B (Bimonthly: May-Jun)">2026/06 - Category B (Bimonthly: May-Jun)</option>
+              <option value="2026/01 - Category A (Bimonthly: Dec-Jan)">2026/01 - Category A (Bimonthly: Dec-Jan)</option>
+              <option value="2026/03 - Category C (Monthly: March)">2026/03 - Category C (Monthly: March)</option>
+            </select>
           </div>
         </div>
 
-        <div>
-          <label className="text-[10px] text-white/50 block mb-1">SARS Tax Period (Bi-monthly / Monthly)</label>
-          <select
-            value={taxPeriod}
-            onChange={(e) => setTaxPeriod(e.target.value)}
-            className="w-full bg-slate-950 border border-white/15 rounded-lg px-2.5 py-1.5 text-white"
-          >
-            <option value="2026/02 - Category B (Bimonthly: Jan-Feb)">2026/02 - Category B (Bimonthly: Jan-Feb)</option>
-            <option value="2026/04 - Category B (Bimonthly: Mar-Apr)">2026/04 - Category B (Bimonthly: Mar-Apr)</option>
-            <option value="2026/06 - Category B (Bimonthly: May-Jun)">2026/06 - Category B (Bimonthly: May-Jun)</option>
-            <option value="2026/01 - Category A (Bimonthly: Dec-Jan)">2026/01 - Category A (Bimonthly: Dec-Jan)</option>
-            <option value="2026/03 - Category C (Monthly: March)">2026/03 - Category C (Monthly: March)</option>
-          </select>
-        </div>
+        {isSandbox && (
+          <div className="pt-2 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-300">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span>CIPC {maskCipcNumber(profile.registrationNumber || '2026/707498/07', true)}</span>
+              <span className="text-slate-600">·</span>
+              <span>VAT {maskVatNumber(vatNumber, true)}</span>
+              <span className="text-slate-600">·</span>
+              <span>Tax Ref {maskCompanyTaxRef(profile.sarsTaxNumber || '9304318273', true)}</span>
+              <span className="text-slate-600">·</span>
+              <span>PAYE {maskPayeNumber(profile.payeNumber || '7910284910', true)}</span>
+              <span className="text-slate-600">·</span>
+              <span className="text-cyan-300">{sanitizeSandboxEmail(profile.email || SANDBOX_SUPPORT_EMAIL, true)}</span>
+            </div>
+            <span className="text-[10px] px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-200 border border-cyan-500/30 font-bold">
+              {SANDBOX_MASKED_BADGE}
+            </span>
+          </div>
+        )}
       </div>
 
       {/* NET STATUTORY POSITION SUMMARY BANNER */}
@@ -614,6 +681,37 @@ export const VatFilingCenter: React.FC<VatFilingCenterProps> = ({
             </span>
           </div>
           <p className="text-xs text-white/60">
+
+      {/* VISIBLE SANDBOX LODGEMENT RECEIPT CARD WITH SIMULATION BADGE */}
+      {lodgedDeclaration && (
+        <div className="p-4 rounded-2xl bg-amber-950/30 border-2 border-amber-500/40 space-y-2" id="vat201-sandbox-receipt-card">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+              <span className="text-xs font-bold text-white">VAT201 Lodgement Reference Generated</span>
+            </div>
+            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">
+              {lodgedDeclaration.simulationBadge || SANDBOX_SIMULATION_BADGE}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs font-mono bg-black/40 p-3 rounded-xl border border-white/10">
+            <div>
+              <span className="text-[10px] text-white/40 block">Submission Ref</span>
+              <span className="text-cyan-300 font-bold">{lodgedDeclaration.submissionRef}</span>
+              <span className="block text-[9.5px] text-amber-300">{SANDBOX_SIMULATION_BADGE}</span>
+            </div>
+            <div>
+              <span className="text-[10px] text-white/40 block">Receipt Number</span>
+              <span className="text-emerald-300 font-bold">{lodgedDeclaration.sarsReceiptNumber}</span>
+              <span className="block text-[9.5px] text-amber-300">{SANDBOX_SIMULATION_BADGE}</span>
+            </div>
+            <div>
+              <span className="text-[10px] text-white/40 block">Status</span>
+              <span className="text-amber-200 font-bold">{lodgedDeclaration.status}</span>
+            </div>
+          </div>
+        </div>
+      )}
             Payment due date: <span className="text-white font-bold">31 March 2026</span> (eFiling electronic submission window).
           </p>
           {netVatPayableOrRefund < 0 && (
@@ -843,8 +941,13 @@ export const VatFilingCenter: React.FC<VatFilingCenterProps> = ({
                 <ShieldCheck className="w-6 h-6" />
               </div>
               <div>
-                <h3 className="text-base font-bold text-white">Confirm SARS VAT201 Electronic Lodgement</h3>
-                <p className="text-xs text-white/60">Tax Administration Act No. 28 of 2011 Section 255 eFiling Transmission</p>
+                <h3 className="text-base font-bold text-white flex flex-wrap items-center gap-2">
+                  <span>Confirm Sandbox VAT201 Simulation Lodgement</span>
+                  <span className="text-[10px] font-mono bg-amber-500/20 text-amber-300 border border-amber-500/40 px-2 py-0.5 rounded-full font-bold">
+                    {SANDBOX_SIMULATION_BADGE}
+                  </span>
+                </h3>
+                <p className="text-xs text-white/60">Tax Administration Act No. 28 of 2011 Section 255 Sandbox eFiling Simulation</p>
               </div>
             </div>
 

@@ -48,6 +48,14 @@ import {
 import { IUserRepository, UserStatus } from '../types/user';
 import { mapTeamStatusToUserStatus, mapUserStatusToTeamStatus } from '../services/userRepository';
 import { useUser } from '../hooks/useUser';
+import { SANDBOX_MASKED_BADGE, isSandboxEnvironment } from '../utils/envConfig';
+import {
+  maskCipcNumber,
+  maskVatNumber,
+  maskCompanyTaxRef,
+  maskPayeNumber,
+  sanitizeSandboxEmail
+} from '../utils/popiaMasking';
 
 interface MultiEntityAccessHubProps {
   entities: BusinessEntityWorkspace[];
@@ -156,6 +164,7 @@ export const MultiEntityAccessHub: React.FC<MultiEntityAccessHubProps> = ({
   const [auditEntityFilter, setAuditEntityFilter] = useState<string>('ALL');
 
   const { user: activeRepoUser, loading: activeUserLoading } = useUser(activeUserId, userRepository);
+  const isSandbox = isSandboxEnvironment();
 
   const activeUser = useMemo(
     () => teamMembers.find(m => m.id === activeUserId) || teamMembers[0],
@@ -569,9 +578,9 @@ export const MultiEntityAccessHub: React.FC<MultiEntityAccessHubProps> = ({
         `"${ent.code}"`,
         `"${ent.profile.name.replace(/"/g, '""')}"`,
         `"${ent.profile.entityType}"`,
-        `"${ent.profile.registrationNumber || ''}"`,
-        `"${ent.profile.sarsTaxNumber || ''}"`,
-        `"${ent.profile.vatNumber || ''}"`,
+        `"${maskCipcNumber(ent.profile.registrationNumber, isSandbox)}"`,
+        `"${maskCompanyTaxRef(ent.profile.sarsTaxNumber, isSandbox)}"`,
+        `"${maskVatNumber(ent.profile.vatNumber, isSandbox)}"`,
         `"${ent.sector.replace(/"/g, '""')}"`,
         `"${ent.financialYearEnd}"`,
         snap.grossIncome,
@@ -590,9 +599,16 @@ export const MultiEntityAccessHub: React.FC<MultiEntityAccessHubProps> = ({
       {/* Header Summary */}
       <div className="bg-[#0D1527] border border-white/10 rounded-2xl p-5 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
         <div className="space-y-1">
-          <h2 className="text-lg font-bold text-white tracking-tight">
-            Multi-Entity Management & Team Access Control
-          </h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-lg font-bold text-white tracking-tight">
+              Multi-Entity Management & Team Access Control
+            </h2>
+            {isSandbox && (
+              <span className="text-[10px] font-mono px-2.5 py-0.5 rounded-full bg-cyan-500/20 text-cyan-200 border border-cyan-500/40 font-bold" data-testid="sandbox-masked-badge">
+                {SANDBOX_MASKED_BADGE}
+              </span>
+            )}
+          </div>
           <p className="text-xs text-slate-400">
             Signed in as <strong className="text-white">{activeUser?.name}</strong>
             <span className="mx-1.5 text-slate-600">·</span>
@@ -826,17 +842,23 @@ export const MultiEntityAccessHub: React.FC<MultiEntityAccessHubProps> = ({
                             <div className="text-[11px] text-slate-400 font-mono tabular-nums mt-0.5 flex flex-wrap items-center gap-x-2">
                               <span>Code: {ent.code}</span>
                               <span>·</span>
-                              <span>Tax Ref: {ent.profile.sarsTaxNumber || 'Pending'}</span>
+                              <span>Tax Ref {maskCompanyTaxRef(ent.profile.sarsTaxNumber, isSandbox)}</span>
                               {ent.profile.registrationNumber && (
                                 <>
                                   <span>·</span>
-                                  <span>CIPC: {ent.profile.registrationNumber}</span>
+                                  <span>CIPC {maskCipcNumber(ent.profile.registrationNumber, isSandbox)}</span>
                                 </>
                               )}
                               {ent.profile.vatRegistered && (
                                 <>
                                   <span>·</span>
-                                  <span>VAT: {ent.profile.vatNumber || 'Pending'}</span>
+                                  <span>VAT {maskVatNumber(ent.profile.vatNumber, isSandbox)}</span>
+                                </>
+                              )}
+                              {(ent.profile.payeNumber || ent.id === 'ent-ilitha-fintech') && (
+                                <>
+                                  <span>·</span>
+                                  <span>PAYE {maskPayeNumber(ent.profile.payeNumber || '7910284910', isSandbox)}</span>
                                 </>
                               )}
                             </div>
@@ -996,7 +1018,7 @@ export const MultiEntityAccessHub: React.FC<MultiEntityAccessHubProps> = ({
                             {isCurrentUser && <span className="ml-2 text-[11px] text-cyan-300 font-medium">· Signed In</span>}
                           </div>
                           <div className="text-[11px] text-slate-400 mt-0.5">
-                            {member.email} · {member.title || member.role}
+                            {sanitizeSandboxEmail(member.email, isSandbox)} · {member.title || member.role}
                           </div>
                         </td>
 
@@ -1613,6 +1635,7 @@ export const MultiEntityAccessHub: React.FC<MultiEntityAccessHubProps> = ({
                   className="w-full bg-slate-950 border border-white/15 rounded-lg px-3 py-2 text-white"
                 >
                   <option value="Owner">Owner (Full Admin & Filing)</option>
+                  <option value="Admin">Admin (Multi-Entity Operations & Submissions)</option>
                   <option value="Accountant">Accountant (Submission Approval)</option>
                   <option value="Bookkeeper">Bookkeeper (Data Entry Only)</option>
                   <option value="Auditor">Auditor (View-Only & Audit CSV)</option>

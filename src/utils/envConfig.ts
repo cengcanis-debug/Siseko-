@@ -6,6 +6,19 @@
  * gateway credentials like SARS_API_KEY / SARS_CLIENT_SECRET).
  */
 
+export const CANONICAL_SANDBOX_HOST = 'sandbox-sim.ilithafintech.local';
+export const GOVTECH_ISOLATED_TARGET = 'sars-edi-gateway.govtech.internal';
+export const SANDBOX_SIMULATION_BADGE = 'SANDBOX SIMULATION - NOT LODGED WITH SARS';
+export const SANDBOX_MASKED_BADGE = 'SANDBOX - IDENTIFIERS MASKED';
+export const SANDBOX_SUPPORT_EMAIL = 'support@ilithafintech.co.za';
+
+export function isSandboxEnvironment(gatewayMode?: string): boolean {
+  if (gatewayMode === 'PRODUCTION_LIVE' || gatewayMode === 'Production Live') {
+    return false;
+  }
+  return !loadAppConfig().isProduction;
+}
+
 export interface AppEnvConfig {
   /** Target tax compliance environment: 'production' | 'sandbox' | 'development' */
   taxEnv: 'production' | 'sandbox' | 'development';
@@ -58,12 +71,34 @@ export function maskEnvSecret(value?: string | null): string {
   return `${trimmed.substring(0, 3)}...${trimmed.substring(trimmed.length - 3)} (${trimmed.length} chars)`;
 }
 
+function getDefaultEnvSource(): Record<string, string | undefined> {
+  const procEnv: Record<string, string | undefined> =
+    typeof process !== 'undefined' && process && typeof process.env === 'object'
+      ? (process.env as Record<string, string | undefined>)
+      : {};
+  const metaEnv: Record<string, any> =
+    typeof import.meta !== 'undefined' && (import.meta as any).env
+      ? (import.meta as any).env
+      : {};
+
+  return {
+    ...procEnv,
+    TAX_ENV: procEnv.TAX_ENV ?? metaEnv.VITE_TAX_ENV ?? metaEnv.VITE_SARS_MODE,
+    SARS_SIMULATION: procEnv.SARS_SIMULATION ?? (metaEnv.VITE_SARS_SIMULATION !== undefined ? String(metaEnv.VITE_SARS_SIMULATION) : undefined),
+    SARS_API_ENDPOINT: procEnv.SARS_API_ENDPOINT ?? metaEnv.VITE_SARS_API_ENDPOINT,
+  };
+}
+
 /**
- * Parses and validates environment variables from process.env or fallback objects.
+ * Parses and validates environment variables from process.env, Vite import.meta.env, or fallback objects.
  */
-export function loadAppConfig(envSource: Record<string, string | undefined> = process.env): AppEnvConfig {
+export function loadAppConfig(envSource: Record<string, string | undefined> = getDefaultEnvSource()): AppEnvConfig {
   // 1. Resolve TAX_ENV ('production' | 'sandbox' | 'development')
-  const rawTaxEnv = (envSource.TAX_ENV || envSource.NODE_ENV || 'sandbox').toLowerCase().trim();
+  const fallbackNodeEnv =
+    envSource.NODE_ENV && envSource.NODE_ENV.toLowerCase().trim() === 'production'
+      ? 'production'
+      : 'sandbox';
+  const rawTaxEnv = (envSource.TAX_ENV || envSource.VITE_TAX_ENV || envSource.VITE_SARS_MODE || fallbackNodeEnv).toLowerCase().trim();
   const taxEnv: 'production' | 'sandbox' | 'development' = 
     rawTaxEnv === 'production' ? 'production' :
     rawTaxEnv === 'sandbox' ? 'sandbox' : 'development';
@@ -87,23 +122,23 @@ export function loadAppConfig(envSource: Record<string, string | undefined> = pr
 
   const sarsSimulation = taxEnv === 'sandbox' ? true : isSimulationBoolean;
 
-  // 3. SARS Integration Endpoints
+  // 3. SARS Integration Endpoints (One canonical sandbox hostname: sandbox-sim.ilithafintech.local)
   const sarsApiEndpoint = (envSource.SARS_API_ENDPOINT || (
     taxEnv === 'production' 
       ? 'https://efiling.sars.gov.za/api/v3'
-      : 'https://sandbox.sars.gov.za/api/v1'
+      : `https://${CANONICAL_SANDBOX_HOST}/api/v3`
   )).trim();
 
   const sarsEdiHost = (envSource.SARS_EDI_HOST || (
     taxEnv === 'production'
-      ? 'sars-edi-gateway.govtech.internal'
-      : 'edi-sandbox.sars.gov.za'
+      ? GOVTECH_ISOLATED_TARGET
+      : CANONICAL_SANDBOX_HOST
   )).trim();
 
   const parsedPort = parseInt(envSource.SARS_EDI_PORT || '', 10);
   const sarsEdiPort = (!isNaN(parsedPort) && parsedPort > 0 && parsedPort <= 65535) 
     ? parsedPort 
-    : (taxEnv === 'sandbox' ? 443 : 1364);
+    : 1364;
 
   // 4. System & Security (never embed hardcoded passwords or signing secrets)
   const databaseUrl = (envSource.DATABASE_URL || '').trim();

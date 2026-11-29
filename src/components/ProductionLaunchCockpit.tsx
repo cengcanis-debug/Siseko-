@@ -23,6 +23,20 @@ import {
 } from 'lucide-react';
 import { UserTaxProfile, RoleType } from '../types';
 import { formatZAR } from '../utils/taxCalculations';
+import {
+  CANONICAL_SANDBOX_HOST,
+  SANDBOX_SIMULATION_BADGE,
+  SANDBOX_MASKED_BADGE,
+  SANDBOX_SUPPORT_EMAIL,
+  isSandboxEnvironment
+} from '../utils/envConfig';
+import {
+  maskCipcNumber,
+  maskVatNumber,
+  maskCompanyTaxRef,
+  maskPayeNumber,
+  sanitizeSandboxEmail
+} from '../utils/popiaMasking';
 
 interface ProductionLaunchCockpitProps {
   profile: UserTaxProfile;
@@ -46,6 +60,7 @@ export const ProductionLaunchCockpit: React.FC<ProductionLaunchCockpitProps> = (
   const [gatewayLatency, setGatewayLatency] = useState<number | null>(null);
   const [isPinging, setIsPinging] = useState(false);
   const [envReport, setEnvReport] = useState<any>(null);
+  const isSandbox = isSandboxEnvironment();
 
   // Probe live gateway on mount
   useEffect(() => {
@@ -89,7 +104,7 @@ export const ProductionLaunchCockpit: React.FC<ProductionLaunchCockpitProps> = (
       icon: Bot,
       color: 'cyan',
       actionLabel: 'Launch AI Assistant',
-      stat: 'Gemini 3.8 Flash • Sub-second Latency',
+      stat: 'Gemini Flash Lite + Local Statutory Engine',
       badge: 'Legislation Trained'
     },
     {
@@ -193,6 +208,11 @@ export const ProductionLaunchCockpit: React.FC<ProductionLaunchCockpitProps> = (
                 <ShieldCheck className="w-3.5 h-3.5" />
                 Internal Due Diligence Register (Sandbox Testing)
               </span>
+              {isSandbox && (
+                <span className="px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-200 border border-cyan-500/40 text-[10px] font-bold">
+                  {SANDBOX_MASKED_BADGE}
+                </span>
+              )}
             </div>
 
             <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
@@ -227,9 +247,22 @@ export const ProductionLaunchCockpit: React.FC<ProductionLaunchCockpitProps> = (
                 <span className="font-semibold text-white">{profile.entityType}</span>
               </div>
               <span className="text-slate-600" aria-hidden="true">/</span>
-              <div className="flex items-center gap-1.5">
-                <span className="text-slate-500">VAT Ref:</span>
-                <span className="font-mono text-slate-200">{profile.vatNumber || '4010294821'}</span>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="text-slate-500">VAT:</span>
+                <span className="font-mono text-slate-200">{maskVatNumber(profile.vatNumber || '4910284910', isSandbox)}</span>
+                <span className="text-slate-600" aria-hidden="true">•</span>
+                <span className="font-mono text-slate-300">CIPC {maskCipcNumber(profile.registrationNumber || '2026/707498/07', isSandbox)}</span>
+                <span className="text-slate-600" aria-hidden="true">•</span>
+                <span className="font-mono text-slate-300">Tax Ref {maskCompanyTaxRef(profile.sarsTaxNumber || '9304318273', isSandbox)}</span>
+                <span className="text-slate-600" aria-hidden="true">•</span>
+                <span className="font-mono text-slate-300">PAYE {maskPayeNumber(profile.payeNumber || '7910284910', isSandbox)}</span>
+                <span className="text-slate-600" aria-hidden="true">•</span>
+                <span className="font-mono text-cyan-300">{isSandbox ? SANDBOX_SUPPORT_EMAIL : sanitizeSandboxEmail(profile.email, false)}</span>
+                {isSandbox && (
+                  <span className="text-[9.5px] font-mono px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold">
+                    {SANDBOX_SIMULATION_BADGE}
+                  </span>
+                )}
               </div>
               <span className="text-slate-600" aria-hidden="true">/</span>
               <div className="flex items-center gap-1.5">
@@ -302,10 +335,13 @@ export const ProductionLaunchCockpit: React.FC<ProductionLaunchCockpitProps> = (
               <span>{gatewayLatency !== null ? `${gatewayLatency}ms` : 'Check'}</span>
             </button>
           </div>
-          <div className="text-base font-bold text-white font-mono">/api/sars-gateway/v3</div>
+          <div className="text-base font-bold text-white font-mono">{CANONICAL_SANDBOX_HOST}</div>
           <p className="text-[11px] text-slate-400">
-            Internal GovTech proxy active. Isolates browser from direct external cross-origin staging calls.
+            Sandbox simulator ingress via <code className="text-cyan-300">/api/sars-gateway/v3</code> ({String(envReport?.taxEnv || 'sandbox').toUpperCase()}).
           </p>
+          <span className="inline-block text-[9.5px] font-mono px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold">
+            {SANDBOX_SIMULATION_BADGE}
+          </span>
         </div>
 
         {/* Card 3: Rule 7 Objection Shield */}
@@ -348,6 +384,7 @@ export const ProductionLaunchCockpit: React.FC<ProductionLaunchCockpitProps> = (
               className="bg-slate-950 border border-white/10 rounded-lg px-2 py-1 text-xs text-white focus:outline-none cursor-pointer"
             >
               <option value="Owner">Owner</option>
+              <option value="Admin">Admin</option>
               <option value="Accountant">Accountant</option>
               <option value="Bookkeeper">Bookkeeper</option>
               <option value="Auditor">Auditor</option>

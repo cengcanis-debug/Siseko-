@@ -1,5 +1,6 @@
-import { TeamMember } from '../types';
+import { BusinessEntityWorkspace, TaxTransaction, TeamMember } from '../types';
 import { IUserRepository, User, UserStatus } from '../types/user';
+import { hasEntityAccess } from '../utils/sessionSecurity';
 
 const VALID_USER_STATUSES: readonly UserStatus[] = ['active', 'pending', 'suspended'];
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -113,6 +114,56 @@ export class TeamMemberUserRepository implements IUserRepository {
 
     return teamMemberToUser(updatedMember);
   }
+
+  async getAuthorizedEntities(
+    memberId: string,
+    entities: BusinessEntityWorkspace[]
+  ): Promise<BusinessEntityWorkspace[]> {
+    const member = this.getMembers().find(m => m.id === memberId);
+    if (!member) {
+      throw new Error(`ACCESS_DENIED_ENTITY_ISOLATION: Unknown user ${memberId}`);
+    }
+    return entities.filter(ent => hasEntityAccess(member, ent.id));
+  }
+
+  async getEntityTransactions(
+    memberId: string,
+    entityId: string,
+    entities: BusinessEntityWorkspace[]
+  ): Promise<TaxTransaction[]> {
+    const member = this.getMembers().find(m => m.id === memberId);
+    if (!member) {
+      throw new Error(`ACCESS_DENIED_ENTITY_ISOLATION: Unknown user ${memberId}`);
+    }
+    if (!hasEntityAccess(member, entityId)) {
+      throw new Error(
+        `ACCESS_DENIED_ENTITY_ISOLATION: User ${member.name} (${member.role}) is not authorized to view entity ${entityId}.`
+      );
+    }
+    const entity = entities.find(e => e.id === entityId);
+    if (!entity) {
+      throw new Error(`Entity workspace not found: ${entityId}`);
+    }
+    return entity.transactions;
+  }
+}
+
+export function assertMemberEntityAccess(member: TeamMember | undefined | null, entityId: string): void {
+  if (!member || !hasEntityAccess(member, entityId)) {
+    throw new Error(
+      `ACCESS_DENIED_ENTITY_ISOLATION: User ${member?.id || 'anonymous'} cannot access entity ${entityId}.`
+    );
+  }
+}
+
+export function getEntityScopedTransactions(
+  member: TeamMember | undefined | null,
+  entityId: string,
+  entities: BusinessEntityWorkspace[]
+): TaxTransaction[] {
+  assertMemberEntityAccess(member, entityId);
+  const entity = entities.find(e => e.id === entityId);
+  return entity ? [...entity.transactions] : [];
 }
 
 /**
@@ -166,5 +217,21 @@ export class HttpUserRepository implements IUserRepository {
       throw new Error(payload?.error || `Failed to update user ${id} (${res.status}).`);
     }
     return payload.user || payload;
+  }
+
+  async fetchEntityTransactions(entityId: string, actingUserId: string): Promise<TaxTransaction[]> {
+    const res = await fetch(`${this.baseUrl}/api/workspaces/entities/${encodeURIComponent(entityId)}/transactions`, {
+      method: 'GET',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-User-Id': actingUserId,
+        ...this.getAuthHeaders()
+      }
+    });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(payload?.error || `Entity isolation blocked access to ${entityId} (${res.status}).`);
+    }
+    return Array.isArray(payload.transactions) ? payload.transactions : [];
   }
 }
