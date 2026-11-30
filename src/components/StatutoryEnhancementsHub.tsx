@@ -32,6 +32,8 @@ import {
 import { UserTaxProfile, RoleType } from '../types';
 import { formatZAR } from '../utils/taxCalculations';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
+import { maskCompanyTaxRef } from '../utils/popiaMasking';
+import { isSandboxEnvironment, SANDBOX_SIMULATION_BADGE, SANDBOX_DRAFT_DISCLAIMER, SANDBOX_SYSTEM_SIM_DISCLAIMER, SANDBOX_EXPORT_FOOTER } from '../utils/envConfig';
 import { PenaltyCalculator } from './PenaltyCalculator';
 
 interface StatutoryEnhancementsHubProps {
@@ -247,51 +249,54 @@ export const StatutoryEnhancementsHub: React.FC<StatutoryEnhancementsHubProps> =
       return;
     }
 
+    const isSandbox = isSandboxEnvironment();
     const timestamp = new Date().toISOString();
-    const submissionRef = generateSubmissionRef('SARS-STATUTORY');
+    const submissionRef = generateSubmissionRef('SIM-STATUTORY');
     const companyName = profile?.name || 'Ilitha Fintech Operations (Pty) Ltd';
-    const taxNumber = profile?.sarsTaxNumber || '9304318273';
+    const taxNumber = maskCompanyTaxRef(profile?.sarsTaxNumber || '9304318273', isSandbox);
 
     const headers = [
+      ...(isSandbox ? [`# ${SANDBOX_SIMULATION_BADGE}`, `# ${SANDBOX_DRAFT_DISCLAIMER}`] : []),
       '# =====================================================================',
       '# REPUBLIC OF SOUTH AFRICA - INCOME TAX ACT NO. 58 OF 1962',
-      '# STATUTORY TAX ENHANCEMENTS & ADVANCED CONCESSIONS SCHEDULE',
+      '# STATUTORY TAX ENHANCEMENTS & CONCESSIONS SCHEDULE (SIMULATED / DRAFT)',
       `# SUBMISSION REFERENCE: ${submissionRef}`,
       `# TAXPAYER ENTITY: ${companyName} [Tax Ref: ${taxNumber}]`,
       `# EXPORT TIMESTAMP: ${timestamp}`,
       `# TOTAL NET TAX SHIELD: ${totalNetTaxShield}`,
       `# APPLIED NORMAL TAX RATE: ${((profile.taxBracketRate || 0.27) * 100).toFixed(0)}%`,
+      `# DISCLAIMER: ${SANDBOX_SYSTEM_SIM_DISCLAIMER}`,
       '# =====================================================================',
       '',
-      'STATUTORY_INCENTIVE_SECTION,CLAIM_STATUS,BASE_QUALIFYING_AMOUNT_ZAR,ALLOWANCE_OR_DEDUCTION_ZAR,TAX_SHIELD_SAVINGS_ZAR,VERIFICATION_STATUS'
+      'STATUTORY_INCENTIVE_SECTION,CLAIM_STATUS,BASE_QUALIFYING_AMOUNT_ZAR,ALLOWANCE_OR_DEDUCTION_ZAR,TAX_SHIELD_SAVINGS_ZAR,SIMULATION_STATUS'
     ];
 
     const rows = [
-      `"Section 13sex (Residential Units)",${is13sexActive ? '"ACTIVE"' : '"INACTIVE"'},${unitsCount * unitCost},${annualAllowance13sex},${annualAllowance13sex * (profile.taxBracketRate || 0.27)},"${unitsCount} Units (${isLowCost ? '10% Low-Cost' : '5% Standard'})"`,
-      `"Section 11D (Scientific R&D 150%)",${is11DActive ? '"ACTIVE"' : '"INACTIVE"'},${rdSalaries + rdMaterials},${superDeduction11D},${superDeduction11D * (profile.taxBracketRate || 0.27)},"${rdApproved ? 'DSI Pre-Approval Verified' : 'Pending DSI Committee'}"`,
-      `"Section 12H (SETA Learnerships)",${is12HActive ? '"ACTIVE"' : '"INACTIVE"'},${learnersCount * 40000},${total12HAllowance},${total12HAllowance * (profile.taxBracketRate || 0.27)},"${learnersCount} Learners (${validDisabledLearners} Disabled, ${learnershipNqfLevel}) [SETA: ${hasSetaRegistration ? setaRegNumber : 'Pending'}]"`,
-      `"Section 12BA (Renewable Energy 125%)",${is12BAActive ? '"ACTIVE"' : '"INACTIVE"'},${solarCost},${allowance12BA},${allowance12BA * (profile.taxBracketRate || 0.27)},"${hasSolarCoc ? 'Electrical CoC Verified in Vault' : 'CoC Pending'}"`,
-      `"Section 24C (Future Contract Costs)",${is24CActive ? '"ACTIVE"' : '"INACTIVE"'},${contractRevenue},${allowance24C},${allowance24C * (profile.taxBracketRate || 0.27)},"Performance Margin: ${((futureCosts / (contractRevenue || 1)) * 100).toFixed(0)}%"`,
-      `"Section 6quat (Foreign Tax Credit)",${is6quatActive ? '"ACTIVE"' : '"INACTIVE"'},${foreignIncome6quat},${maxAllowable6quatRebate},${maxAllowable6quatRebate},"${foreignJurisdiction} (Foreign Withholding: ${foreignTaxWithheld})"`,
-      `"Section 24J (Incurred Interest Yield)",${is24JActive ? '"ACTIVE"' : '"INACTIVE"'},${interestPrincipal},${allowance24J},${allowance24J * (profile.taxBracketRate || 0.27)},"Principal: ${formatZAR(interestPrincipal)} @ ${interestRate}% p.a."`,
-      `"Section 11(gC) (R&D Equipment 50%)",${is11gCActive ? '"ACTIVE"' : '"INACTIVE"'},${researchEquipmentCost},${allowance11gC},${allowance11gC * (profile.taxBracketRate || 0.27)},"Equipment Cost: ${formatZAR(researchEquipmentCost)} (50% Yr 1 Write-off)"`,
-      `"Section 10B (Foreign Dividends Exemption)",${is10BActive ? '"ACTIVE"' : '"INACTIVE"'},${foreignDividends},${exemption10B},${exemption10B * (profile.taxBracketRate || 0.27)},"${isParticipationExemption ? '100% Participation Exemption (≥10% Equity)' : 'Partial Exemption (25/45 Ratio)'}"`,
-      `"Section 19 & Par 12A (Debt Compromise)",${isDebtReductionActive ? '"ACTIVE"' : '"INACTIVE"'},${debtReductionAmount},${baseCostReduction},${taxableRecoupmentOrGain},"${hasDebtAgreement ? 'Subordination/Compromise Agreement Verified' : 'Agreement Pending'}"`
+      `"Section 13sex (Residential Units)",${is13sexActive ? '"SIMULATED"' : '"INACTIVE"'},${unitsCount * unitCost},${annualAllowance13sex},${annualAllowance13sex * (profile.taxBracketRate || 0.27)},"${unitsCount} Units (${isLowCost ? '10% Low-Cost' : '5% Standard'}) - Simulated / Draft"`,
+      `"Section 11D (Scientific R&D 150%)",${is11DActive ? '"SIMULATED"' : '"INACTIVE"'},${rdSalaries + rdMaterials},${superDeduction11D},${superDeduction11D * (profile.taxBracketRate || 0.27)},"${rdApproved ? 'Simulated DSI Election (Requires Approval Doc)' : 'Pending DSI Committee'}"`,
+      `"Section 12H (SETA Learnerships)",${is12HActive ? '"SIMULATED"' : '"INACTIVE"'},${learnersCount * 40000},${total12HAllowance},${total12HAllowance * (profile.taxBracketRate || 0.27)},"${learnersCount} Learners (${validDisabledLearners} Disabled, ${learnershipNqfLevel}) [SETA: ${hasSetaRegistration ? setaRegNumber : 'Pending'}] - Simulated / Draft"`,
+      `"Section 12BA (Renewable Energy 125%)",${is12BAActive ? '"SIMULATED"' : '"INACTIVE"'},${solarCost},${allowance12BA},${allowance12BA * (profile.taxBracketRate || 0.27)},"${hasSolarCoc ? 'Simulated Solar Election (CoC Checklist)' : 'CoC Pending'}"`,
+      `"Section 24C (Future Contract Costs)",${is24CActive ? '"SIMULATED"' : '"INACTIVE"'},${contractRevenue},${allowance24C},${allowance24C * (profile.taxBracketRate || 0.27)},"Performance Margin: ${((futureCosts / (contractRevenue || 1)) * 100).toFixed(0)}% - Simulated / Draft"`,
+      `"Section 6quat (Foreign Tax Credit)",${is6quatActive ? '"SIMULATED"' : '"INACTIVE"'},${foreignIncome6quat},${maxAllowable6quatRebate},${maxAllowable6quatRebate},"${foreignJurisdiction} (Foreign Withholding: ${foreignTaxWithheld}) - Simulated / Draft"`,
+      `"Section 24J (Incurred Interest Yield)",${is24JActive ? '"SIMULATED"' : '"INACTIVE"'},${interestPrincipal},${allowance24J},${allowance24J * (profile.taxBracketRate || 0.27)},"Principal: ${formatZAR(interestPrincipal)} @ ${interestRate}% p.a. - Simulated / Draft"`,
+      `"Section 11(gC) (R&D Equipment 50%)",${is11gCActive ? '"SIMULATED"' : '"INACTIVE"'},${researchEquipmentCost},${allowance11gC},${allowance11gC * (profile.taxBracketRate || 0.27)},"Equipment Cost: ${formatZAR(researchEquipmentCost)} (50% Yr 1 Write-off) - Simulated / Draft"`,
+      `"Section 10B (Foreign Dividends Exemption)",${is10BActive ? '"SIMULATED"' : '"INACTIVE"'},${foreignDividends},${exemption10B},${exemption10B * (profile.taxBracketRate || 0.27)},"${isParticipationExemption ? '100% Participation Exemption (≥10% Equity)' : 'Partial Exemption (25/45 Ratio)'} - Simulated / Draft"`,
+      `"Section 19 & Par 12A (Debt Compromise)",${isDebtReductionActive ? '"SIMULATED"' : '"INACTIVE"'},${debtReductionAmount},${baseCostReduction},${taxableRecoupmentOrGain},"${hasDebtAgreement ? 'Simulated Compromise Model (Requires Signed Agreement)' : 'Agreement Pending'}"`
     ];
 
-    const csvContent = [...headers, ...rows].join('\n');
+    const csvContent = [...headers, ...rows, ...(isSandbox ? ['', `# ${SANDBOX_EXPORT_FOOTER}`] : [])].join('\n');
     downloadBlobFile(
-      `SARS_Statutory_Incentives_${submissionRef}.csv`,
+      `${isSandbox ? 'SANDBOX_ONLY_' : ''}Statutory_Incentives_Draft_${submissionRef}.csv`,
       csvContent,
       'text/csv;charset=utf-8;'
     );
 
     addAuditLog(
       'STATUTORY_SCHEDULE_EXPORTED',
-      `Exported Statutory Tax Enhancements Schedule CSV (${submissionRef}). Total annual tax shield: ${formatZAR(totalNetTaxShield)}.`,
+      `Exported simulated Statutory Tax Enhancements Draft CSV (${submissionRef}). Total annual tax shield: ${formatZAR(totalNetTaxShield)}.`,
       'info'
     );
-    showBanner(`📥 Statutory Incentives Schedule (${submissionRef}) downloaded!`);
+    showBanner(`📥 Simulated Statutory Incentives Schedule (${submissionRef}) downloaded!`);
   };
 
   return (
@@ -391,7 +396,7 @@ export const StatutoryEnhancementsHub: React.FC<StatutoryEnhancementsHubProps> =
             {formatZAR(superDeduction11D)}
           </div>
           <div className="text-[10px] text-slate-400 font-mono">
-            {rdApproved ? 'DSI Approved' : 'Pending Approval'}
+            {rdApproved ? 'Simulated / Draft (DSI Election)' : 'Pending Approval'}
           </div>
         </div>
 

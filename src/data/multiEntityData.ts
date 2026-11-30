@@ -536,7 +536,7 @@ export const INITIAL_TEAM_MEMBERS: TeamMember[] = [
     id: 'usr-acc-03',
     name: 'Khanyi M.',
     email: 'khanyi@kma-taxpractitioners.co.za',
-    title: 'Entity A Tax Practitioner (PR-0041928)',
+    title: 'Entity A Tax Accountant (Simulated Reviewer)',
     role: 'Accountant',
     permissions: getDefaultPermissionsForRole('Accountant'),
     assignedEntityIds: ['ent-ilitha-fintech'],

@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { formatZAR } from '../utils/taxCalculations';
 import { downloadBlobFile } from '../utils/systemBridge';
+import { isSandboxEnvironment, SANDBOX_SIMULATION_BADGE, SANDBOX_SYSTEM_SIM_DISCLAIMER, SANDBOX_EXPORT_FOOTER } from '../utils/envConfig';
 
 export type OverdueTaxType = 
   | 'PROVISIONAL_TAX' 
@@ -197,8 +198,10 @@ export const PenaltyCalculator: React.FC<PenaltyCalculatorProps> = ({
 
   // Export CSV
   const handleExportCsv = () => {
+    const isSandbox = isSandboxEnvironment();
     const csvContent = [
-      'SARS Prescribed Interest & Penalty Calculation Schedule',
+      ...(isSandbox ? [`# ${SANDBOX_SIMULATION_BADGE}`, `# ${SANDBOX_SYSTEM_SIM_DISCLAIMER}`] : []),
+      'SARS Prescribed Interest & Penalty Calculation Schedule (Simulated / Draft)',
       `Taxpayer Reference:,"${taxTypeDetails.title}"`,
       `Statutory Authority:,"TAA Section 187-189 & PFMA"`,
       `Generated Date:,"${new Date().toISOString()}"`,
@@ -217,15 +220,16 @@ export const PenaltyCalculator: React.FC<PenaltyCalculatorProps> = ({
       `Understatement Penalty (${(calculation.understatementRate * 100).toFixed(0)}%),${formatZAR(calculation.understatementPenaltyZAR)}`,
       `Total Statutory Penalties,${formatZAR(calculation.totalPenaltiesZAR)}`,
       `TOTAL PAYABLE TO SARS,${formatZAR(calculation.totalPayableZAR)}`,
-      `Potential VDP Section 227 Savings,${formatZAR(calculation.potentialVdpSavingsZAR)}`
+      `Potential VDP Section 227 Savings,${formatZAR(calculation.potentialVdpSavingsZAR)}`,
+      ...(isSandbox ? ['', `# ${SANDBOX_EXPORT_FOOTER}`] : [])
     ].join('\n');
 
     downloadBlobFile(
-      `SARS_Penalty_Interest_Schedule_${Date.now()}.csv`,
+      `${isSandbox ? 'SANDBOX_ONLY_' : ''}Penalty_Interest_Schedule_${Date.now()}.csv`,
       csvContent,
       'text/csv;charset=utf-8;'
     );
-    showBanner('📥 Downloaded SARS Penalty & Interest Calculation Schedule CSV');
+    showBanner('📥 Downloaded Simulated Penalty & Interest Calculation Schedule CSV');
   };
 
   // Copy breakdown to clipboard

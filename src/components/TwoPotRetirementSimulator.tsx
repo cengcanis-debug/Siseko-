@@ -16,6 +16,8 @@ import {
 } from 'lucide-react';
 import { EntityProfile } from '../types';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
+import { maskCompanyTaxRef } from '../utils/popiaMasking';
+import { isSandboxEnvironment, SANDBOX_SIMULATION_BADGE, SANDBOX_DRAFT_DISCLAIMER, SANDBOX_SYSTEM_SIM_DISCLAIMER, SANDBOX_EXPORT_FOOTER } from '../utils/envConfig';
 
 interface TwoPotRetirementSimulatorProps {
   profile: EntityProfile;
@@ -72,13 +74,15 @@ export const TwoPotRetirementSimulator: React.FC<TwoPotRetirementSimulatorProps>
   const handleDownloadTwoPotReport = () => {
     const timestamp = new Date().toISOString();
     const submissionRef = generateSubmissionRef('SARS-TWOPOT');
+    const isSandbox = isSandboxEnvironment();
     const taxpayerName = profile.profile?.name || 'Ilitha Fintech Operations (Pty) Ltd';
-    const taxNumber = profile.profile?.sarsTaxNumber || '9304318273';
+    const taxNumber = maskCompanyTaxRef(profile.profile?.sarsTaxNumber || '9304318273', isSandbox);
 
     const content = [
+      ...(isSandbox ? [`# ${SANDBOX_SIMULATION_BADGE}`, `# ${SANDBOX_DRAFT_DISCLAIMER}`] : []),
       '# =====================================================================',
       '# REPUBLIC OF SOUTH AFRICA - REVENUE LAWS AMENDMENT ACT',
-      '# TWO-POT RETIREMENT SYSTEM TAX SIMULATION & CAPITAL PRESERVATION REPORT',
+      '# TWO-POT RETIREMENT SYSTEM TAX SIMULATION REPORT (DRAFT)',
       `# REFERENCE: ${submissionRef}`,
       `# TAXPAYER: ${taxpayerName} [Tax Ref: ${taxNumber}]`,
       `# DATE: ${timestamp}`,
@@ -93,7 +97,7 @@ export const TwoPotRetirementSimulator: React.FC<TwoPotRetirementSimulatorProps>
       '2. SIMULATED PRE-RETIREMENT WITHDRAWAL IMPACT:',
       `- Requested Gross Withdrawal: ${formatZAR(clampedWithdrawal)}`,
       `- Taxpayer Marginal Tax Bracket: ${taxpayerMarginalRate}%`,
-      `- Estimated SARS Electronic Tax Directive Withholding: ${formatZAR(sarsMarginalTaxDeduction)}`,
+      `- Estimated Electronic Tax Directive Withholding (Simulated): ${formatZAR(sarsMarginalTaxDeduction)}`,
       `- Net Cash Available in Pocket: ${formatZAR(netCashInPocket)}`,
       '',
       '3. LONG-TERM COMPOUND OPPORTUNITY COST:',
@@ -101,12 +105,12 @@ export const TwoPotRetirementSimulator: React.FC<TwoPotRetirementSimulatorProps>
       `- Forfeited Tax-Free Compounding Wealth: ${formatZAR(lostRetirementWealth)}`,
       '',
       '=====================================================================',
-      'PREPARED BY: ZAtax Compliance Advisor • Retirement Planning Engine',
-      'REGULATORY COMPLIANCE: SARS ELECTRONIC TAX DIRECTIVE INTEGRATION ACTIVE'
+      SANDBOX_SYSTEM_SIM_DISCLAIMER,
+      SANDBOX_EXPORT_FOOTER
     ].join('\n');
 
     downloadBlobFile(
-      `SARS_TwoPot_Simulation_${submissionRef}.txt`,
+      `${isSandbox ? 'SANDBOX_ONLY_' : ''}TwoPot_Simulation_${submissionRef}.txt`,
       content,
       'text/plain;charset=utf-8;'
     );

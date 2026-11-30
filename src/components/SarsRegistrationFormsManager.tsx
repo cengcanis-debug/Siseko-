@@ -40,7 +40,12 @@ import {
 } from '../utils/popiaMasking';
 import {
   SANDBOX_MASKED_BADGE,
+  SANDBOX_SIMULATION_BADGE,
   SANDBOX_SUPPORT_EMAIL,
+  ISV_FULL_DETAILS_WARNING,
+  SANDBOX_DRAFT_DISCLAIMER,
+  SANDBOX_SYSTEM_SIM_DISCLAIMER,
+  SANDBOX_EXPORT_FOOTER,
   isSandboxEnvironment
 } from '../utils/envConfig';
 
@@ -203,8 +208,12 @@ export const SarsRegistrationFormsManager: React.FC<SarsRegistrationFormsManager
 
   // Generate Formal Covering Letter
   const coveringLetterText = useMemo(() => {
-    return `OFFICIAL APPLICATION FOR DIRECT ISV GATEWAY SANDBOX ACCESS & UAT PROVISIONING
-${isMasked ? `PROTECTION STATUS: ${SANDBOX_MASKED_BADGE} (Toggle "Show Full Details" for unmasked filing copy)` : 'STATUS: OFFICIAL UNMASKED ISV APPLICATION COPY'}
+    return `${SANDBOX_SIMULATION_BADGE}
+${SANDBOX_DRAFT_DISCLAIMER}
+${!isMasked ? ISV_FULL_DETAILS_WARNING : `PROTECTION STATUS: ${SANDBOX_MASKED_BADGE} (Toggle "Show Full Details" for unmasked filing copy)`}
+
+DRAFT APPLICATION FOR DIRECT ISV GATEWAY SANDBOX ACCESS & UAT PROVISIONING
+Notice: ${SANDBOX_SYSTEM_SIM_DISCLAIMER}
 
 To: South African Revenue Service (SARS)
 Attention: Digital Service Provider & ISV Accreditation Unit
@@ -278,12 +287,15 @@ Authorized Key Custodian:
   Email:       ${displayEmail}`;
   }, [formData, displayEmail]);
 
-  // Export Form Data as JSON/CSV
+  // Export Form Data as CSV
   const handleExportFormDossier = () => {
     const csvContent = [
+      `# ${SANDBOX_SIMULATION_BADGE}`,
+      `# ${SANDBOX_DRAFT_DISCLAIMER}`,
+      `# ${!isMasked ? ISV_FULL_DETAILS_WARNING : SANDBOX_MASKED_BADGE}`,
       '# =====================================================================',
       '# SARS ISV DIRECT GATEWAY SANDBOX REGISTRATION DOSSIER (FORM ISV-REG-01)',
-      `# PROTECTION: ${isMasked ? SANDBOX_MASKED_BADGE : 'UNMASKED OFFICIAL ISV APPLICATION EXPORT'}`,
+      `# PROTECTION: ${isMasked ? SANDBOX_MASKED_BADGE : ISV_FULL_DETAILS_WARNING}`,
       `# SUBMISSION REF: ${generateSubmissionRef('ISV-REG')}`,
       `# DATE: ${formData.submissionDate}`,
       '# =====================================================================',
@@ -302,11 +314,13 @@ Authorized Key Custodian:
       `Cybersecurity,Deployment Architecture,"${formData.deploymentModel}",Sovereign RSA Cloud`,
       `Cybersecurity,Data Residency Zone,"${formData.dataResidencyZone}",POPIA Section 72`,
       `Cybersecurity,Ingress Encryption,"${formData.tlsVersion}",SARS-ISV-SEC-01`,
-      `Cybersecurity,Storage Encryption,"${formData.encryptionAlgorithm}",FIPS 140-3 Level 3`
+      `Cybersecurity,Storage Encryption,"${formData.encryptionAlgorithm}",FIPS 140-3 Level 3`,
+      `# ${SANDBOX_SYSTEM_SIM_DISCLAIMER}`,
+      `# ${SANDBOX_EXPORT_FOOTER}`
     ].join('\n');
 
-    downloadBlobFile(`SARS_ISV_Registration_Form_ISV_REG_01_${Date.now()}.csv`, csvContent, 'text/csv;charset=utf-8;');
-    showBanner(`📥 Downloaded SARS ISV Registration Dossier (CSV${isMasked ? ' - Masked' : ' - Full Unmasked Details'})`);
+    downloadBlobFile(`SANDBOX_ONLY_ISV_Registration_Form_ISV_REG_01_${Date.now()}.csv`, csvContent, 'text/csv;charset=utf-8;');
+    showBanner(`📥 Downloaded SANDBOX_ONLY ISV Registration Dossier (CSV${isMasked ? ' - Masked' : ' - Full Unmasked Details'})`);
     addAuditLog('REGISTRATION_DOSSIER_DOWNLOADED', `Downloaded Form ISV-REG-01 dossier CSV (${isMasked ? 'masked' : 'unmasked'}).`, 'info');
   };
 
@@ -389,6 +403,19 @@ Authorized Key Custodian:
           </a>
         </div>
       </div>
+
+      {/* FULL DETAILS WARNING BANNER WHEN TOGGLED ON */}
+      {showFullDetails && (
+        <div className="p-4 bg-rose-950/60 border-2 border-rose-500 rounded-2xl flex items-center gap-3 text-rose-200 shadow-lg" id="isv-forms-full-details-warning">
+          <ShieldAlert className="w-5 h-5 text-rose-400 shrink-0" />
+          <div>
+            <span className="font-black uppercase tracking-wider block text-xs">{ISV_FULL_DETAILS_WARNING}</span>
+            <span className="text-[11px] text-rose-200/90">
+              Full unmasked ISV identifiers are currently displayed inside Form ISV-REG-01 only. All other screens and general exports remain masked.
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* 2. SUB-TABS NAVIGATION */}
       <div className="flex border-b border-white/10 gap-2 overflow-x-auto pb-1 text-xs">

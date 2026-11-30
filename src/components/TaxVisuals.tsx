@@ -15,6 +15,14 @@ import {
 import { TaxTransaction, InvoiceRecord, UserTaxProfile, TaxCycleSnapshot } from '../types';
 import { formatZAR, generateLiveTaxSnapshot } from '../utils/taxCalculations';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
+import { maskCompanyTaxRef } from '../utils/popiaMasking';
+import {
+  isSandboxEnvironment,
+  SANDBOX_SIMULATION_BADGE,
+  SANDBOX_DRAFT_DISCLAIMER,
+  SANDBOX_SYSTEM_SIM_DISCLAIMER,
+  SANDBOX_EXPORT_FOOTER
+} from '../utils/envConfig';
 import TaxReportPDF from './TaxReportPDF';
 
 interface TaxVisualsProps {
@@ -390,15 +398,17 @@ export default function TaxVisuals({ transactions, invoices, profile, snapshot }
   const [showPdfReport, setShowPdfReport] = useState<boolean>(false);
 
   const handleDownloadStatementSummary = () => {
+    const isSandbox = isSandboxEnvironment();
     const timestamp = new Date().toISOString();
     const submissionRef = generateSubmissionRef('SARS-STATEMENT');
     const companyName = profile?.name || 'Ilitha Fintech Operations (Pty) Ltd';
-    const taxNumber = profile?.sarsTaxNumber || '9304318273';
+    const taxNumber = maskCompanyTaxRef(profile?.sarsTaxNumber || '9304318273', isSandbox);
 
     const content = [
+      SANDBOX_SIMULATION_BADGE,
+      SANDBOX_DRAFT_DISCLAIMER,
       '=========================================================================',
-      'REPUBLIC OF SOUTH AFRICA - SOUTH AFRICAN REVENUE SERVICE',
-      'ANNUAL TAX POSITION & FINANCIAL INTELLIGENCE STATEMENT',
+      'ANNUAL TAX POSITION & FINANCIAL INTELLIGENCE WORKSHEET (SIMULATED)',
       `STATEMENT REFERENCE: ${submissionRef}`,
       `ENTITY: ${companyName} [Tax Ref: ${taxNumber}]`,
       `TIMESTAMP: ${timestamp}`,
@@ -423,11 +433,12 @@ export default function TaxVisuals({ transactions, invoices, profile, snapshot }
       `   TOTAL OPERATING DEDUCTIONS: ${formatZAR(totalCategorySpending)}`,
       '',
       '=========================================================================',
-      'PREPARED BY: ZAtax Compliance Advisor • Live Intelligence Engine'
+      SANDBOX_SYSTEM_SIM_DISCLAIMER,
+      SANDBOX_EXPORT_FOOTER
     ].join('\n');
 
     downloadBlobFile(
-      `SARS_Tax_Statement_${submissionRef}.txt`,
+      `SANDBOX_ONLY_Tax_Statement_${submissionRef}.txt`,
       content,
       'text/plain;charset=utf-8;'
     );

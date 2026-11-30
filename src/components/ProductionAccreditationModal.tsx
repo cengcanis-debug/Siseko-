@@ -27,6 +27,9 @@ import {
   SANDBOX_SIMULATION_BADGE,
   SANDBOX_MASKED_BADGE,
   SANDBOX_SUPPORT_EMAIL,
+  ISV_FULL_DETAILS_WARNING,
+  SANDBOX_DRAFT_DISCLAIMER,
+  SANDBOX_SYSTEM_SIM_DISCLAIMER,
   isSandboxEnvironment
 } from '../utils/envConfig';
 import {
@@ -147,14 +150,27 @@ export const ProductionAccreditationModal: React.FC<ProductionAccreditationModal
         {/* MODAL BODY */}
         <div className="p-6 space-y-6 text-xs text-white/80">
 
+          {/* FULL DETAILS WARNING BANNER (ONLY WHEN SHOW FULL DETAILS IS ON) */}
+          {showFullDetails && (
+            <div className="p-4 bg-rose-950/60 border-2 border-rose-500 rounded-2xl flex items-center gap-3 text-rose-200 animate-pulse" id="prod-modal-full-details-warning">
+              <ShieldAlert className="w-5 h-5 text-rose-400 shrink-0" />
+              <div>
+                <span className="font-black uppercase tracking-wider block text-xs">{ISV_FULL_DETAILS_WARNING}</span>
+                <span className="text-[11px] text-rose-200/90">
+                  Unmasked corporate identifiers are temporarily visible strictly for ISV application filing review. Toggle "Hide Full Details" immediately before sharing screens.
+                </span>
+              </div>
+            </div>
+          )}
+
           {/* SIMULATION DISCLAIMER BANNER */}
           <div className="p-4 bg-amber-500/10 border-2 border-amber-500/40 rounded-2xl space-y-1.5">
             <div className="flex items-center gap-2 text-amber-300 font-bold text-xs uppercase tracking-wider">
               <ShieldAlert className="w-4 h-4 text-amber-400" />
-              <span>REGULATORY NOTICE: ACCREDITATION & CERTIFICATION PENDING APPROVAL</span>
+              <span>{SANDBOX_DRAFT_DISCLAIMER}</span>
             </div>
             <p className="text-[11px] text-amber-200/90 leading-relaxed">
-              This system currently operates strictly in a simulated sandbox environment. All formal SARS ISV accreditations, digital certificates, and production gateway credentials are models pending official regulatory review and approval.
+              {SANDBOX_SYSTEM_SIM_DISCLAIMER}. This system currently operates strictly in a simulated sandbox environment. All formal SARS ISV accreditations, digital certificates, and production gateway credentials are models pending official regulatory review and approval.
             </p>
           </div>
 

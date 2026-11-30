@@ -91,8 +91,8 @@ export const INITIAL_SANDBOX_STAGES: SandboxStage[] = [
     sarsSignoffOfficer: 'K. Naidoo (ISV Registrar)',
     stageNotes: 'Entity profile, CIPC incorporation, Public Officer appointment, and bilateral NDA prepared.',
     deliverables: [
-      { name: 'CIPC Registration & Tax Number Verification', status: 'MET', details: 'Entity CIPC 2026/707498/07 & Tax Ref 9304318273 confirmed via primary registry.' },
-      { name: 'SARS ISV Bilateral NDA & Terms of Service Preparation', status: 'MET', details: 'Prepared, attested by Applicant Public Officer, and submitted with sandbox onboarding dossier.' },
+      { name: 'CIPC Registration & Tax Number Verification', status: 'MET', details: 'Entity CIPC ****/07 & Tax Ref ****8273 checked against sandbox validation rules.' },
+      { name: 'SARS ISV Bilateral NDA & Terms of Service Preparation', status: 'MET', details: 'Draft prepared for Applicant Public Officer review and sandbox onboarding dossier.' },
       { name: 'POPIA Section 19 Data Protection Impact Assessment', status: 'MET', details: 'AES-256 field-level tokenization validated in test harness.' }
     ]
   },
@@ -149,7 +149,7 @@ export const INITIAL_SANDBOX_STAGES: SandboxStage[] = [
     stageNotes: 'Testing stage completed: Successfully simulated synthetic SARS write-backs, Rule 7 ADR1 dispute packaging, and multi-user Sentinel Four-Eyes signoffs.',
     deliverables: [
       { name: 'Synthetic ITA34 Write-Back & Rule 7 Objection Run', status: 'MET', details: 'Source Code 4015 written to R0 and countered with Logbook #789.' },
-      { name: 'Sentinel Four-Eyes Multi-Role Review Signoffs', status: 'MET', details: 'Simulated review by registered SAICA Chartered Accountant.' },
+      { name: 'Sentinel Four-Eyes Multi-Role Review Signoffs', status: 'MET', details: 'System-generated simulation - requires practitioner review.' },
       { name: 'Live Gateway Fault Recovery & Retry Verification', status: 'MET', details: 'Sentinel Error Tracker resolves schema mismatches automatically.' },
       { name: 'Electrical CoC Certificate Attestation for s12BA', status: 'MET', details: 'Verified electrical CoC attached for solar claim.' }
     ]

@@ -36,13 +36,17 @@ import {
   InvoiceRecord,
   EntityProfile
 } from '../types';
-import { formatZAR } from '../utils/taxCalculations';
+import { calculateVat201Totals, DEFAULT_VAT201_INPUTS, formatZAR } from '../utils/taxCalculations';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
 import { isRoleAuthorized, getRoleScopes } from '../utils/sessionSecurity';
 import { SarsDisputePackModal } from './SarsDisputePackModal';
 import {
+  SANDBOX_DRAFT_DISCLAIMER,
+  SANDBOX_EXPORT_FOOTER,
   SANDBOX_MASKED_BADGE,
+  SANDBOX_SIMULATION_BADGE,
   SANDBOX_SUPPORT_EMAIL,
+  SANDBOX_SYSTEM_SIM_DISCLAIMER,
   isSandboxEnvironment
 } from '../utils/envConfig';
 import {
@@ -116,6 +120,7 @@ export const AutomatedIntegratedSystemHub: React.FC<AutomatedIntegratedSystemHub
   const [vaultVerifiedStatus, setVaultVerifiedStatus] = useState<boolean>(true);
   const [deductionsCommitted, setDeductionsCommitted] = useState<boolean>(false);
   const isSandbox = isSandboxEnvironment();
+  const canonicalVatTotals = calculateVat201Totals(DEFAULT_VAT201_INPUTS);
 
   // Audit-Ready Vault Mock Source
   const vaultItems: VaultItem[] = [
@@ -285,22 +290,22 @@ export const AutomatedIntegratedSystemHub: React.FC<AutomatedIntegratedSystemHub
     },
     {
       id: 'stage-vat201',
-      title: '5. VAT201 Statutory Reconciliation & Section 17(1) Apportionment',
-      description: 'Reconciles standard supplies, input claims, Section 20(4) invoices, and turnover apportionment with zero repetitions.',
+      title: '5. VAT201 Statutory Reconciliation & Section 17(1) Apportionment (Simulated / Draft)',
+      description: 'Reconciles standard supplies, input claims, Section 20(4) invoices, and turnover apportionment via single-source VAT engine.',
       status: 'COMPLIANT',
       statute: 'Value-Added Tax Act 89 of 1991, Sections 7(1)(a), 16(3), 17(1) & 20(4)',
       findings: [
-        'Standard Rated Supplies (15%): R850,000.00 -> Box 4 Output Tax: R127,500.00.',
+        `Standard Rated Supplies (15%): ${formatZAR(canonicalVatTotals.standardRatedSupplies)} -> Box 4 Output Tax: ${formatZAR(canonicalVatTotals.totalOutputTax)}.`,
         'Section 17(1) Turnover Apportionment: 100% applied to commercial operational goods.',
-        'Input Tax Allowed (Capital + Operations + Customs): R88,950.00.',
-        'Net VAT Position: R38,550.00 Payable to SARS.',
-        'OCR Integrated Tax Invoice #MK-98214 verified and seamlessly cross-synced with Box 14.'
+        `Input Tax Allowed (Box 14 Capital + Box 15 Operations + Box 16 Bad Debt + Box 18 Customs): ${formatZAR(canonicalVatTotals.totalInputTax)}.`,
+        `Net VAT Position: ${formatZAR(canonicalVatTotals.netVatPayableOrRefund)} ${canonicalVatTotals.positionLabel} to SARS.`,
+        'OCR Integrated Tax Invoice #MK-98214 verified and cross-synced with Box 14 (Simulated / Draft).'
       ],
       metrics: {
-        standardSuppliesZAR: 'R 850,000.00',
-        outputTaxZAR: 'R 127,500.00',
-        inputTaxClaimedZAR: 'R 88,950.00',
-        netVatZAR: 'R 38,550.00'
+        standardSuppliesZAR: formatZAR(canonicalVatTotals.standardRatedSupplies),
+        outputTaxZAR: formatZAR(canonicalVatTotals.totalOutputTax),
+        inputTaxClaimedZAR: formatZAR(canonicalVatTotals.totalInputTax),
+        netVatZAR: formatZAR(canonicalVatTotals.netVatPayableOrRefund)
       }
     },
     {
@@ -384,9 +389,11 @@ export const AutomatedIntegratedSystemHub: React.FC<AutomatedIntegratedSystemHub
 
     const submissionRef = generateSubmissionRef('ZATAX-INTEGRATED-SYS');
     const content = [
+      SANDBOX_SIMULATION_BADGE,
+      SANDBOX_DRAFT_DISCLAIMER,
       '=========================================================================',
-      'REPUBLIC OF SOUTH AFRICA - TAX COMPLIANCE INTEGRATED AUTOPILOT DOSSIER',
-      'CONFIDENTIAL STATUTORY ADVISORY PACK - ZERO REPETITIONS ARCHITECTURE',
+      'REPUBLIC OF SOUTH AFRICA - TAX COMPLIANCE INTEGRATED SIMULATION DOSSIER',
+      'SIMULATED / DRAFT PACK - REQUIRES PRACTITIONER REVIEW BEFORE USE',
       '=========================================================================',
       `Generated At: ${new Date().toISOString()}`,
       ...(isSandbox ? [`Environment Protection: ${SANDBOX_MASKED_BADGE}`] : []),
@@ -395,14 +402,14 @@ export const AutomatedIntegratedSystemHub: React.FC<AutomatedIntegratedSystemHub
       `Entity Type: ${profile.entityType}`,
       `CIPC Registration: ${maskCipcNumber(profile.registrationNumber || '2026/707498/07', isSandbox)}`,
       `SARS Tax Reference: ${maskCompanyTaxRef(profile.sarsTaxNumber || '9304318273', isSandbox)}`,
-      `VAT Registration: ${maskVatNumber(profile.vatNumber || '4910284910', isSandbox)} (Registered Vendor: ${profile.vatRegistered ? 'YES' : 'NO'})`,
+      `VAT Registration: VAT ${maskVatNumber(profile.vatNumber || '4910284910', isSandbox)} (Registered Vendor: ${profile.vatRegistered ? 'YES' : 'NO'})`,
       `PAYE Reference: ${maskPayeNumber(profile.payeNumber || '7910284910', isSandbox)}`,
       `Support Email: ${isSandbox ? SANDBOX_SUPPORT_EMAIL : sanitizeSandboxEmail(profile.email, false)}`,
       `Authorized Operator Role: ${currentUserRole}`,
       `Tax Year of Assessment: 2026`,
       '',
       '=========================================================================',
-      'MODULE 1: ACCESS DEMARCATION & CRYPTOGRAPHIC AUDIT INTEGRITY',
+      'MODULE 1: ACCESS DEMARCATION & AUDIT INTEGRITY (SIMULATED)',
       '=========================================================================',
       `- Role: ${currentUserRole}`,
       `- Transaction Modification: ${isRoleAuthorized(currentUserRole, 'canEditTransactions') ? 'AUTHORIZED' : 'RESTRICTED'}`,
@@ -411,90 +418,88 @@ export const AutomatedIntegratedSystemHub: React.FC<AutomatedIntegratedSystemHub
       `- Audit Logging: High-fidelity chronological stream active`,
       '',
       '=========================================================================',
-      'MODULE 2: ITA34 ASSESSMENT DECODER & DISALLOWED CODE 4015 DETECTION',
+      'MODULE 2: ITA34 ASSESSMENT DECODER (SIMULATED / DRAFT)',
       '=========================================================================',
-      '- Notice of Assessment Analyzed: ITA34 #ITA34-2026-992147',
+      '- Simulated Notice Analyzed: ITA34 #ITA34-2026-992147 (Simulated)',
       '- Disallowed Source Code: 4015 (Business Travel expenses)',
       '- Taxpayer Claimed: R 60,009.00',
-      '- SARS Assessed: R 0.00 (Written back to R0 by Commissioner)',
+      '- SARS Assessed: R 0.00 (Simulated Writeback)',
       '- Disallowance Variance: R 60,009.00',
-      '- Status: DISALLOWED - ACTION REQUIRED FOR RULE 7 OBJECTION',
+      '- Status: SIMULATED DISALLOWANCE - DRAFT RULE 7 REVIEW',
       '',
       '=========================================================================',
-      'MODULE 3: AUDIT-READY VAULT CROSS-CORROBORATION',
+      'MODULE 3: AUDIT-READY VAULT CROSS-CORROBORATION (SIMULATED)',
       '=========================================================================',
-      '- Travel Logbook: Verified (ID #789, 12,450 km mapped)',
-      '- Vehicle Purchase Agreement: Verified (Toyota Hilux 2.8 GD-6, R650,000)',
-      '- Section 18A PBO Certificate: Verified (PBO #930012345, R25,000)',
-      '- VAT Tax Invoices: Section 20(4) compliant with verified 10-digit VAT numbers',
+      '- Travel Logbook: Verified in Vault Simulation (ID #789, 12,450 km mapped)',
+      '- Vehicle Purchase Agreement: On file in Vault Simulation (Toyota Hilux 2.8 GD-6, R650,000)',
+      '- Section 18A PBO Certificate: Simulated Check (PBO #930012345, R25,000)',
+      '- VAT Tax Invoices: Section 20(4) format validation',
       '',
       '=========================================================================',
-      'MODULE 4: RULE 7 NOTICE OF OBJECTION (FORM ADR1 DRAFT)',
+      'MODULE 4: RULE 7 NOTICE OF OBJECTION (SIMULATED / DRAFT FORM ADR1)',
       '=========================================================================',
       '- Statutory Authority: Tax Administration Act 28 of 2011, Dispute Rule 7',
-      '- Factual Basis: Exact 12,450 km travel verified by Logbook #789',
+      '- Factual Basis: Exact 12,450 km travel mapped to Logbook #789',
       '- Legal Grounds: Section 11(a) General Deduction Formula read with Section 8(1)(b)',
-      '- Attached Evidence: Logbook_2026.pdf and Purchase_Agreement.pdf',
+      '- Draft Evidence Package: Logbook_2026.pdf and Purchase_Agreement.pdf',
       '- Statutory Window: 80 business days under 2026 TAA (Elapsed: 26, Remaining: 54)',
+      '- Filing Status: Simulated / Draft — NOT FILED WITH SARS',
       '',
       '=========================================================================',
-      'MODULE 5: STATUTORY VAT201 RETURN RECONCILIATION',
+      'MODULE 5: STATUTORY VAT201 RETURN RECONCILIATION (SINGLE SOURCE OF TRUTH)',
       '=========================================================================',
-      '- Standard Rated Supplies: R 850,000.00',
-      '- Box 4 Output Tax (15%): R 127,500.00',
-      '- Box 14 & 15 Input Tax (Apportioned): R 88,950.00',
-      '- Net VAT Position: R 38,550.00 Payable to SARS',
+      `- Standard Rated Supplies: ${formatZAR(canonicalVatTotals.standardRatedSupplies)}`,
+      `- Box 4 Output Tax (15%): ${formatZAR(canonicalVatTotals.totalOutputTax)}`,
+      `- Box 14-18 Input Tax (Apportioned): ${formatZAR(canonicalVatTotals.totalInputTax)}`,
+      `- Net VAT Position: ${formatZAR(canonicalVatTotals.netVatPayableOrRefund)} ${canonicalVatTotals.positionLabel} to SARS`,
       '',
       '=========================================================================',
-      'MODULE 6: AI STATUTORY DEDUCTIONS & CREDITS DISCOVERY',
+      'MODULE 6: AI STATUTORY DEDUCTIONS & CREDITS DISCOVERY (SIMULATED / DRAFT)',
       '=========================================================================',
-      '- Section 11(a) Cloud, Telecom & IT: R 24,300.00 potential saving',
-      '- Section 8(1)(b) Fuel & Travel: R 16,202.00 potential saving',
-      '- Section 11(e) Wear-and-Tear (33.3%): R 14,850.00 potential saving',
-      '- Section 18A PBO Approved Donation: R 6,750.00 potential saving',
-      '- Section 11D Scientific R&D 150%: R 20,250.00 potential saving',
-      '- Total Discovered Tax Savings: R 82,352.00',
+      '- Section 11(a) Cloud, Telecom & IT: R 24,300.00 simulated estimate',
+      '- Section 8(1)(b) Fuel & Travel: R 16,202.00 simulated estimate',
+      '- Section 11(e) Wear-and-Tear (33.3%): R 14,850.00 simulated estimate',
+      '- Section 18A PBO Donation: R 6,750.00 simulated estimate (Requires IT3(d) documentation)',
+      '- Section 11D Scientific R&D 150%: R 20,250.00 simulated estimate (Requires DSI pre-approval)',
+      '- Total Simulated Deduction Potential: R 82,352.00 (Unfiled Draft)',
       '',
       '=========================================================================',
-      'MODULE 7: STATUTORY ENHANCEMENTS & CAPITAL ALLOWANCES SUPER-SHIELD',
+      'MODULE 7: STATUTORY ENHANCEMENTS SUPER-SHIELD (SIMULATED / DRAFT)',
       '=========================================================================',
-      '- Section 12BA Renewable Energy (125%): R 562,500.00 allowance (Solar Electrical CoC verified)',
-      '- Section 12H SETA Learnerships: R 320,000.00 allowance (SETA-W&R-2026-8891 verified)',
-      '- Section 13sex Residential Units: R 255,000.00 annual write-off (6 qualifying rental units)',
-      '- Section 11D Scientific R&D (150%): R 350,000.00 super-deduction (DSI approved)',
-      '- Section 24J Incurred Interest Accrual: R 262,500.00 compound yield allowance (Facility Agreement verified)',
-      '- Section 11(gC) Accelerated R&D Capex: R 425,000.00 50% year-one write-off (Asset Register verified)',
-      '- Section 10B Foreign Dividend Exemption: R 120,000.00 100% participation exemption (15% equity verified)',
-      '- Section 19 / Par 12A Debt Compromise: R 180,000.00 base cost reduction with 0% adverse inclusion',
-      '- Section 6quat Foreign Tax Rebate: R 27,000.00 direct tax credit relief',
-      '- Combined Net Statutory Tax Shield: R 648,150.00 cumulative tax benefit',
+      '- Section 12BA Renewable Energy (125%): R 562,500.00 simulated allowance',
+      '- Section 12H SETA Learnerships: R 320,000.00 simulated allowance (SETA-W&R-2026-8891)',
+      '- Section 13sex Residential Units: R 255,000.00 simulated write-off',
+      '- Section 11D Scientific R&D (150%): R 350,000.00 simulated deduction',
+      '- Section 24J Incurred Interest Accrual: R 262,500.00 simulated yield allowance',
+      '- Section 11(gC) Accelerated R&D Capex: R 425,000.00 simulated allowance',
+      '- Section 10B Foreign Dividend Exemption: R 120,000.00 simulated participation exemption',
+      '- Section 19 / Par 12A Debt Compromise: R 180,000.00 simulated base cost reduction',
+      '- Section 6quat Foreign Tax Rebate: R 27,000.00 simulated tax credit relief',
+      '- Combined Simulated Tax Shield: R 648,150.00 (Draft Simulation — Not Filed)',
       '',
-      'MODULE 8: TAX PROFESSIONAL CONNECT & PRACTITIONER MANDATE (§240 TAA)',
+      'MODULE 8: TAX PROFESSIONAL CONNECT WORKFLOW (§240 TAA)',
       '=========================================================================',
-      '- Appointed Practitioner: Adv. Nomvula Sithole, CTA(SA) (PR-0089421)',
-      '- Controlling Body: SAIT (Recognized under Section 240A of the TAA)',
-      '- Special Power of Attorney Mandate: POA-SARS-2026-ILITHA-001 (Executed)',
-      '- Scopes Granted: Transactions, VAT201, Audit Vault (#789), ITA34/ADR1, Tax Shields',
-      '- Formal Opinion Sign-Off: Certified compliant with Rule 7 TAA and Section 11(a)',
-      '- In-App Consultation Status: Confirmed (45-min SARS Audit Defence Session)',
+      '- Practitioner Sign-Off Status: PENDING INDEPENDENT PRACTITIONER REVIEW',
+      '- Power of Attorney Workflow: Sandbox Draft POA Placeholder (Not Executed)',
+      `- Notice: ${SANDBOX_SYSTEM_SIM_DISCLAIMER}`,
       '',
       '=========================================================================',
-      'DIGITAL CERTIFICATION & SIGNATURE',
+      'SIMULATION REVIEW NOTICE',
       '=========================================================================',
-      `Certified By: ${profile.name}`,
-      `Role: ${currentUserRole}`,
-      'Cryptographic Hash: SHA256 VALIDATED',
-      'STATUS: AUDIT-READY COMPLIANT'
+      `Prepared In Sandbox By: ${profile.name} (${currentUserRole})`,
+      SANDBOX_SYSTEM_SIM_DISCLAIMER,
+      'STATUS: SIMULATED / DRAFT - NOT LODGED WITH SARS',
+      SANDBOX_EXPORT_FOOTER
     ].join('\n');
 
     downloadBlobFile(
-      `ZATax_Automated_System_Dossier_${submissionRef}.txt`,
+      `SANDBOX_ONLY_ZATax_Automated_System_Dossier_${submissionRef}.txt`,
       content,
       'text/plain;charset=utf-8;'
     );
 
-    addAuditLog('MASTER_COMPLIANCE_DOSSIER_DOWNLOADED', `Downloaded integrated compliance autopilot dossier (#${submissionRef}).`);
-    showBanner(`📥 Downloaded Integrated Compliance Dossier (${submissionRef})!`);
+    addAuditLog('MASTER_COMPLIANCE_DOSSIER_DOWNLOADED', `Downloaded integrated compliance simulation dossier (#${submissionRef}).`);
+    showBanner(`📥 Downloaded Sandbox Compliance Dossier (${submissionRef})!`);
   };
 
   // Stage 1 Action: Interactive Role Simulation

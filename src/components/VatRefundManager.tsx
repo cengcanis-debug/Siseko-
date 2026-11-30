@@ -35,7 +35,14 @@ import {
 } from '../types';
 import { formatZAR } from '../utils/taxCalculations';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
-import { SANDBOX_MASKED_BADGE, isSandboxEnvironment } from '../utils/envConfig';
+import {
+  SANDBOX_MASKED_BADGE,
+  SANDBOX_SIMULATION_BADGE,
+  SANDBOX_DRAFT_DISCLAIMER,
+  SANDBOX_SYSTEM_SIM_DISCLAIMER,
+  SANDBOX_EXPORT_FOOTER,
+  isSandboxEnvironment
+} from '../utils/envConfig';
 import { maskVatNumber, maskCipcNumber, maskCompanyTaxRef } from '../utils/popiaMasking';
 
 interface VatRefundManagerProps {
@@ -285,12 +292,13 @@ export const VatRefundManager: React.FC<VatRefundManagerProps> = ({
     }
   };
 
-  // 1-Click Document Downloader: SARS Formal Section 44/45 Release Demand Letter
+  // 1-Click Document Downloader: SARS Formal Section 44/45 Release Demand Letter (Draft)
   const handleDownloadDemandLetter = () => {
-    const ref = generateSubmissionRef('SARS-VAT-DEMAND');
+    const ref = generateSubmissionRef('SIM-VAT-DEMAND');
     const content = [
+      ...(isSandbox ? [SANDBOX_SIMULATION_BADGE, SANDBOX_DRAFT_DISCLAIMER, ''] : []),
       '====================================================================================',
-      'FORMAL STATUTORY DEMAND FOR RELEASE OF VALUE-ADDED TAX REFUND & SECTION 45 INTEREST',
+      'DRAFT DEMAND FOR RELEASE OF VALUE-ADDED TAX REFUND & SECTION 45 INTEREST (SIMULATED)',
       'PURSUANT TO VALUE-ADDED TAX ACT NO. 89 OF 1991 (SECTIONS 44 & 45) & TAA NO. 28 OF 2011',
       '====================================================================================',
       `DATE OF DEMAND:               ${new Date().toISOString().split('T')[0]}`,
@@ -302,7 +310,7 @@ export const VatRefundManager: React.FC<VatRefundManagerProps> = ({
       `   VAT Registration Number:   ${maskVatNumber(vatRegistrationNumber, isSandbox)}`,
       `   CIPC Registration Number:  ${maskCipcNumber(profile.registrationNumber || '2026/707498/07', isSandbox)}`,
       `   SARS Tax Reference:        ${maskCompanyTaxRef(profile.sarsTaxNumber || '9304318273', isSandbox)}`,
-      `   Designated Public Officer: V Zenzile (TAA §246 Legal Attestation)`,
+      `   Designated Public Officer: V Zenzile (TAA §246 Draft)`,
       '',
       '2. STATUTORY REFUND CLAIM PARTICULARS:',
       `   VAT Tax Period:            ${taxPeriod}`,
@@ -313,40 +321,39 @@ export const VatRefundManager: React.FC<VatRefundManagerProps> = ({
       `   Statutory Delay Incurred:  ${calculationResults.delayedBusinessDays} business days past Section 44(1) deadline`,
       '',
       '3. SECTION 45 STATUTORY INTEREST COMPUTATION:',
-      `   Official SARS Prescribed Rate: ${sarsPrescribedRate}% per annum`,
+      `   Prescribed Rate Applied:      ${sarsPrescribedRate}% per annum`,
       `   Accrued Delayed Interest:     ${formatZAR(calculationResults.totalPrescribedInterestOwed)}`,
-      `   Net Payout Demanded:          ${formatZAR(calculationResults.netCashPayout)}`,
+      `   Net Payout Modelled:          ${formatZAR(calculationResults.netCashPayout)}`,
       '',
-      '4. SECTION 190 TAA BANKING VERIFICATION ATTESTATION:',
+      '4. SECTION 190 TAA BANKING CHECK (SIMULATED):',
       `   Designated Bank:           ${bankName}`,
-      `   Verified Account Number:   ${bankAccountMasked}`,
-      '   Status:                    FICA and SARS Verified Commercial Account (TAA §190(2) Satisfied)',
+      `   Masked Account Number:     ${bankAccountMasked}`,
+      '   Status:                    Simulated Bank Account Check (Requires Practitioner Review)',
       '',
-      '5. LEGAL NOTICE & STATUTORY GROUNDS:',
-      '   Notice is hereby served that under Section 44(1) of the VAT Act No. 89 of 1991,',
-      '   the Commissioner is statutorily required to refund the excess input tax within 21',
-      '   business days of receipt of the return. Where payment is delayed, interest accrues',
-      '   at the prescribed rate in terms of Section 45 from the expiry of the 21-day period.',
+      '5. DRAFT LEGAL GROUNDS (NOT FILED):',
+      '   Pursuant to Section 44(1) of the VAT Act No. 89 of 1991,',
+      '   excess input tax refunds are subject to the 21-business-day turnaround,',
+      '   with Section 45 interest applicable where delayed past statutory requirements.',
       '',
-      '   All supporting Section 20(4) tax invoices and proof of payment are ready and available',
-      '   in the verified Audit Vault for immediate electronic transfer via eFiling.',
       '====================================================================================',
-      'PREPARED VIA ZATAX COMPLIANCE ADVISOR • CANDIDATE ISV DIRECT GATEWAY ENGINE',
+      SANDBOX_SYSTEM_SIM_DISCLAIMER,
+      SANDBOX_EXPORT_FOOTER,
       '===================================================================================='
     ].join('\n');
 
-    downloadBlobFile(`SARS_VAT_Refund_Demand_Letter_${ref}.txt`, content, 'text/plain;charset=utf-8;');
-    addAuditLog?.('VAT_REFUND_DEMAND_LETTER_DOWNLOADED', `Generated formal statutory Section 44 demand letter for ${formatZAR(refundAmount)} (${ref}).`, 'info');
-    showBanner?.(`📥 Downloaded SARS Section 44/45 VAT Refund Demand Letter (${ref})!`);
+    downloadBlobFile(`${isSandbox ? 'SANDBOX_ONLY_' : ''}VAT_Refund_Demand_Draft_${ref}.txt`, content, 'text/plain;charset=utf-8;');
+    addAuditLog?.('VAT_REFUND_DEMAND_LETTER_DOWNLOADED', `Generated simulated Section 44/45 demand draft for ${formatZAR(refundAmount)} (${ref}).`, 'info');
+    showBanner?.(`📥 Downloaded Simulated VAT Refund Demand Draft (${ref})!`);
   };
 
   // 1-Click Download of Top Invoices Substantiation Schedule (CSV)
   const handleDownloadInvoicesSchedule = () => {
-    const ref = generateSubmissionRef('SARS-VAT-AUDIT-SCHED');
+    const ref = generateSubmissionRef('SIM-VAT-AUDIT-SCHED');
     const headers = [
+      ...(isSandbox ? [`# ${SANDBOX_SIMULATION_BADGE}`, `# ${SANDBOX_DRAFT_DISCLAIMER}`] : []),
       '# ================================================================================',
-      '# REPUBLIC OF SOUTH AFRICA • SARS VAT201 REFUND SUBSTANTIATION SCHEDULE',
-      '# SECTION 20(4) COMPLIANT TAX INVOICE DOSSIER FOR AUDIT RELEASE',
+      '# REPUBLIC OF SOUTH AFRICA • VAT201 REFUND SUBSTANTIATION SCHEDULE (SIMULATED)',
+      '# SECTION 20(4) TAX INVOICE DOSSIER DRAFT',
       `# VENDOR: ${profile.name} [VAT: ${maskVatNumber(vatRegistrationNumber, isSandbox)}]`,
       `# TAX PERIOD: ${taxPeriod}`,
       `# TOTAL REFUND CLAIMED: ${formatZAR(refundAmount)}`,
@@ -355,13 +362,13 @@ export const VatRefundManager: React.FC<VatRefundManagerProps> = ({
     ];
 
     const rows = refundSubstantiationInvoices.map((inv) => 
-      `"${inv.invoiceNumber}","${inv.supplierName}","${inv.supplierVatNumber}","${inv.date}","${inv.description}",${inv.totalConsiderationZAR},${inv.vatInputClaimedZAR},"${inv.proofOfPaymentAttached ? 'YES' : 'NO'}","${inv.section20Compliance ? 'COMPLIANT' : 'PENDING'}"`
+      `"${inv.invoiceNumber}","${inv.supplierName}","${maskVatNumber(inv.supplierVatNumber, isSandbox)}","${inv.date}","${inv.description}",${inv.totalConsiderationZAR},${inv.vatInputClaimedZAR},"${inv.proofOfPaymentAttached ? 'YES' : 'NO'}","${inv.section20Compliance ? 'SIMULATED' : 'PENDING'}"`
     );
 
-    const content = [...headers, ...rows].join('\n');
-    downloadBlobFile(`SARS_VAT_Refund_Invoices_Schedule_${ref}.csv`, content, 'text/csv;charset=utf-8;');
-    addAuditLog?.('VAT_REFUND_INVOICES_SCHEDULE_DOWNLOADED', `Downloaded VAT refund input tax substantiation schedule for ${taxPeriod}.`, 'info');
-    showBanner?.('📥 Downloaded Section 20(4) Tax Invoice Substantiation Schedule!');
+    const content = [...headers, ...rows, ...(isSandbox ? ['', `# ${SANDBOX_EXPORT_FOOTER}`] : [])].join('\n');
+    downloadBlobFile(`${isSandbox ? 'SANDBOX_ONLY_' : ''}VAT_Refund_Invoices_Schedule_${ref}.csv`, content, 'text/csv;charset=utf-8;');
+    addAuditLog?.('VAT_REFUND_INVOICES_SCHEDULE_DOWNLOADED', `Downloaded simulated VAT refund substantiation schedule for ${taxPeriod}.`, 'info');
+    showBanner?.('📥 Downloaded Simulated Section 20(4) Tax Invoice Substantiation Schedule!');
   };
 
   // Advance claim status in simulated sandbox
@@ -371,13 +378,13 @@ export const VatRefundManager: React.FC<VatRefundManagerProps> = ({
         return {
           ...c,
           status: 'APPROVED_FOR_PAYMENT',
-          notes: 'SARS Audit Panel completed verification. Refund approved for electronic bank transfer.'
+          notes: 'Sandbox simulation step completed (not lodged or approved by SARS).'
         };
       }
       return c;
     }));
-    addAuditLog?.('VAT_REFUND_STATUS_UPDATED', `SARS verification approved for refund claim ${claimId}.`, 'info');
-    showBanner?.('✅ SARS Audit Verification Completed! Claim approved for bank transfer.');
+    addAuditLog?.('VAT_REFUND_STATUS_UPDATED', `Sandbox refund simulation updated for ${claimId}.`, 'info');
+    showBanner?.('✅ Simulated refund audit step advanced (Sandbox Only).');
   };
 
   const handleSimulateBankPayout = (claimId: string) => {

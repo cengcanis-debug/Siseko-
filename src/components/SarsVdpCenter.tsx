@@ -34,6 +34,8 @@ import {
 } from '../utils/sarsVdpEngine';
 import { formatZAR } from '../utils/taxCalculations';
 import { downloadBlobFile } from '../utils/systemBridge';
+import { maskCompanyTaxRef } from '../utils/popiaMasking';
+import { isSandboxEnvironment, SANDBOX_SIMULATION_BADGE, SANDBOX_DRAFT_DISCLAIMER, SANDBOX_SYSTEM_SIM_DISCLAIMER, SANDBOX_EXPORT_FOOTER } from '../utils/envConfig';
 
 interface SarsVdpCenterProps {
   profile: UserTaxProfile;
@@ -203,16 +205,18 @@ export const SarsVdpCenter: React.FC<SarsVdpCenterProps> = ({
       return;
     }
 
+    const isSandbox = isSandboxEnvironment();
     const timestamp = new Date().toISOString();
-    const submissionRef = dossier.vdpRefNumber || `SARS-VDP01-${Date.now().toString(36).toUpperCase()}`;
+    const submissionRef = dossier.vdpRefNumber || `SIM-VDP01-${Date.now().toString(36).toUpperCase()}`;
     const companyName = profile?.name || 'Ilitha Fintech Operations (Pty) Ltd';
-    const taxNumber = profile?.sarsTaxNumber || '9304318273';
+    const taxNumber = maskCompanyTaxRef(profile?.sarsTaxNumber || '9304318273', isSandbox);
 
     const content = [
+      ...(isSandbox ? [SANDBOX_SIMULATION_BADGE, SANDBOX_DRAFT_DISCLAIMER, ''] : []),
       '=========================================================================',
       'REPUBLIC OF SOUTH AFRICA - TAX ADMINISTRATION ACT 28 OF 2011 (TAA)',
       'CHAPTER 16 - PART B: VOLUNTARY DISCLOSURE PROGRAMME (SECTIONS 225-233)',
-      'FORM VDP01: STATUTORY VOLUNTARY DISCLOSURE APPLICATION DOSSIER',
+      'FORM VDP01: SIMULATED VOLUNTARY DISCLOSURE DRAFT DOSSIER (NOT FILED)',
       `APPLICATION REFERENCE: ${submissionRef}`,
       `DATE OF APPLICATION: ${dossier.submittedAt || timestamp.substring(0, 10)}`,
       `TAXPAYER LEGAL ENTITY: ${companyName}`,
@@ -248,21 +252,22 @@ export const SarsVdpCenter: React.FC<SarsVdpCenterProps> = ({
       `   Audit Reference: SARS-VDP-EXEC-${submissionRef}`,
       '',
       '=========================================================================',
-      'PREPARED BY: ZAtax Compliance Advisor • Statutory VDP Compliance Engine'
+      SANDBOX_SYSTEM_SIM_DISCLAIMER,
+      SANDBOX_EXPORT_FOOTER
     ].join('\n');
 
     downloadBlobFile(
-      `SARS_VDP01_Application_${submissionRef}.txt`,
+      `${isSandbox ? 'SANDBOX_ONLY_' : ''}VDP01_Draft_${submissionRef}.txt`,
       content,
       'text/plain;charset=utf-8;'
     );
 
     addAuditLog(
       'VDP_DOSSIER_DOWNLOADED',
-      `Exported formal SARS Form VDP01 Voluntary Disclosure Dossier (${submissionRef}) for ${dossier.oversightTitle}. Net penalty relief: ${formatZAR(dossier.penaltySavedZAR)}.`,
+      `Exported simulated Form VDP01 Draft Dossier (${submissionRef}) for ${dossier.oversightTitle}. Net penalty relief: ${formatZAR(dossier.penaltySavedZAR)}.`,
       'info'
     );
-    showBanner(`📥 Form VDP01 Application (${submissionRef}) downloaded!`);
+    showBanner(`📥 Simulated Form VDP01 Draft (${submissionRef}) downloaded!`);
   };
 
   return (
@@ -725,7 +730,7 @@ export const SarsVdpCenter: React.FC<SarsVdpCenterProps> = ({
                 </div>
                 <div className="flex justify-between border-b border-white/10 pb-1.5">
                   <span className="text-slate-400">SARS Tax Reference:</span>
-                  <span className="text-white font-bold">{inspectingDossier.taxReferenceNumber}</span>
+                  <span className="text-white font-bold">{maskCompanyTaxRef(inspectingDossier.taxReferenceNumber, isSandboxEnvironment())}</span>
                 </div>
                 <div className="flex justify-between border-b border-white/10 pb-1.5">
                   <span className="text-slate-400">Defaulting Tax Period:</span>

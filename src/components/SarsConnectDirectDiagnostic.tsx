@@ -35,7 +35,10 @@ import {
   GOVTECH_ISOLATED_TARGET,
   SANDBOX_SIMULATION_BADGE,
   SANDBOX_MASKED_BADGE,
-  SANDBOX_SUPPORT_EMAIL
+  SANDBOX_SUPPORT_EMAIL,
+  SANDBOX_DRAFT_DISCLAIMER,
+  SANDBOX_SYSTEM_SIM_DISCLAIMER,
+  SANDBOX_EXPORT_FOOTER
 } from '../utils/envConfig';
 import {
   maskCipcNumber,
@@ -371,7 +374,7 @@ We have initiated connectivity diagnostics to:
 - Connect:Direct QA Node: sars-edi-gateway.govtech.internal:1364 (sarsqa)
 - eFiling REST Ingress: /api/sars-gateway/v3 (Proxying efiling-staging.sars.gov.za - ENOTFOUND is EXPECTED via GovTech isolation)
 - Source Organization: ${profile?.name || 'Ilitha Fintech Operations (Pty) Ltd'}
-- Registered CIPC / Practice: ${maskedCipc} / PR-0098412
+- Registered CIPC: ${maskedCipc} (Practitioner review pending)
 - SARS Income Tax Reference: ${maskedTaxRef}
 - VAT / PAYE References: VAT ${maskedVat} | PAYE ${maskedPaye}
 - Director: V Zenzile | Lead Developer: S Cengcani
@@ -424,11 +427,13 @@ print("Payload:", response.json())
     const submissionRef = generateSubmissionRef('SARS-EDI');
 
     const content = [
+      SANDBOX_SIMULATION_BADGE,
+      SANDBOX_DRAFT_DISCLAIMER,
       '=========================================================================',
-      'REPUBLIC OF SOUTH AFRICA - SOUTH AFRICAN REVENUE SERVICE',
-      'SECURE INGRESS & CONNECT:DIRECT EDI PORT 1364 DIAGNOSTIC REPORT',
+      'CONNECT:DIRECT EDI PORT 1364 & REST INGRESS DIAGNOSTIC REPORT (DRAFT)',
       `REPORT REFERENCE: ${submissionRef}`,
       ...(isSandbox ? [`SANDBOX PROTECTION: ${SANDBOX_MASKED_BADGE}`] : []),
+      `NOTICE: ${SANDBOX_SYSTEM_SIM_DISCLAIMER}`,
       `ENTITY: ${profile?.name || 'Ilitha Fintech Operations (Pty) Ltd'} [CIPC: ${maskedCipc} | VAT: ${maskedVat} | Tax Ref: ${maskedTaxRef} | PAYE: ${maskedPaye} | Contact: ${displaySupportEmail}]`,
       `TIMESTAMP: ${timestamp}`,
       '=========================================================================',
@@ -447,15 +452,16 @@ print("Payload:", response.json())
       `   DNS Status: ${httpResult?.dnsStatus || 'RESOLVED'}`,
       `   Latency: ${httpResult?.latencyMs || 0}ms`,
       '',
-      '3. PRE-DRAFTED FORMAL ONBOARDING EMAIL:',
+      '3. PRE-DRAFTED FORMAL ONBOARDING EMAIL (REQUIRES REVIEW):',
       emailBody,
       '',
       '=========================================================================',
-      'PREPARED BY: ZAtax Compliance Advisor • GovTech Protocol Diagnostic'
+      SANDBOX_SYSTEM_SIM_DISCLAIMER,
+      SANDBOX_EXPORT_FOOTER
     ].join('\n');
 
     downloadBlobFile(
-      `SARS_EDI_ConnectDirect_Report_${submissionRef}.txt`,
+      `SANDBOX_ONLY_EDI_ConnectDirect_Report_${submissionRef}.txt`,
       content,
       'text/plain;charset=utf-8;'
     );
@@ -465,7 +471,7 @@ print("Payload:", response.json())
       `Exported Connect:Direct EDI & REST Ingress Diagnostic Report (${submissionRef}).`,
       'info'
     );
-    showBanner(`📥 EDI Diagnostic Report (${submissionRef}) downloaded!`);
+    showBanner(`📥 SANDBOX_ONLY EDI Diagnostic Report (${submissionRef}) downloaded!`);
   };
 
   return (

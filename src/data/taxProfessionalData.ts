@@ -10,20 +10,20 @@ import {
 export const initialPractitioners: TaxPractitionerInvite[] = [
   {
     id: 'PRAC-001',
-    practitionerName: 'Adv. Nomvula Sithole, CTA(SA)',
-    practitionerEmail: 'nsithole@sitholetaxadvisory.co.za',
-    firmName: 'Sithole & Partners Tax Advocates Inc.',
-    sarsPrNumber: 'PR-0089421',
+    practitionerName: 'Sample Tax Reviewer A (Simulated)',
+    practitionerEmail: 'support@ilithafintech.co.za',
+    firmName: 'Sample Advisory Practice (Requires External Verification)',
+    sarsPrNumber: 'SIM-PRAC-001',
     professionalBody: 'SAIT',
-    specialization: 'SARS Dispute Resolution & Corporate Section 11(a) Audits',
+    specialization: 'SARS Dispute Resolution & Corporate Section 11(a) Audits (Draft Model)',
     inviteStatus: 'ACTIVE_CONNECTED',
     invitedAt: '2026-08-15T09:30:00Z',
     acceptedAt: '2026-08-15T11:45:00Z',
     expiresAt: '2027-08-15T23:59:59Z',
     inviteToken: 'STPC-7F9A-4E21-9B88',
     pinCode: '741920',
-    sarsMandateSigned: true,
-    mandateReference: 'POA-SARS-2026-ILITHA-001',
+    sarsMandateSigned: false,
+    mandateReference: 'POA-DRAFT-2026-ILITHA-001',
     permissions: {
       canViewProfileAndFica: true,
       canViewTransactions: true,
@@ -33,16 +33,16 @@ export const initialPractitioners: TaxPractitionerInvite[] = [
       canViewTaxShieldSimulations: true,
       canExportDossiers: true,
       canSubmitFilingsOnBehalf: false, // Requires explicit OTP dual-authorization
-      dataMaskingLevel: 'FULL_ACCESS'
+      dataMaskingLevel: 'MASK_PERSONAL_IDENTIFIERS'
     },
     lastAccessedAt: '2026-10-14T16:20:00Z'
   },
   {
     id: 'PRAC-002',
-    practitionerName: 'Dawie van der Merwe, CA(SA)',
-    practitionerEmail: 'dawie@vdmaccounting.co.za',
-    firmName: 'Van der Merwe Chartered Accountants',
-    sarsPrNumber: 'PR-0043192',
+    practitionerName: 'Sample Auditor B (Simulated)',
+    practitionerEmail: 'support@ilithafintech.co.za',
+    firmName: 'Sample Accounting Practice (Requires External Verification)',
+    sarsPrNumber: 'SIM-PRAC-002',
     professionalBody: 'SAICA',
     specialization: 'VAT201 Apportionment & Section 12BA Capital Allowances',
     inviteStatus: 'PENDING_INVITE',
@@ -68,63 +68,63 @@ export const initialPractitioners: TaxPractitionerInvite[] = [
 export const certifiedDirectoryList: CertifiedPractitionerDirectoryEntry[] = [
   {
     id: 'DIR-001',
-    name: 'Adv. Nomvula Sithole',
-    firmName: 'Sithole & Partners Tax Advocates Inc.',
-    sarsPrNumber: 'PR-0089421',
+    name: 'Sample Reviewer Profile 1',
+    firmName: 'Sample Tax & Dispute Practice (Simulated Directory)',
+    sarsPrNumber: 'SIM-PRAC-001',
     professionalBody: 'SAIT',
-    bodyDesignation: 'Chartered Tax Advisor (SA)',
-    specialties: ['SARS Rule 7 TAA Objections', 'Corporate Income Tax', 'ITR14 & ITA34 Decoders'],
-    location: 'Sandton, Johannesburg (Gauteng)',
+    bodyDesignation: 'Simulated Tax Reviewer Profile',
+    specialties: ['SARS Rule 7 TAA Objections (Draft)', 'Corporate Income Tax', 'ITR14 & ITA34 Decoders'],
+    location: 'Johannesburg (Gauteng)',
     rating: 4.9,
     completedReviews: 142,
     hourlyRateZAR: 2400,
-    avatarInitials: 'NS',
-    isVerifiedSarsPr: true
+    avatarInitials: 'S1',
+    isVerifiedSarsPr: false
   },
   {
     id: 'DIR-002',
-    name: 'Dawie van der Merwe',
-    firmName: 'Van der Merwe Chartered Accountants',
-    sarsPrNumber: 'PR-0043192',
+    name: 'Sample Reviewer Profile 2',
+    firmName: 'Sample Assurance & VAT Practice (Simulated Directory)',
+    sarsPrNumber: 'SIM-PRAC-002',
     professionalBody: 'SAICA',
-    bodyDesignation: 'CA(SA) / Registered Auditor',
+    bodyDesignation: 'Simulated Audit Reviewer Profile',
     specialties: ['Section 12BA 125% Solar', 'VAT Apportionment §17(1)', 'Two-Pot Tax Audits'],
-    location: 'Stellenbosch / Cape Town (Western Cape)',
+    location: 'Cape Town (Western Cape)',
     rating: 4.8,
     completedReviews: 98,
     hourlyRateZAR: 2100,
-    avatarInitials: 'DM',
-    isVerifiedSarsPr: true
+    avatarInitials: 'S2',
+    isVerifiedSarsPr: false
   },
   {
     id: 'DIR-003',
-    name: 'Kaveshan Pillay',
-    firmName: 'Apex Tax & Advisory Partners',
-    sarsPrNumber: 'PR-0091845',
+    name: 'Sample Reviewer Profile 3',
+    firmName: 'Sample SME Advisory Practice (Simulated Directory)',
+    sarsPrNumber: 'SIM-PRAC-003',
     professionalBody: 'CIBA',
-    bodyDesignation: 'Certified Business Accountant (SA)',
+    bodyDesignation: 'Simulated Business Reviewer Profile',
     specialties: ['SME SBC §12E Tax Shields', 'Section 12H SETA Learnership', 'Provisional IRP6'],
-    location: 'Umhlanga, Durban (KwaZulu-Natal)',
+    location: 'Durban (KwaZulu-Natal)',
     rating: 4.9,
     completedReviews: 76,
     hourlyRateZAR: 1850,
-    avatarInitials: 'KP',
-    isVerifiedSarsPr: true
+    avatarInitials: 'S3',
+    isVerifiedSarsPr: false
   },
   {
     id: 'DIR-004',
-    name: 'Lindiwe Mokwena',
-    firmName: 'Mokwena & Associates Forensic Tax',
-    sarsPrNumber: 'PR-0078120',
+    name: 'Sample Reviewer Profile 4',
+    firmName: 'Sample Forensic Tax Practice (Simulated Directory)',
+    sarsPrNumber: 'SIM-PRAC-004',
     professionalBody: 'ACCA',
-    bodyDesignation: 'FCCA / Certified Forensic Tax Auditor',
-    specialties: ['VDP Proactive Disclosures §227', 'Section 24J Debt Accruals', 'SARS Criminal Immunity'],
-    location: 'Pretoria East (Gauteng)',
+    bodyDesignation: 'Simulated Forensic Reviewer Profile',
+    specialties: ['VDP Proactive Disclosures §227', 'Section 24J Debt Accruals', 'TAA Compliance'],
+    location: 'Pretoria (Gauteng)',
     rating: 5.0,
     completedReviews: 110,
     hourlyRateZAR: 2600,
-    avatarInitials: 'LM',
-    isVerifiedSarsPr: true
+    avatarInitials: 'S4',
+    isVerifiedSarsPr: false
   }
 ];
 
@@ -132,34 +132,34 @@ export const initialAdvisoryThreads: AdvisoryThread[] = [
   {
     id: 'THREAD-001',
     practitionerId: 'PRAC-001',
-    title: 'ITA34 Source Code 4015 Writeback & Rule 7 ADR1 Formal Grounding',
+    title: 'ITA34 Source Code 4015 Writeback & Rule 7 ADR1 Draft (Simulated)',
     category: 'ITA34_OBJECTION',
     priority: 'STATUTORY_DEADLINE',
     status: 'IN_REVIEW',
     lastUpdated: '2026-10-14T16:20:00Z',
     unreadCount: 1,
     formalSignOff: {
-      practitionerName: 'Adv. Nomvula Sithole, CTA(SA)',
-      sarsPrNumber: 'PR-0089421',
+      practitionerName: 'Sample Tax Reviewer A (Simulated)',
+      sarsPrNumber: 'SIM-PRAC-001',
       signedAt: '2026-10-14T16:15:00Z',
-      opinionSummary: 'Corroborating Logbook #789 (12,450 km) and signed Vehicle Purchase Agreement meet all evidentiary standards under Section 11(a) of the Income Tax Act. Recommendation: File ADR1 Notice of Objection within the remaining 80-business-day window.',
+      opinionSummary: 'System-generated simulation - requires practitioner review. Draft cites Logbook #789 (12,450 km) and signed Vehicle Purchase Agreement under Section 11(a) within the 80-business-day window.',
       referenceHash: 'SHA256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
     }
   },
   {
     id: 'THREAD-002',
     practitionerId: 'PRAC-001',
-    title: 'Section 12BA Renewable Energy Super-Allowance (125%) CoC Verification',
+    title: 'Section 12BA Renewable Energy Allowance (125%) Draft Worksheet',
     category: 'SECTION_12BA_SOLAR',
     priority: 'NORMAL',
-    status: 'SIGNED_OFF',
+    status: 'IN_REVIEW',
     lastUpdated: '2026-10-11T11:05:00Z',
     unreadCount: 0,
     formalSignOff: {
-      practitionerName: 'Adv. Nomvula Sithole, CTA(SA)',
-      sarsPrNumber: 'PR-0089421',
+      practitionerName: 'Sample Tax Reviewer A (Simulated)',
+      sarsPrNumber: 'SIM-PRAC-001',
       signedAt: '2026-10-11T11:00:00Z',
-      opinionSummary: 'Verified Solar Electrical CoC dated 15 Nov 2025 and Eskom Grid-Tie authorization for R450,000 system. Qualifies for full R562,500 Section 12BA allowance with R151,875 corporate tax shield.',
+      opinionSummary: 'System-generated simulation - requires practitioner review. Solar Electrical CoC & Section 12BA worksheet prepared in draft pending registered practitioner verification.',
       referenceHash: 'SHA256:7c92b83a218f0a0d4c679238e8312019c43a6d9124be3e4a8f90240954b81923'
     }
   },
@@ -183,14 +183,14 @@ export const initialAdvisoryMessages: AdvisoryMessage[] = [
     senderRole: 'Taxpayer',
     senderName: 'V Zenzile (Owner)',
     timestamp: '2026-10-14T14:10:00Z',
-    message: 'Hello Adv. Sithole. SARS issued our ITA34 Notice of Assessment and specifically wrote back our Business Travel Claim under Source Code 4015 to R0, triggering an additional liability notice. Can you review our vault evidence and check our Rule 7 dispute draft?',
+    message: 'Simulated workflow note: Review ITA34 Notice of Assessment Source Code 4015 writeback (R0) alongside Logbook #789 and Vehicle Purchase Agreement for our draft Rule 7 objection.',
     attachments: [
       {
         id: 'ATT-001',
         name: 'ITA34_Assessment_2026_Notice.pdf',
         type: 'assessment',
         referenceId: 'ITA34-ADJ-4015',
-        badge: 'SARS Notice',
+        badge: 'Simulated Notice',
         summary: 'Source Code 4015 written back from R82,450 to R0'
       },
       {
@@ -217,9 +217,9 @@ export const initialAdvisoryMessages: AdvisoryMessage[] = [
     id: 'MSG-002',
     threadId: 'THREAD-001',
     senderRole: 'Practitioner',
-    senderName: 'Adv. Nomvula Sithole, CTA(SA)',
+    senderName: 'Sample Tax Reviewer A (Simulated)',
     timestamp: '2026-10-14T15:05:00Z',
-    message: 'Good day Vuyo. I have accessed your Audit-Ready Vault through the secure token. I inspected Logbook #789: every journey has GPS coordinates, client purpose, and odometer readings totaling exactly 12,450 km. Furthermore, the Vehicle Purchase Agreement confirms the cost benchmark.\n\nSARS automated assessment audits routinely write back Code 4015 if the logbook is not pre-attached to the initial eFiling submission. Under Rule 7 of the Tax Administration Act 28 of 2011, we are within the statutory 80-business-day window. I have formulated our legal ground relying directly on Section 11(a) of the Income Tax Act 58 of 1962 (General Deduction Formula).',
+    message: 'System-generated simulation - requires practitioner review. Logbook #789 records 12,450 km and the Vehicle Purchase Agreement is stored in the Audit-Ready Vault. Draft Rule 7 grounds cite Section 11(a) of the Income Tax Act 58 of 1962 within the 80-business-day TAA window.',
     isEncrypted: true,
     encryptionAlgorithm: 'AES-256-GCM / Client-Practitioner Ephemeral Key'
   },
@@ -227,17 +227,17 @@ export const initialAdvisoryMessages: AdvisoryMessage[] = [
     id: 'MSG-003',
     threadId: 'THREAD-001',
     senderRole: 'Practitioner',
-    senderName: 'Adv. Nomvula Sithole, CTA(SA)',
+    senderName: 'Sample Tax Reviewer A (Simulated)',
     timestamp: '2026-10-14T16:15:00Z',
-    message: 'I have attached my formal Tax Opinion and signed off on your ADR1 dispute package. The legal argument and bundle are ready for digital submission to SARS Appeals. Let us schedule a 30-minute Pre-Filing Review to finalize the lodgement.',
+    message: 'Simulated draft ADR1 bundle prepared for review. This is NOT a filed objection or formal practitioner opinion until externally signed off.',
     attachments: [
       {
         id: 'ATT-004',
-        name: 'Formal_Tax_Opinion_ADR1_Code4015.pdf',
+        name: 'Draft_Tax_Worksheet_ADR1_Code4015.pdf',
         type: 'document',
-        referenceId: 'OPINION-SITHOLE-001',
-        badge: 'SAIT Certified Opinion',
-        summary: 'Concludes 100% compliance with TAA Rule 7 and Section 11(a)'
+        referenceId: 'DRAFT-ADR1-001',
+        badge: 'Simulated / Draft',
+        summary: 'System-generated simulation - requires practitioner review'
       }
     ],
     isEncrypted: true,
@@ -250,14 +250,14 @@ export const initialAdvisoryMessages: AdvisoryMessage[] = [
     senderRole: 'Taxpayer',
     senderName: 'V Zenzile (Owner)',
     timestamp: '2026-10-10T09:15:00Z',
-    message: 'Adv. Sithole, please verify our Section 12BA 125% super-allowance calculation. We brought the 45kW commercial solar array into service on 15 Nov 2025 at R450,000 cost.',
+    message: 'Simulated workflow check: verify our Section 12BA 125% allowance calculation worksheet (R450,000 cost) against the attached CoC.',
     attachments: [
       {
         id: 'ATT-005',
         name: 'Solar_Electrical_CoC_Certificate.pdf',
         type: 'document',
         referenceId: 'VAULT-COC-SOLAR-01',
-        badge: 'CoC Verified',
+        badge: 'Draft Attachment',
         summary: 'Master Installation Electrician signed CoC #EC-984102'
       }
     ],
@@ -268,9 +268,9 @@ export const initialAdvisoryMessages: AdvisoryMessage[] = [
     id: 'MSG-005',
     threadId: 'THREAD-002',
     senderRole: 'Practitioner',
-    senderName: 'Adv. Nomvula Sithole, CTA(SA)',
+    senderName: 'Sample Tax Reviewer A (Simulated)',
     timestamp: '2026-10-11T11:00:00Z',
-    message: 'Thoroughly audited. Because the system was brought into use between 1 March 2023 and 28 February 2026, Section 12BA grants the accelerated 125% day-one deduction of R562,500.00. This provides a direct corporate tax cash shield of R151,875.00. I have stamped the statutory schedule as compliant.',
+    message: 'System-generated simulation - requires practitioner review. Estimated Section 12BA 125% calculation on R450,000 is R562,500.00 (R151,875.00 estimated tax shield at 27%). Requires external sign-off before filing.',
     isEncrypted: true,
     encryptionAlgorithm: 'AES-256-GCM / Client-Practitioner Ephemeral Key'
   }
@@ -280,8 +280,8 @@ export const initialConsultations: ConsultationBooking[] = [
   {
     id: 'CONS-001',
     practitionerId: 'PRAC-001',
-    practitionerName: 'Adv. Nomvula Sithole, CTA(SA)',
-    title: 'SARS Rule 7 Dispute Sign-Off & ADR1 Lodgement Session',
+    practitionerName: 'Sample Tax Reviewer A (Simulated)',
+    title: 'Draft Rule 7 Dispute Review Session',
     type: 'SARS_AUDIT_DEFENCE',
     date: '2026-10-18',
     timeSlot: '10:00 - 10:45 SAST',
@@ -307,14 +307,14 @@ export const initialConsultations: ConsultationBooking[] = [
   {
     id: 'CONS-002',
     practitionerId: 'PRAC-001',
-    practitionerName: 'Adv. Nomvula Sithole, CTA(SA)',
-    title: 'Year-End Statutory Concessions & Section 24J/12H Review',
+    practitionerName: 'Sample Tax Reviewer A (Simulated)',
+    title: 'Year-End Concessions & Section 24J/12H Draft Review',
     type: 'YEAR_END_OPTIMIZATION',
     date: '2026-11-04',
     timeSlot: '14:00 - 15:00 SAST',
     durationMinutes: 60,
     meetingFormat: 'IN_OFFICE',
-    officeAddress: 'Floor 14, The Leonardo, 75 Maude St, Sandton, 2196',
+    officeAddress: 'Sample Advisory Suite, Sandton (Simulated)',
     status: 'CONFIRMED',
     agendaItems: [
       'Compound interest amortization schedule under Section 24J',
@@ -330,8 +330,8 @@ export const initialConsultations: ConsultationBooking[] = [
   {
     id: 'CONS-003',
     practitionerId: 'PRAC-001',
-    practitionerName: 'Adv. Nomvula Sithole, CTA(SA)',
-    title: 'Mid-Year Provisional Tax Cycle 1 Review (Aug 2026)',
+    practitionerName: 'Sample Tax Reviewer A (Simulated)',
+    title: 'Mid-Year Provisional Tax Cycle 1 Draft Review (Aug 2026)',
     type: 'PRE_FILING_REVIEW',
     date: '2026-08-25',
     timeSlot: '11:00 - 11:30 SAST',
@@ -341,12 +341,12 @@ export const initialConsultations: ConsultationBooking[] = [
     status: 'COMPLETED',
     agendaItems: [
       'Review August 2026 IRP6 turnover projection',
-      'Verify R45,000 provisional tax payment receipt'
+      'Verify provisional tax payment estimate'
     ],
     preparedVaultDocuments: [
       'IRP6_Calculation_Schedule_Aug2026.pdf'
     ],
-    notes: 'Signed off and lodged on SARS eFiling with zero penalty exposure.',
+    notes: 'Simulated review session (Draft).',
     createdAt: '2026-08-20T08:00:00Z'
   }
 ];
@@ -354,56 +354,56 @@ export const initialConsultations: ConsultationBooking[] = [
 export const initialPractitionerAccessLogs: PractitionerAccessEvent[] = [
   {
     id: 'ACC-LOG-001',
-    practitionerName: 'Adv. Nomvula Sithole, CTA(SA)',
+    practitionerName: 'Sample Tax Reviewer A (Simulated)',
     timestamp: '2026-10-14T16:20:00Z',
     action: 'VIEW_DOCUMENT',
     resource: 'Audit Vault: Logbook_2026.pdf (12,450 km)',
-    ipAddress: '197.89.14.88 (Sandton, JHB)',
+    ipAddress: '127.0.0.1 (Sandbox Simulation)',
     status: 'PERMITTED'
   },
   {
     id: 'ACC-LOG-002',
-    practitionerName: 'Adv. Nomvula Sithole, CTA(SA)',
+    practitionerName: 'Sample Tax Reviewer A (Simulated)',
     timestamp: '2026-10-14T16:15:30Z',
     action: 'DIGITAL_SIGN_OFF',
-    resource: 'Tax Opinion Stamp: ADR1 Rule 7 Notice of Objection',
-    ipAddress: '197.89.14.88 (Sandton, JHB)',
+    resource: 'Draft Worksheet Stamp: ADR1 Rule 7 Notice of Objection',
+    ipAddress: '127.0.0.1 (Sandbox Simulation)',
     status: 'PERMITTED'
   },
   {
     id: 'ACC-LOG-003',
-    practitionerName: 'Adv. Nomvula Sithole, CTA(SA)',
+    practitionerName: 'Sample Tax Reviewer A (Simulated)',
     timestamp: '2026-10-14T15:02:14Z',
     action: 'VIEW_DOCUMENT',
     resource: 'Audit Vault: Vehicle_Purchase_Agreement.pdf',
-    ipAddress: '197.89.14.88 (Sandton, JHB)',
+    ipAddress: '127.0.0.1 (Sandbox Simulation)',
     status: 'PERMITTED'
   },
   {
     id: 'ACC-LOG-004',
-    practitionerName: 'Adv. Nomvula Sithole, CTA(SA)',
+    practitionerName: 'Sample Tax Reviewer A (Simulated)',
     timestamp: '2026-10-14T14:58:10Z',
     action: 'VIEW_ASSESSMENT',
     resource: 'ITA34 Assessment 2026: Source Code 4015 Writeback',
-    ipAddress: '197.89.14.88 (Sandton, JHB)',
+    ipAddress: '127.0.0.1 (Sandbox Simulation)',
     status: 'PERMITTED'
   },
   {
     id: 'ACC-LOG-005',
-    practitionerName: 'Adv. Nomvula Sithole, CTA(SA)',
+    practitionerName: 'Sample Tax Reviewer A (Simulated)',
     timestamp: '2026-10-11T10:45:00Z',
     action: 'VIEW_DOCUMENT',
     resource: 'Audit Vault: Solar_Electrical_CoC_Certificate.pdf',
-    ipAddress: '197.89.14.88 (Sandton, JHB)',
+    ipAddress: '127.0.0.1 (Sandbox Simulation)',
     status: 'PERMITTED'
   },
   {
     id: 'ACC-LOG-006',
-    practitionerName: 'Dawie van der Merwe, CA(SA)',
+    practitionerName: 'Sample Auditor B (Simulated)',
     timestamp: '2026-10-12T14:16:00Z',
     action: 'ATTEMPT_VIEW_PII',
     resource: 'Directors SA ID & FICA Documents',
-    ipAddress: '105.22.119.42 (Stellenbosch, CPT)',
+    ipAddress: '127.0.0.1 (Sandbox Simulation)',
     status: 'BLOCKED_SCOPE' // Blocked because canViewProfileAndFica is false
   }
 ];

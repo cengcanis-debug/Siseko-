@@ -42,6 +42,8 @@ import {
   calculateHaversineDistance
 } from '../utils/sarsLogbook';
 import { downloadBlobFile } from '../utils/systemBridge';
+import { maskCompanyTaxRef } from '../utils/popiaMasking';
+import { isSandboxEnvironment } from '../utils/envConfig';
 
 export interface TripLogEntry {
   id: string;
@@ -1006,24 +1008,25 @@ export const TravelLogbookCalculator: React.FC<TravelLogbookCalculatorProps> = (
       petrol_invoice_amount: t.petrolAmount
     }));
 
+    const isSandbox = isSandboxEnvironment();
     const processed = processGPSTracks(gpsInputs);
-    const submissionRef = `SARS-BRS-LOG-${Date.now().toString(36).toUpperCase()}`;
+    const submissionRef = `SIM-BRS-LOG-${Date.now().toString(36).toUpperCase()}`;
     const csvContent = generateSARSLogbookCSV(processed.trips, processed.summary, {
       submissionReference: submissionRef,
-      taxpayerReferenceNumber: profile?.sarsTaxNumber || '9304318273',
+      taxpayerReferenceNumber: maskCompanyTaxRef(profile?.sarsTaxNumber || '9304318273', isSandbox),
       userId: 'USR-FINTECH-AUTH',
       userRole: currentUserRole,
-      calculationLogicSummary: `Section 8(1)(b) deemed cost rate of R${totalRatePerKm.toFixed(2)}/km across ${businessKmLogged.toLocaleString()} km business travel against verified logbook.`
+      calculationLogicSummary: `Section 8(1)(b) deemed cost rate of R${totalRatePerKm.toFixed(2)}/km across ${businessKmLogged.toLocaleString()} km business travel against simulated logbook.`
     });
 
     downloadBlobFile(
-      `SARS_Logbook_BRS_${submissionRef}_${vehicleRegistration.replace(/\s+/g, '_')}.csv`,
+      `${isSandbox ? 'SANDBOX_ONLY_' : ''}Travel_Logbook_BRS_${submissionRef}_${vehicleRegistration.replace(/\s+/g, '_')}.csv`,
       csvContent,
       'text/csv;charset=utf-8;'
     );
 
-    addAuditLog('LOGBOOK_CSV_EXPORTED', `Exported SARS Travel Logbook CSV (${submissionRef}) with ${trips.length} entries.`);
-    showBanner(`📥 Official SARS Travel Logbook CSV (${submissionRef}) downloaded!`);
+    addAuditLog('LOGBOOK_CSV_EXPORTED', `Exported simulated Travel Logbook CSV (${submissionRef}) with ${trips.length} entries.`);
+    showBanner(`📥 Simulated Travel Logbook CSV (${submissionRef}) downloaded!`);
   };
 
   return (

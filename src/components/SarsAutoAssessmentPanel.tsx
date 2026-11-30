@@ -32,6 +32,8 @@ import {
 import { buildSimulatedAutoAssessment } from '../utils/sarsAutoAssessmentEngine';
 import { formatZAR } from '../utils/taxCalculations';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
+import { maskCompanyTaxRef } from '../utils/popiaMasking';
+import { isSandboxEnvironment, SANDBOX_SIMULATION_BADGE, SANDBOX_DRAFT_DISCLAIMER, SANDBOX_SYSTEM_SIM_DISCLAIMER, SANDBOX_EXPORT_FOOTER } from '../utils/envConfig';
 
 interface SarsAutoAssessmentPanelProps {
   profile: UserTaxProfile;
@@ -95,14 +97,19 @@ export const SarsAutoAssessmentPanel: React.FC<SarsAutoAssessmentPanelProps> = (
       return;
     }
 
+    const isSandbox = isSandboxEnvironment();
     const efilingPayload = {
       "@context": "https://www.sars.gov.za/schemas/efiling/itr12/v2026.1",
+      "simulation": isSandbox,
+      "simulationBadge": isSandbox ? SANDBOX_SIMULATION_BADGE : undefined,
+      "draftDisclaimer": isSandbox ? SANDBOX_DRAFT_DISCLAIMER : SANDBOX_SYSTEM_SIM_DISCLAIMER,
+      "status": "SIMULATED_DRAFT_NOT_LODGED",
       "assessmentNoticeNumber": dossier.assessmentNoticeNumber,
       "taxYear": "2026",
       "generatedDate": new Date().toISOString(),
       "taxpayer": {
         "name": dossier.taxpayerName,
-        "taxReferenceNumber": dossier.taxReferenceNumber,
+        "taxReferenceNumber": maskCompanyTaxRef(dossier.taxReferenceNumber, isSandbox),
         "entityType": profile.entityType
       },
       "sarsAutoAssessmentOriginal": {
@@ -133,17 +140,18 @@ export const SarsAutoAssessmentPanel: React.FC<SarsAutoAssessmentPanelProps> = (
         "algorithm": "SHA-256",
         "hash": "b8f2c0199e4d6a59910e53a299bb80192a34fcb01980839e44bc601839a82910",
         "signerRole": currentUserRole
-      }
+      },
+      "exportFooter": SANDBOX_EXPORT_FOOTER
     };
 
     downloadBlobFile(
-      `SARS_ITR12_Amended_Dossier_${dossier.assessmentNoticeNumber}.json`,
+      `${isSandbox ? 'SANDBOX_ONLY_' : ''}ITR12_Amended_Draft_${dossier.assessmentNoticeNumber}.json`,
       JSON.stringify(efilingPayload, null, 2),
       'application/json;charset=utf-8'
     );
 
-    addAuditLog('AUTO_ASSESSMENT_DOSSIER_DOWNLOADED', `Downloaded cryptographic eFiling ITR12 submission dossier for notice #${dossier.assessmentNoticeNumber}.`, 'info');
-    showBanner('📥 Downloaded SARS eFiling Amended ITR12 Dossier (JSON-LD)!');
+    addAuditLog('AUTO_ASSESSMENT_DOSSIER_DOWNLOADED', `Downloaded simulated ITR12 draft dossier for notice #${dossier.assessmentNoticeNumber}.`, 'info');
+    showBanner('📥 Downloaded Simulated Amended ITR12 Draft Dossier (JSON-LD)!');
   };
 
   const handleDownloadAssessmentCsv = () => {
@@ -152,17 +160,19 @@ export const SarsAutoAssessmentPanel: React.FC<SarsAutoAssessmentPanelProps> = (
       return;
     }
 
+    const isSandbox = isSandboxEnvironment();
     const timestamp = new Date().toISOString();
-    const submissionRef = generateSubmissionRef('SARS-ASSESS');
+    const submissionRef = generateSubmissionRef('SIM-ASSESS');
     const headers = [
+      ...(isSandbox ? [`# ${SANDBOX_SIMULATION_BADGE}`, `# ${SANDBOX_DRAFT_DISCLAIMER}`] : []),
       '# =====================================================================',
-      '# REPUBLIC OF SOUTH AFRICA - SOUTH AFRICAN REVENUE SERVICE',
-      '# AUTO-ASSESSMENT VS. ACTUAL ITR12 RETURN RECONCILIATION SCHEDULE',
+      '# REPUBLIC OF SOUTH AFRICA - AUTO-ASSESSMENT SIMULATION SCHEDULE (DRAFT)',
       `# SUBMISSION REFERENCE: ${submissionRef}`,
       `# NOTICE NUMBER: ${dossier.assessmentNoticeNumber}`,
-      `# TAXPAYER: ${dossier.taxpayerName} [Tax Ref: ${dossier.taxReferenceNumber}]`,
+      `# TAXPAYER: ${dossier.taxpayerName} [Tax Ref: ${maskCompanyTaxRef(dossier.taxReferenceNumber, isSandbox)}]`,
       `# EXPORT TIMESTAMP: ${timestamp}`,
-      `# ADDITIONAL REFUND SECURED: ${dossier.refundDiscrepancyZAR}`,
+      `# ADDITIONAL REFUND MODELLED: ${dossier.refundDiscrepancyZAR}`,
+      `# DISCLAIMER: ${SANDBOX_SYSTEM_SIM_DISCLAIMER}`,
       '# =====================================================================',
       '',
       'ASSESSMENT_METRIC,SARS_AUTO_ASSESSED_ZAR,TRUE_ACTUAL_ZAR,VARIANCE_ZAR',
@@ -180,11 +190,11 @@ export const SarsAutoAssessmentPanel: React.FC<SarsAutoAssessmentPanelProps> = (
       )
     ];
 
-    const csvContent = headers.join('\n');
-    downloadBlobFile(`SARS_AutoAssessment_Recon_${submissionRef}.csv`, csvContent, 'text/csv;charset=utf-8;');
+    const csvContent = [...headers, ...(isSandbox ? ['', `# ${SANDBOX_EXPORT_FOOTER}`] : [])].join('\n');
+    downloadBlobFile(`${isSandbox ? 'SANDBOX_ONLY_' : ''}AutoAssessment_Recon_Draft_${submissionRef}.csv`, csvContent, 'text/csv;charset=utf-8;');
 
-    addAuditLog('ASSESSMENT_RECON_EXPORTED', `Exported Auto-Assessment Reconciliation CSV for notice #${dossier.assessmentNoticeNumber}. Additional refund secured: ${formatZAR(dossier.refundDiscrepancyZAR)}.`, 'info');
-    showBanner(`📥 Assessment Reconciliation Schedule (${submissionRef}) downloaded!`);
+    addAuditLog('ASSESSMENT_RECON_EXPORTED', `Exported simulated Auto-Assessment Reconciliation CSV for notice #${dossier.assessmentNoticeNumber}. Additional refund modelled: ${formatZAR(dossier.refundDiscrepancyZAR)}.`, 'info');
+    showBanner(`📥 Simulated Assessment Reconciliation Schedule (${submissionRef}) downloaded!`);
   };
 
   // 1. REJECT & SUBMIT EDITED ITR12 RETURN
@@ -907,7 +917,7 @@ export const SarsAutoAssessmentPanel: React.FC<SarsAutoAssessmentPanelProps> = (
                   </div>
                   <div className="flex justify-between text-slate-400">
                     <span>Taxpayer Reference:</span>
-                    <span className="text-cyan-300 font-bold">{dossier.taxReferenceNumber}</span>
+                    <span className="text-cyan-300 font-bold">{maskCompanyTaxRef(dossier.taxReferenceNumber, isSandboxEnvironment())}</span>
                   </div>
                   <div className="flex justify-between text-slate-400">
                     <span>Omitted Deductions Packaged:</span>

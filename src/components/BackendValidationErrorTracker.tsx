@@ -26,6 +26,8 @@ import {
 } from 'lucide-react';
 import { RoleType } from '../types';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
+import { isSandboxEnvironment, SANDBOX_FILE_PREFIX, SANDBOX_SIMULATION_BADGE } from '../utils/envConfig';
+import { maskCompanyTaxRef } from '../utils/popiaMasking';
 
 export interface BackendValidationError {
   id: string;
@@ -71,7 +73,7 @@ export const BackendValidationErrorTracker: React.FC<BackendValidationErrorTrack
       errorMessage: "Element 'solarCocCertificateChecksum' cannot be null when claiming > R500,000 under Section 12BA super-allowance.",
       failedField: 'payload.schedules.s12BA.cocChecksum',
       payloadSnippet: JSON.stringify({
-        taxpayerRef: "9304318273",
+        taxpayerRef: maskCompanyTaxRef("9304318273", isSandboxEnvironment()),
         taxYear: 2026,
         solarPanelsCost: 450000,
         inverterCost: 150000,
@@ -166,7 +168,7 @@ export const BackendValidationErrorTracker: React.FC<BackendValidationErrorTrack
       failedField: 'it3dCertificates[0].deductibleSection18AAmount',
       payloadSnippet: JSON.stringify({
         pboNumber: "930048123",
-        donorTaxNumber: "9304318273",
+        donorTaxNumber: maskCompanyTaxRef("9304318273", isSandboxEnvironment()),
         totalDonationAmountZAR: 150000,
         taxableIncomeZAR: 850000,
         s18AMaxAllowableZAR: 85000,
@@ -339,10 +341,12 @@ export const BackendValidationErrorTracker: React.FC<BackendValidationErrorTrack
     }
 
     const ref = generateSubmissionRef('SARS-ERRORS');
+    const isSandbox = isSandboxEnvironment();
     const headers = [
+      ...(isSandbox ? [`# ${SANDBOX_SIMULATION_BADGE}`] : []),
       '# =====================================================================',
-      '# REPUBLIC OF SOUTH AFRICA • SOUTH AFRICAN REVENUE SERVICE',
-      '# SARS SENTINEL BACKEND VALIDATION FAULT AUDIT REPORT',
+      '# REPUBLIC OF SOUTH AFRICA • SIMULATED DIAGNOSTIC DIAGNOSTICS REPORT',
+      '# SENTINEL BACKEND VALIDATION FAULT AUDIT REPORT (SIMULATION)',
       `# REFERENCE: ${ref}`,
       `# EXPORT TIMESTAMP: ${new Date().toISOString()}`,
       `# TOTAL ERRORS: ${errors.length}`,
@@ -365,7 +369,8 @@ export const BackendValidationErrorTracker: React.FC<BackendValidationErrorTrack
     ]);
 
     const csvContent = [...headers, ...rows.map(r => r.join(','))].join('\n');
-    downloadBlobFile(`sars_sentinel_validation_errors_${ref}.csv`, csvContent, 'text/csv;charset=utf-8;');
+    const filePrefix = isSandbox ? SANDBOX_FILE_PREFIX : '';
+    downloadBlobFile(`${filePrefix}sars_sentinel_validation_errors_${ref}.csv`, csvContent, 'text/csv;charset=utf-8;');
     addAuditLog('VALIDATION_ERRORS_EXPORTED', `Exported Sentinel validation error diagnostics (${ref}, ${errors.length} records).`, 'info');
     showBanner(`📊 Downloaded validation error report as CSV (${ref})!`);
   };

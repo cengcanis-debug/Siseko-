@@ -12,6 +12,14 @@ import {
 } from 'lucide-react';
 import { UserTaxProfile, TaxCycleSnapshot, RoleType } from '../types';
 import { downloadBlobFile } from '../utils/systemBridge';
+import { maskCompanyTaxRef } from '../utils/popiaMasking';
+import {
+  isSandboxEnvironment,
+  SANDBOX_SIMULATION_BADGE,
+  SANDBOX_DRAFT_DISCLAIMER,
+  SANDBOX_SYSTEM_SIM_DISCLAIMER,
+  SANDBOX_EXPORT_FOOTER
+} from '../utils/envConfig';
 
 interface AfsStatementsDrafterProps {
   profile: UserTaxProfile;
@@ -76,16 +84,18 @@ export const AfsStatementsDrafter: React.FC<AfsStatementsDrafterProps> = ({
       return;
     }
 
+    const isSandbox = isSandboxEnvironment();
     const timestamp = new Date().toISOString();
-    const submissionRef = `SARS-AFS-COMPLIANCE-${Date.now().toString(36).toUpperCase()}`;
+    const submissionRef = `SIM-AFS-DRAFT-${Date.now().toString(36).toUpperCase()}`;
     const companyName = profile.name || 'Ilitha Fintech Operations (Pty) Ltd';
-    const taxNumber = profile.sarsTaxNumber || '9304318273';
+    const taxNumber = maskCompanyTaxRef(profile.sarsTaxNumber || '9304318273', isSandbox);
     const netProfit = (liveSnapshot.grossIncome || 0) - (liveSnapshot.operatingExpenses || 0);
 
     const content = [
+      ...(isSandbox ? [SANDBOX_SIMULATION_BADGE, SANDBOX_DRAFT_DISCLAIMER, ''] : []),
       '=========================================================================',
       'REPUBLIC OF SOUTH AFRICA - COMPANIES ACT 71 OF 2008 & TAA 28 OF 2011',
-      'ANNUAL FINANCIAL STATEMENTS & STATUTORY TAX PACK',
+      'ANNUAL FINANCIAL STATEMENTS & TAX COMPUTATION (SIMULATED / DRAFT)',
       `SUBMISSION REFERENCE: ${submissionRef}`,
       `REPORTING FRAMEWORK: ${accountingFramework}`,
       `ENTITY NAME: ${companyName}`,
@@ -93,43 +103,43 @@ export const AfsStatementsDrafter: React.FC<AfsStatementsDrafterProps> = ({
       `FINANCIAL YEAR END: 2026/2027 ASSESSMENT CYCLE`,
       '=========================================================================',
       '',
-      '1. STATEMENT OF COMPREHENSIVE INCOME (PROFIT & LOSS):',
+      '1. STATEMENT OF COMPREHENSIVE INCOME (PROFIT & LOSS - DRAFT):',
       `   Turnover (Revenue from Contracts with Customers): ${formatZAR(liveSnapshot.grossIncome || 0)}`,
       `   Cost of Sales & Operating Expenses: ${formatZAR(liveSnapshot.operatingExpenses || 0)}`,
       `   Net Operating Profit Before Tax: ${formatZAR(netProfit)}`,
       `   Estimated Corporate Income Tax (27%): ${formatZAR(liveSnapshot.netTaxLiabilityOrRefund || 0)}`,
       `   Retained Profit for Reinvestment: ${formatZAR(netProfit - (liveSnapshot.netTaxLiabilityOrRefund || 0))}`,
       '',
-      '2. TAX COMPUTATION & STATUTORY RECONCILIATION:',
+      '2. TAX COMPUTATION & STATUTORY RECONCILIATION (SIMULATED / DRAFT):',
       `   Gross Income per Section 1: ${formatZAR(liveSnapshot.grossIncome || 0)}`,
       `   Section 11(a) Deductions Incurred in Production of Income: ${formatZAR(liveSnapshot.operatingExpenses || 0)}`,
       `   Net Taxable Income Assessed: ${formatZAR(liveSnapshot.netTaxableIncome || 0)}`,
       `   Provisional Tax Balance: ${formatZAR(liveSnapshot.netTaxLiabilityOrRefund || 0)}`,
       '',
-      '3. STATUTORY DECLARATION & REPRESENTATIVE SIGN-OFF:',
+      '3. DRAFT DECLARATION & REPRESENTATIVE REVIEW:',
       `   Representative Taxpayer: ${signedRecord ? signedRecord.signerName : repName}`,
       `   Capacity / Designation: ${signedRecord ? signedRecord.designation : repTitle}`,
-      `   Sign-Off Status: ${signedRecord ? 'EXECUTED & SEALED' : 'DRAFT IN REVIEW'}`,
+      `   Sign-Off Status: ${signedRecord ? 'SIMULATED DRAFT REVIEWED' : 'DRAFT IN REVIEW'}`,
       `   Digital Timestamp: ${signedRecord ? signedRecord.timestamp : timestamp}`,
-      `   Cryptographic Verification Hash: ${signedRecord ? signedRecord.hash : 'PENDING FINAL SIGN-OFF'}`,
+      `   Simulation Hash: ${signedRecord ? signedRecord.hash : 'PENDING PRACTITIONER REVIEW'}`,
       '',
       '=========================================================================',
-      'DIGITAL CERTIFICATION: PRODUCED BY ZATAX COMPLIANCE ADVISOR AFS ENGINE',
-      'ACCORDANCE: IFRS FOR SMES & COMPANIES ACT SECTION 30'
+      SANDBOX_SYSTEM_SIM_DISCLAIMER,
+      SANDBOX_EXPORT_FOOTER
     ].join('\n');
 
     downloadBlobFile(
-      `AFS_Tax_Pack_${companyName.replace(/[^a-zA-Z0-9]/g, '_')}_${submissionRef}.txt`,
+      `${isSandbox ? 'SANDBOX_ONLY_' : ''}AFS_Tax_Pack_${companyName.replace(/[^a-zA-Z0-9]/g, '_')}_${submissionRef}.txt`,
       content,
       'text/plain;charset=utf-8;'
     );
 
     addAuditLog(
       'AFS_STATUTORY_PACK_DOWNLOADED',
-      `Exported full Annual Financial Statements statutory pack (${submissionRef}) for ${companyName}.`,
+      `Exported simulated Annual Financial Statements draft pack (${submissionRef}) for ${companyName}.`,
       'info'
     );
-    showBanner(`📥 Annual Financial Statements Pack (${submissionRef}) downloaded!`);
+    showBanner(`📥 Simulated AFS & Tax Draft Pack (${submissionRef}) downloaded!`);
   };
 
   return (
@@ -201,7 +211,7 @@ export const AfsStatementsDrafter: React.FC<AfsStatementsDrafterProps> = ({
             <div className="p-3.5 bg-emerald-950/30 border border-emerald-500/40 rounded-2xl space-y-2">
               <div className="flex items-center gap-2 text-emerald-300 text-xs font-bold">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                <span>Statutory Representative Sign-Off Certified</span>
+                <span>Simulated Representative Sign-Off Draft (Requires Practitioner Review)</span>
               </div>
               <div className="grid grid-cols-2 gap-2 text-[10.5px] font-mono text-white/70 bg-black/40 p-2.5 rounded-xl border border-white/5">
                 <div>
@@ -213,7 +223,7 @@ export const AfsStatementsDrafter: React.FC<AfsStatementsDrafterProps> = ({
                   <span className="text-emerald-300 font-bold">{signedRecord.timestamp}</span>
                 </div>
                 <div className="col-span-2 pt-1 border-t border-white/10">
-                  <span className="text-white/40 block text-[9px]">SHA-256 Digital Verification Hash</span>
+                  <span className="text-white/40 block text-[9px]">SHA-256 Simulation Hash</span>
                   <span className="text-emerald-400 font-bold">{signedRecord.hash}</span>
                 </div>
               </div>
@@ -226,7 +236,7 @@ export const AfsStatementsDrafter: React.FC<AfsStatementsDrafterProps> = ({
                   id="download-afs-pack-btn"
                 >
                   <Download className="w-4 h-4" />
-                  <span>Download Certified AFS & Tax Pack (Companies Act §30)</span>
+                  <span>Download Simulated AFS & Tax Draft Pack (Companies Act §30)</span>
                 </button>
               </div>
             </div>

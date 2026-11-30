@@ -62,6 +62,14 @@ import {
   initialPractitionerAccessLogs
 } from '../data/taxProfessionalData';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
+import { maskCompanyTaxRef, maskVatNumber } from '../utils/popiaMasking';
+import {
+  SANDBOX_SIMULATION_BADGE,
+  SANDBOX_DRAFT_DISCLAIMER,
+  SANDBOX_SYSTEM_SIM_DISCLAIMER,
+  SANDBOX_EXPORT_FOOTER,
+  isSandboxEnvironment
+} from '../utils/envConfig';
 
 interface TaxProfessionalConnectProps {
   profile: UserTaxProfile;
@@ -504,7 +512,7 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
       practitionerName: activePractitioner.practitionerName,
       sarsPrNumber: activePractitioner.sarsPrNumber,
       signedAt: new Date().toISOString(),
-      opinionSummary: `Formal statutory opinion executed under Section 240 of the TAA. All corroborating documents meet evidentiary standards for Rule 7 ADR1 lodgement.`,
+      opinionSummary: `${SANDBOX_SYSTEM_SIM_DISCLAIMER}. Evidentiary checklist draft prepared for practitioner review before formal TAA Section 240 sign-off.`,
       referenceHash: stampHash
     };
 
@@ -519,14 +527,14 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
       return t;
     }));
 
-    // Post an automated practitioner sign-off message in the thread
+    // Post an automated practitioner draft simulation message in the thread
     const stampMsg: AdvisoryMessage = {
       id: `MSG-STAMP-${Date.now()}`,
       threadId,
       senderRole: 'Practitioner',
       senderName: activePractitioner.practitionerName,
       timestamp: new Date().toISOString(),
-      message: `⭐ FORMAL PRACTITIONER SIGN-OFF ISSUED ⭐\n\nPractitioner: ${activePractitioner.practitionerName}\nSARS PR Number: ${activePractitioner.sarsPrNumber} (${activePractitioner.professionalBody})\nCryptographic Verification Hash: ${stampHash}\n\nAll attached evidence and Rule 7 legal grounds have been certified. The objection package is authorized for submission to SARS.`,
+      message: `DRAFT SIMULATION REVIEW LOG\n\nReviewer Profile: ${activePractitioner.practitionerName} (${activePractitioner.sarsPrNumber})\nNotice: ${SANDBOX_SYSTEM_SIM_DISCLAIMER}\nVerification Hash: ${stampHash}\n\nNot a filed objection or formal practitioner opinion until signed off externally.`,
       isEncrypted: true,
       encryptionAlgorithm: 'AES-256-GCM / Ephemeral Key'
     };
@@ -614,35 +622,40 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
     ].join('\r\n');
 
     downloadBlobFile(
+      `SANDBOX_ONLY_Consultation_${consultation.id}_${consultation.date}.ics`,
       icsContent,
-      `Consultation_${consultation.id}_${consultation.date}.ics`,
-      'text/calendar'
+      'text/calendar;charset=utf-8'
     );
-    showBanner('Downloaded .ICS Calendar file for Outlook & Google Calendar');
+    showBanner('Downloaded SANDBOX_ONLY .ICS Calendar file');
   };
 
-  // Download SARS Mandate / Power of Attorney Document
+  // Download Draft Mandate / Power of Attorney Worksheet (masked in sandbox)
   const handleDownloadSarsMandate = (practitioner: TaxPractitionerInvite) => {
-    const ref = practitioner.mandateReference || `POA-SARS-${Date.now().toString().slice(-6)}`;
+    const isSandbox = isSandboxEnvironment();
+    const ref = practitioner.mandateReference || `POA-DRAFT-${Date.now().toString().slice(-6)}`;
+    const maskedTaxRef = maskCompanyTaxRef(profile.sarsTaxNumber || '9304318273', isSandbox);
+    const maskedVat = maskVatNumber(profile.vatNumber || '4910284910', isSandbox);
     const mandateDoc = [
+      SANDBOX_SIMULATION_BADGE,
+      SANDBOX_DRAFT_DISCLAIMER,
       '========================================================================================',
-      'SPECIAL POWER OF ATTORNEY / PRACTITIONER APPOINTMENT MANDATE',
+      'DRAFT PRACTITIONER APPOINTMENT MANDATE WORKSHEET (SIMULATED)',
       'In Terms of Section 240 of the Tax Administration Act 28 of 2011 (TAA)',
       '========================================================================================',
       '',
       `MANDATE REFERENCE : ${ref}`,
-      `DATE OF EXECUTION : ${new Date().toLocaleDateString('en-ZA', { year: 'numeric', month: 'long', day: 'numeric' })}`,
+      `DATE GENERATED    : ${new Date().toLocaleDateString('en-ZA', { year: 'numeric', month: 'long', day: 'numeric' })}`,
       `TAXPAYER NAME     : ${profile.name}`,
       `ENTITY TYPE       : ${profile.entityType}`,
-      `SARS TAX REF NO   : ${profile.sarsTaxNumber || '9304318273'}`,
-      `VAT NUMBER        : ${profile.vatNumber || '4010294821'}`,
+      `SARS TAX REF NO   : ${maskedTaxRef}`,
+      `VAT NUMBER        : ${maskedVat}`,
       `FICA STATUS       : ${profile.ficaStatus || 'Verified'}`,
       '',
-      'APPOINTED REGISTERED TAX PRACTITIONER:',
+      'DESIGNATED REVIEWER PROFILE (SIMULATED SAMPLE):',
       `PRACTITIONER NAME : ${practitioner.practitionerName}`,
       `FIRM NAME         : ${practitioner.firmName}`,
-      `SARS PR NUMBER    : ${practitioner.sarsPrNumber}`,
-      `CONTROLLING BODY  : ${practitioner.professionalBody} (Recognized under Section 240A of the TAA)`,
+      `REFERENCE         : ${practitioner.sarsPrNumber}`,
+      `CONTROLLING BODY  : ${practitioner.professionalBody} (Requires Independent Verification)`,
       `EMAIL ADDRESS     : ${practitioner.practitionerEmail}`,
       '',
       'AUTHORIZED STATUTORY ACCESS SCOPES:',
@@ -653,24 +666,24 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
       `5. Statutory Concessions (§12BA, §24J, SBC)    : ${practitioner.permissions.canViewTaxShieldSimulations ? 'GRANTED' : 'DENIED'}`,
       `6. Data Minimization / Masking Level           : ${practitioner.permissions.dataMaskingLevel}`,
       '',
-      'TERMS OF MANDATE:',
-      '1. The taxpayer hereby authorizes the registered tax practitioner to access and audit tax data.',
+      'TERMS OF MANDATE (DRAFT):',
+      '1. Subject to external practitioner verification and written execution.',
       '2. All data transmitted through the ZAtax platform is encrypted with client-side ephemeral keys.',
-      '3. In accordance with POPIA Section 19, the practitioner agrees to maintain strict confidentiality.',
+      '3. In accordance with POPIA Section 19, strict confidentiality applies.',
       '4. This mandate may be revoked at any instant via the platform Emergency Kill Switch.',
       '',
-      'DIGITALLY EXECUTED VIA ZATAX COMPLIANCE COMPANION',
-      `TAXPAYER SIGNATURE : V Zenzile [DIRECTOR - OTP VERIFIED ${new Date().toISOString()}]`,
-      `PRACTITIONER STAMP : ${practitioner.sarsPrNumber} [DIGITALLY ACCEPTED]`,
-      '========================================================================================'
+      SANDBOX_SYSTEM_SIM_DISCLAIMER,
+      `WORKSHEET REFERENCE : ${practitioner.sarsPrNumber} [DRAFT SIMULATION]`,
+      '========================================================================================',
+      SANDBOX_EXPORT_FOOTER
     ].join('\n');
 
     downloadBlobFile(
+      `SANDBOX_ONLY_Mandate_Draft_${practitioner.sarsPrNumber}_${ref}.txt`,
       mandateDoc,
-      `SARS_Mandate_POA_${practitioner.sarsPrNumber}_${ref}.txt`,
-      'text/plain'
+      'text/plain;charset=utf-8;'
     );
-    showBanner(`Generated Section 240 TAA Power of Attorney Mandate (${ref})`);
+    showBanner(`Generated SANDBOX_ONLY Draft Mandate Worksheet (${ref})`);
   };
 
   // Launch Simulated Video Room
@@ -1843,7 +1856,7 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
                     required
                     value={inviteForm.name}
                     onChange={(e) => setInviteForm({ ...inviteForm, name: e.target.value })}
-                    placeholder="e.g. Adv. Nomvula Sithole"
+                    placeholder="e.g. Tax Reviewer Name"
                     className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-400"
                   />
                 </div>
@@ -1869,7 +1882,7 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
                     required
                     value={inviteForm.sarsPr}
                     onChange={(e) => setInviteForm({ ...inviteForm, sarsPr: e.target.value })}
-                    placeholder="e.g. PR-0089421"
+                    placeholder="e.g. PR-SIM-0001"
                     className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono placeholder-slate-500 focus:outline-none focus:border-emerald-400"
                   />
                 </div>
@@ -2341,10 +2354,10 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
 
                 <div className="text-center my-auto py-2">
                   <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-purple-500/20 border-2 border-purple-400/50 mx-auto flex items-center justify-center text-purple-300 font-bold text-xl shadow-lg ring-4 ring-purple-500/10 animate-pulse">
-                    NS
+                    REV
                   </div>
-                  <p className="text-xs sm:text-sm text-slate-200 font-bold mt-2 truncate px-2">Adv. Nomvula Sithole, CTA(SA)</p>
-                  <p className="text-[10px] text-slate-400 font-mono">SAIT PR-0089421 • High-Def Encrypted Audio</p>
+                  <p className="text-xs sm:text-sm text-slate-200 font-bold mt-2 truncate px-2">{activeVideoBooking.practitionerName}</p>
+                  <p className="text-[10px] text-amber-300/90 font-mono">System-generated simulation - requires practitioner review</p>
                 </div>
 
                 <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono pt-1 border-t border-white/5">

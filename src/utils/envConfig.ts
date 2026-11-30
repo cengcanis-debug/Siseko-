@@ -11,6 +11,13 @@ export const GOVTECH_ISOLATED_TARGET = 'sars-edi-gateway.govtech.internal';
 export const SANDBOX_SIMULATION_BADGE = 'SANDBOX SIMULATION - NOT LODGED WITH SARS';
 export const SANDBOX_MASKED_BADGE = 'SANDBOX - IDENTIFIERS MASKED';
 export const SANDBOX_SUPPORT_EMAIL = 'support@ilithafintech.co.za';
+export const SANDBOX_DRAFT_DISCLAIMER =
+  'DRAFT - SIMULATION ONLY - NOT A FILED OBJECTION OR ADVISORY OPINION - REQUIRES PRACTITIONER SIGN-OFF BEFORE USE';
+export const SANDBOX_SYSTEM_SIM_DISCLAIMER = 'System-generated simulation - requires practitioner review';
+export const ISV_FULL_DETAILS_WARNING = 'FULL DETAILS - DO NOT SCREENSHOT OR SHARE';
+export const SANDBOX_FILE_PREFIX = 'SANDBOX_ONLY_';
+export const SANDBOX_EXPORT_FOOTER = 'File Name Prefix: SANDBOX_ONLY_';
+export const SANDBOX_MODAL_WARNING = 'This will NOT file with SARS. Sandbox only.';
 
 export function isSandboxEnvironment(gatewayMode?: string): boolean {
   if (gatewayMode === 'PRODUCTION_LIVE' || gatewayMode === 'Production Live') {

@@ -145,14 +145,15 @@ export const SarsIt3dIngestionModal: React.FC<SarsIt3dIngestionModalProps> = ({
   };
 
   const handleDownloadFlatFile = () => {
-    const targetFilename = filenameText.trim() || SAMPLE_IT3D_FILENAME;
+    const rawName = filenameText.trim() || SAMPLE_IT3D_FILENAME;
+    const targetFilename = rawName.startsWith('SANDBOX_ONLY_') ? rawName : `SANDBOX_ONLY_${rawName}`;
     downloadBlobFile(targetFilename, payloadText, 'text/plain;charset=utf-8;');
     addAuditLog(
       'SARS_IT3D_FILE_EXPORTED',
-      `User ${currentUserRole} downloaded SARS IT3(d) flat file as ${targetFilename} (${payloadText.length} bytes)`,
+      `User ${currentUserRole} downloaded simulated IT3(d) flat file as ${targetFilename} (${payloadText.length} bytes)`,
       'info'
     );
-    showBanner(`📥 Downloaded SARS flat-file as '${targetFilename}'`);
+    showBanner(`📥 Downloaded simulated flat-file as '${targetFilename}'`);
   };
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {

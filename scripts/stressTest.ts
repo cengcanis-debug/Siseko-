@@ -29,10 +29,25 @@ import {
   maskVatNumber,
   maskCompanyTaxRef,
   maskPayeNumber,
+  maskSdlNumber,
+  maskUifNumber,
+  maskSandboxBankAccount,
+  maskEmployeeIdNumber,
+  maskEmployeeExportName,
+  redactSandboxTextIdentifiers,
   sanitizeSandboxEmail
 } from '../src/utils/popiaMasking';
 import { validateCipcRegistrationNumber, validateSarsTaxReferenceNumber } from '../src/utils/formatValidation';
-import { DEFAULT_TAX_RULES, generateLiveTaxSnapshot, calculateSANormalTax, formatZAR } from '../src/utils/taxCalculations';
+import {
+  DEFAULT_TAX_RULES,
+  DEFAULT_VAT201_INPUTS,
+  calculateVat201Totals,
+  calculateEmp501Totals,
+  generateLiveTaxSnapshot,
+  calculateSANormalTax,
+  formatZAR
+} from '../src/utils/taxCalculations';
+import { initialEmp201MonthlyRecords, initialIrp5Certificates } from '../src/data/emp501Data';
 import { RoleType, UserTaxProfile, TaxTransaction, InvoiceRecord, PendingBankTransaction, CategorizationRule } from '../src/types';
 import { 
   suggestCategoryForPendingTransaction, 
@@ -626,8 +641,11 @@ recordTest('AI_STATUTORY_DEDUCTIONS', 'Section 11(a), 8(1)(b), 11(e), 18A caps a
 // ---------------------------------------------------------------------------
 console.log('▶ [10/24] Executing Automated Integrated System & Zero-Overlap Pipeline Checks...');
 recordTest('AUTOMATED_INTEGRATED_SYSTEM', 'Cross-module sync, zero duplicate entries & unified pipeline integrity', () => {
-  // Test 1: Single Source of Truth - OCR Invoice updates Box 14/15 with no duplicate ledger entry
-  const baseVatInput = 88950;
+  // Test 1: Single Source of Truth - Canonical VAT201 engine + OCR Invoice delta
+  const baselineVat = calculateVat201Totals(DEFAULT_VAT201_INPUTS);
+  if (baselineVat.totalOutputTax !== 127500 || baselineVat.totalInputTax !== 93950 || baselineVat.netVatPayableOrRefund !== 33550) {
+    throw new Error(`Expected canonical VAT201 127,500 - 93,950 = 33,550, got ${baselineVat.totalOutputTax} - ${baselineVat.totalInputTax} = ${baselineVat.netVatPayableOrRefund}`);
+  }
   const ocrInvoice = {
     id: 'INV-SCAN-2026-882',
     invoiceNumber: 'MK-98214',
@@ -635,9 +653,12 @@ recordTest('AUTOMATED_INTEGRATED_SYSTEM', 'Cross-module sync, zero duplicate ent
     category: 'Equipment',
     vatCompliant: true
   };
-  const updatedVatInput = baseVatInput + ocrInvoice.vatAmount;
-  if (updatedVatInput !== 90825) {
-    throw new Error(`Expected synchronized VAT Input R90,825, got R${updatedVatInput}`);
+  const updatedVat = calculateVat201Totals({
+    ...DEFAULT_VAT201_INPUTS,
+    inputCapitalGoods: DEFAULT_VAT201_INPUTS.inputCapitalGoods + ocrInvoice.vatAmount
+  });
+  if (updatedVat.totalInputTax !== 95825 || updatedVat.netVatPayableOrRefund !== 31675) {
+    throw new Error(`Expected synchronized VAT Input R95,825 / Net R31,675, got Input R${updatedVat.totalInputTax} / Net R${updatedVat.netVatPayableOrRefund}`);
   }
 
   // Test 2: Zero Overlap Disallowance Detection (Source Code 4015)
@@ -717,10 +738,10 @@ recordTest('AUTOMATED_INTEGRATED_SYSTEM', 'Cross-module sync, zero duplicate ent
 // ---------------------------------------------------------------------------
 console.log('▶ [11/24] Executing Tax Professional Connect & Section 240 TAA Permission Tests...');
 recordTest('TAX_PROFESSIONAL_CONNECT', 'Granular permission enforcement, emergency kill switch & advisory integrity', () => {
-  // Test 1: Verified Practitioner Credential Structure
+  // Test 1: Simulated Practitioner Invite Credential Structure (Zero Fabricated Persona Claims)
   const practitioner = {
-    name: 'Adv. Nomvula Sithole, CTA(SA)',
-    sarsPrNumber: 'PR-0089421',
+    name: 'Simulated Tax Reviewer (Section 240 Template)',
+    sarsPrNumber: 'PR-SIM-0001',
     controllingBody: 'SAIT',
     isRecognized: true
   };
@@ -786,54 +807,31 @@ recordTest('TAX_PROFESSIONAL_CONNECT', 'Granular permission enforcement, emergen
 // ---------------------------------------------------------------------------
 console.log('▶ [12/24] Executing SARS Interim EMP501 Reconciliation & BRS Balancing Tests...');
 recordTest('EMP501_INTERIM_RECONCILIATION', 'Zero-variance reconciliation, IRP5 certificate tax matching, and role authorization', () => {
-  // Test 1: 6-Month EMP201 Declarations vs Payments Made
-  const monthlyRecords = [
-    { month: '2026-03', paye: 40200, sdl: 3800, uif: 3800, eti: 11500, paid: 36300 },
-    { month: '2026-04', paye: 40200, sdl: 3800, uif: 3800, eti: 11500, paid: 36300 },
-    { month: '2026-05', paye: 40200, sdl: 3800, uif: 3800, eti: 11500, paid: 36300 },
-    { month: '2026-06', paye: 40400, sdl: 3850, uif: 3850, eti: 12000, paid: 36100 },
-    { month: '2026-07', paye: 40300, sdl: 3850, uif: 3850, eti: 11800, paid: 36200 },
-    { month: '2026-08', paye: 40300, sdl: 3835, uif: 3835, eti: 11900, paid: 36070 }
-  ];
+  // Test 1: 6-Month Canonical EMP201 Declarations vs Payments Made (Period 202608)
+  const emp501 = calculateEmp501Totals(initialEmp201MonthlyRecords, initialIrp5Certificates);
 
-  const totalPaye = monthlyRecords.reduce((acc, m) => acc + m.paye, 0);
-  const totalSdl = monthlyRecords.reduce((acc, m) => acc + m.sdl, 0);
-  const totalUif = monthlyRecords.reduce((acc, m) => acc + m.uif, 0);
-  const totalEti = monthlyRecords.reduce((acc, m) => acc + m.eti, 0);
-  const netLiability = totalPaye + totalSdl + totalUif - totalEti;
-  const totalPaid = monthlyRecords.reduce((acc, m) => acc + m.paid, 0);
-
-  if (totalPaye !== 241600) {
-    throw new Error(`Expected declared PAYE of R241,600, got R${totalPaye}`);
+  if (emp501.totalPaye !== 241600) {
+    throw new Error(`Expected declared PAYE of R241,600, got R${emp501.totalPaye}`);
   }
-  if (totalEti !== 70200) {
-    throw new Error(`Expected claimed ETI of R70,200, got R${totalEti}`);
+  if (emp501.totalSdl !== 11390 || emp501.totalUif !== 22780) {
+    throw new Error(`Expected canonical SDL R11,390 / UIF R22,780, got SDL R${emp501.totalSdl} / UIF R${emp501.totalUif}`);
   }
-  if (netLiability !== 217270) {
-    throw new Error(`Expected net liability of R217,270, got R${netLiability}`);
+  if (emp501.totalEti !== 58500) {
+    throw new Error(`Expected canonical claimed ETI of R58,500, got R${emp501.totalEti}`);
   }
-  if (totalPaid !== 217270) {
-    throw new Error(`Expected total payments of R217,270, got R${totalPaid}`);
+  if (emp501.netLiability !== 217270) {
+    throw new Error(`Expected net liability of R217,270, got R${emp501.netLiability}`);
   }
-
-  const paymentVariance = netLiability - totalPaid;
-  if (paymentVariance !== 0) {
-    throw new Error(`SARS BRS Rule 3.4.1 broken: Non-zero payment variance of R${paymentVariance}`);
+  if (emp501.totalPayments !== 217270) {
+    throw new Error(`Expected total payments of R217,270, got R${emp501.totalPayments}`);
+  }
+  if (emp501.paymentVariance !== 0 || !emp501.isBalanced) {
+    throw new Error(`SARS BRS Rule 3.4.1 broken: Non-zero payment variance of R${emp501.paymentVariance}`);
   }
 
   // Test 2: IRP5 Tax Certificates Match Declared PAYE Code 4102
-  const certificates = [
-    { cert: 'IRP5-2026-001', name: 'Sipho Ndlovu', gross: 270000, paye: 74200, eti: 0 },
-    { cert: 'IRP5-2026-002', name: 'Lindiwe Khumalo', gross: 210000, paye: 51600, eti: 0 },
-    { cert: 'IRP5-2026-003', name: 'Tshepo Mokoena', gross: 168000, paye: 37400, eti: 0 },
-    { cert: 'IRP5-2026-004', name: 'Ayesha Patel', gross: 144000, paye: 29800, eti: 0 },
-    { cert: 'IRP5-2026-005', name: 'Kgothatso Dlamini', gross: 42000, paye: 4800, eti: 9000 },
-    { cert: 'IRP5-2026-006', name: 'Nthabiseng Molefe', gross: 39000, paye: 43800, eti: 9000 }
-  ];
-
-  const totalCertificateTax = certificates.reduce((acc, c) => acc + c.paye, 0);
-  if (totalCertificateTax !== totalPaye) {
-    throw new Error(`SARS BRS Rule 4.1.2 broken: Certificate tax R${totalCertificateTax} != Declared PAYE R${totalPaye}`);
+  if (emp501.certVariance !== 0 || !emp501.isCertAligned || emp501.totalCertTax !== emp501.totalPaye) {
+    throw new Error(`SARS BRS Rule 4.1.2 broken: Certificate tax R${emp501.totalCertTax} != Declared PAYE R${emp501.totalPaye}`);
   }
 
   // Test 3: Multi-Role Authorization Check (Rule 1 of Custom Agent Instructions)
@@ -844,17 +842,17 @@ recordTest('EMP501_INTERIM_RECONCILIATION', 'Zero-variance reconciliation, IRP5 
   if (canRoleSubmit('Auditor')) throw new Error('Auditor must be blocked from EMP501 submission (read-only)');
 
   // Test 4: Section 7 ETI Eligibility Validation
-  const qualifyingEmployees = certificates.filter(c => c.eti > 0);
-  if (qualifyingEmployees.length !== 2) {
-    throw new Error(`Expected 2 ETI qualifying youth employees, found ${qualifyingEmployees.length}`);
+  const qualifyingEmployees = initialIrp5Certificates.filter(c => c.etiClaimed > 0);
+  if (qualifyingEmployees.length !== 4) {
+    throw new Error(`Expected 4 ETI qualifying youth employees, found ${qualifyingEmployees.length}`);
   }
 
   // Test 5: Cryptographic Submission Digest (SHA-256)
   const payload = JSON.stringify({
     period: '202608',
-    netLiability,
-    totalPaye,
-    certificateCount: certificates.length,
+    netLiability: emp501.netLiability,
+    totalPaye: emp501.totalPaye,
+    certificateCount: initialIrp5Certificates.length,
     timestamp: '2026-08-31T23:59:59Z'
   });
   const hash = crypto.createHash('sha256').update(payload).digest('hex');
@@ -2266,6 +2264,22 @@ await recordAsyncTest('SANDBOX_IDENTIFIER_MASKING', 'CIPC ****/07, VAT ****4910,
   }
   if (maskSarsTaxNumber('9304318273') !== '***8273') {
     throw new Error('Existing maskSarsTaxNumber compatibility must be preserved');
+  }
+  if (maskSdlNumber('L940182914', true) !== '****2914' || maskUifNumber('U940182914', true) !== '****2914') {
+    throw new Error('SDL/UIF masking failed');
+  }
+  if (maskSandboxBankAccount('62819402841', true) !== '****2841') {
+    throw new Error('Bank account masking failed');
+  }
+  if (maskEmployeeIdNumber('9201015000081', true) !== '******0081') {
+    throw new Error('Employee ID masking failed');
+  }
+  if (maskEmployeeExportName('Nokuthula Dlamini', true) !== 'Nokuthula D.') {
+    throw new Error(`Expected Nokuthula D., got ${maskEmployeeExportName('Nokuthula Dlamini', true)}`);
+  }
+  const redacted = redactSandboxTextIdentifiers('Tax 9304318273 VAT 4910284910 CIPC 2026/707498/07 ID 9201015000081');
+  if (redacted.includes('9304318273') || redacted.includes('4910284910') || redacted.includes('2026/707498/07') || redacted.includes('9201015000081')) {
+    throw new Error(`Sandbox identifier redactor leaked raw value: ${redacted}`);
   }
 });
 

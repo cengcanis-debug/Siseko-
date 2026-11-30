@@ -16,8 +16,9 @@ import {
 } from 'lucide-react';
 import { RoleType, UserTaxProfile } from '../types';
 import { validateSouthAfricanId } from '../utils/sarsIt3dParser';
-import { maskSAId } from '../utils/popiaMasking';
+import { maskSAId, maskCompanyTaxRef, maskEmployeeIdNumber, maskEmployeeExportName } from '../utils/popiaMasking';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
+import { isSandboxEnvironment, SANDBOX_SIMULATION_BADGE, SANDBOX_SYSTEM_SIM_DISCLAIMER, SANDBOX_EXPORT_FOOTER } from '../utils/envConfig';
 
 interface EtiEmployee {
   id: string;
@@ -142,15 +143,17 @@ export const EtiCalculatorPanel: React.FC<EtiCalculatorPanelProps> = ({
       return;
     }
 
+    const isSandbox = isSandboxEnvironment();
     const timestamp = new Date().toISOString();
-    const submissionRef = generateSubmissionRef('SARS-ETI');
+    const submissionRef = generateSubmissionRef('SIM-ETI');
     const companyName = profile?.name || 'Ilitha Fintech Operations (Pty) Ltd';
-    const taxNumber = profile?.sarsTaxNumber || '9304318273';
+    const taxNumber = maskCompanyTaxRef(profile?.sarsTaxNumber || '9304318273', isSandbox);
 
     const headers = [
+      ...(isSandbox ? [`# ${SANDBOX_SIMULATION_BADGE}`, `# ${SANDBOX_SYSTEM_SIM_DISCLAIMER}`] : []),
       '# =====================================================================',
       '# REPUBLIC OF SOUTH AFRICA - EMPLOYMENT TAX INCENTIVE ACT NO 26 OF 2013',
-      '# MONTHLY EMP201 / EMP501 ETI SUBSIDY SCHEDULE (CODE 4118)',
+      '# MONTHLY EMP201 / EMP501 ETI SUBSIDY SCHEDULE (CODE 4118 - SIMULATED)',
       `# SUBMISSION REFERENCE: ${submissionRef}`,
       `# EMPLOYER ENTITY: ${companyName} [PAYE/Tax Ref: ${taxNumber}]`,
       `# EXPORT TIMESTAMP: ${timestamp}`,
@@ -166,8 +169,8 @@ export const EtiCalculatorPanel: React.FC<EtiCalculatorPanelProps> = ({
       const claim = calculateIndividualEti(emp);
       return [
         `"${emp.id}"`,
-        `"${emp.name.replace(/"/g, '""')}"`,
-        `"${maskSAId(emp.idNumber)}"`,
+        `"${maskEmployeeExportName(emp.name, isSandbox).replace(/"/g, '""')}"`,
+        `"${maskEmployeeIdNumber(emp.idNumber, isSandbox)}"`,
         emp.age,
         emp.monthlyWage,
         `"${emp.qualifyingMonthTier === 'first_12' ? 'First 12 Qualifying Months' : 'Second 12 Qualifying Months'}"`,
@@ -177,9 +180,9 @@ export const EtiCalculatorPanel: React.FC<EtiCalculatorPanelProps> = ({
       ].join(',');
     });
 
-    const csvContent = [...headers, ...rows].join('\n');
+    const csvContent = [...headers, ...rows, ...(isSandbox ? ['', `# ${SANDBOX_EXPORT_FOOTER}`] : [])].join('\n');
     downloadBlobFile(
-      `SARS_ETI_EMP201_Schedule_${submissionRef}.csv`,
+      `${isSandbox ? 'SANDBOX_ONLY_' : ''}ETI_EMP201_Schedule_${submissionRef}.csv`,
       csvContent,
       'text/csv;charset=utf-8;'
     );

@@ -26,9 +26,17 @@ import {
   Banknote
 } from 'lucide-react';
 import { UserTaxProfile, RoleType, Vat201Declaration, InvoiceRecord, CategorizationRule } from '../types';
-import { formatZAR, TaxRulesConfig } from '../utils/taxCalculations';
+import { calculateVat201Totals, DEFAULT_VAT201_INPUTS, formatZAR, TaxRulesConfig } from '../utils/taxCalculations';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
-import { SANDBOX_SIMULATION_BADGE, SANDBOX_MASKED_BADGE, SANDBOX_SUPPORT_EMAIL, isSandboxEnvironment } from '../utils/envConfig';
+import {
+  SANDBOX_SIMULATION_BADGE,
+  SANDBOX_MASKED_BADGE,
+  SANDBOX_SUPPORT_EMAIL,
+  SANDBOX_MODAL_WARNING,
+  SANDBOX_SYSTEM_SIM_DISCLAIMER,
+  SANDBOX_EXPORT_FOOTER,
+  isSandboxEnvironment
+} from '../utils/envConfig';
 import { maskVatNumber, maskCipcNumber, maskCompanyTaxRef, maskPayeNumber, sanitizeSandboxEmail } from '../utils/popiaMasking';
 import { VatOcrScannerPanel, ApprovedInvoiceClassificationMeta } from './VatOcrScannerPanel';
 import { VatRefundManager } from './VatRefundManager';
@@ -80,17 +88,17 @@ export const VatFilingCenter: React.FC<VatFilingCenterProps> = ({
   }, [profile.vatNumber, profile.name]);
   const [taxPeriod, setTaxPeriod] = useState<string>('2026/02 - Category B (Bimonthly: Jan-Feb)');
   
-  // Output Tax Fields
-  const [standardRatedSupplies, setStandardRatedSupplies] = useState<number>(850000); // Box 1
-  const [zeroRatedSupplies, setZeroRatedSupplies] = useState<number>(120000); // Box 2
-  const [exemptSupplies, setExemptSupplies] = useState<number>(45000); // Box 3
+  // Output Tax Fields (Single Source of Truth: DEFAULT_VAT201_INPUTS)
+  const [standardRatedSupplies, setStandardRatedSupplies] = useState<number>(DEFAULT_VAT201_INPUTS.standardRatedSupplies); // Box 1
+  const [zeroRatedSupplies, setZeroRatedSupplies] = useState<number>(DEFAULT_VAT201_INPUTS.zeroRatedSupplies); // Box 2
+  const [exemptSupplies, setExemptSupplies] = useState<number>(DEFAULT_VAT201_INPUTS.exemptSupplies); // Box 3
 
   // Input Tax Fields
   const [inputCapitalGoods, setInputCapitalGoods] = useState<number>(
-    () => Math.round((18500 + (ocrVatAdjustments?.capitalVatAdded || 0)) * 100) / 100
+    () => Math.round((DEFAULT_VAT201_INPUTS.inputCapitalGoods + (ocrVatAdjustments?.capitalVatAdded || 0)) * 100) / 100
   ); // Box 14
   const [inputOperationalGoods, setInputOperationalGoods] = useState<number>(
-    () => Math.round((64200 + (ocrVatAdjustments?.operationalVatAdded || 0)) * 100) / 100
+    () => Math.round((DEFAULT_VAT201_INPUTS.inputOperationalGoods + (ocrVatAdjustments?.operationalVatAdded || 0)) * 100) / 100
   ); // Box 15
   const prevAdjustmentsRef = useRef<{ capitalVatAdded: number; operationalVatAdded: number }>({
     capitalVatAdded: ocrVatAdjustments?.capitalVatAdded || 0,
@@ -111,9 +119,9 @@ export const VatFilingCenter: React.FC<VatFilingCenterProps> = ({
     prevAdjustmentsRef.current = { capitalVatAdded: nextCap, operationalVatAdded: nextOp };
   }, [ocrVatAdjustments?.capitalVatAdded, ocrVatAdjustments?.operationalVatAdded]);
 
-  const [apportionmentRatio, setApportionmentRatio] = useState<number>(100); // Section 17(1) Turnover Apportionment
-  const [badDebtRelief, setBadDebtRelief] = useState<number>(3450); // Section 22(1)
-  const [customsVatPaid, setCustomsVatPaid] = useState<number>(7800); // Customs SAD500
+  const [apportionmentRatio, setApportionmentRatio] = useState<number>(DEFAULT_VAT201_INPUTS.apportionmentRatio); // Section 17(1) Turnover Apportionment
+  const [badDebtRelief, setBadDebtRelief] = useState<number>(DEFAULT_VAT201_INPUTS.badDebtRelief); // Section 22(1)
+  const [customsVatPaid, setCustomsVatPaid] = useState<number>(DEFAULT_VAT201_INPUTS.customsVatPaid); // Customs SAD500
 
   // Submission & Lodgement State
   const [activeVatView, setActiveVatView] = useState<'lodgement' | 'ocr_invoices' | 'vat_refund'>(initialView);
@@ -180,26 +188,43 @@ export const VatFilingCenter: React.FC<VatFilingCenterProps> = ({
   const cleanVat = useMemo(() => String(vatNumber).replace(/\D/g, ''), [vatNumber]);
   const isVatValid = useMemo(() => cleanVat.length === 10 && cleanVat.startsWith('4'), [cleanVat]);
 
-  // Derived VAT Calculations (VAT Act No. 89 of 1991)
+  // Derived VAT Calculations (Single Source of Truth: calculateVat201Totals)
   const activeVatRate = taxRules?.vatRate ?? 0.15;
   const activeVatPctLabel = `${Number((activeVatRate * 100).toFixed(2))}%`;
   const activeFullInvoiceThreshold = taxRules?.fullTaxInvoiceThresholdZAR ?? 5000;
-  const outputStandardVat = useMemo(() => Math.round(standardRatedSupplies * activeVatRate * 100) / 100, [standardRatedSupplies, activeVatRate]);
-  const totalSupplies = useMemo(() => standardRatedSupplies + zeroRatedSupplies + exemptSupplies, [standardRatedSupplies, zeroRatedSupplies, exemptSupplies]);
-  const totalOutputTax = outputStandardVat;
-
-  const allowableOperationalInput = useMemo(() => {
-    const ratio = Math.max(0, Math.min(100, apportionmentRatio)) / 100;
-    return Math.round(inputOperationalGoods * ratio * 100) / 100;
-  }, [inputOperationalGoods, apportionmentRatio]);
-
-  const totalInputTax = useMemo(() => {
-    return Math.round((inputCapitalGoods + allowableOperationalInput + badDebtRelief + customsVatPaid) * 100) / 100;
-  }, [inputCapitalGoods, allowableOperationalInput, badDebtRelief, customsVatPaid]);
-
-  const netVatPayableOrRefund = useMemo(() => {
-    return Math.round((totalOutputTax - totalInputTax) * 100) / 100;
-  }, [totalOutputTax, totalInputTax]);
+  const vatTotals = useMemo(
+    () =>
+      calculateVat201Totals({
+        standardRatedSupplies,
+        zeroRatedSupplies,
+        exemptSupplies,
+        inputCapitalGoods,
+        inputOperationalGoods,
+        apportionmentRatio,
+        badDebtRelief,
+        customsVatPaid,
+        vatRate: activeVatRate
+      }),
+    [
+      standardRatedSupplies,
+      zeroRatedSupplies,
+      exemptSupplies,
+      inputCapitalGoods,
+      inputOperationalGoods,
+      apportionmentRatio,
+      badDebtRelief,
+      customsVatPaid,
+      activeVatRate
+    ]
+  );
+  const {
+    outputStandardVat,
+    totalSupplies,
+    totalOutputTax,
+    allowableOperationalInput,
+    totalInputTax,
+    netVatPayableOrRefund
+  } = vatTotals;
 
   // Section 20(4) 10-point checklist
   const invoiceRequirements = [
@@ -344,9 +369,9 @@ export const VatFilingCenter: React.FC<VatFilingCenterProps> = ({
       `"Box 20","NET VAT PAYABLE / (REFUND DUE)",0,"Balance","${netVatPayableOrRefund}","${netVatPayableOrRefund >= 0 ? 'PAYABLE TO SARS BY DUE DATE' : 'REFUND AUDITABLE BY SARS'}"`
     ];
 
-    const content = [...headers, ...rows].join('\n');
+    const content = [...headers, ...rows, `# ${SANDBOX_SYSTEM_SIM_DISCLAIMER}`, `# ${SANDBOX_EXPORT_FOOTER}`].join('\n');
     downloadBlobFile(
-      `SARS_VAT201_Schedule_${submissionRef}.csv`,
+      `SANDBOX_ONLY_VAT201_Schedule_${submissionRef}.csv`,
       content,
       'text/csv;charset=utf-8;'
     );
@@ -355,10 +380,12 @@ export const VatFilingCenter: React.FC<VatFilingCenterProps> = ({
     showBanner(`📥 VAT201 Declaration Schedule (${submissionRef}) downloaded!`);
   };
 
-  // Download Official Receipt
+  // Download Simulation Receipt
   const handleDownloadReceipt = () => {
     if (!lodgedDeclaration) return;
+    const maskedVatForExport = maskVatNumber(lodgedDeclaration.vatRegistrationNumber, isSandbox);
     const content = [
+      SANDBOX_SIMULATION_BADGE,
       '================================================================================',
       `ENVIRONMENT BANNER:       ${lodgedDeclaration.simulationBadge || SANDBOX_SIMULATION_BADGE}`,
       'REPUBLIC OF SOUTH AFRICA • SOUTH AFRICAN REVENUE SERVICE (SARS SANDBOX)',
@@ -372,7 +399,9 @@ export const VatFilingCenter: React.FC<VatFilingCenterProps> = ({
       '',
       'VENDOR IDENTIFICATION:',
       `Vendor Trading Name:      ${lodgedDeclaration.vendorName}`,
-      `VAT Registration Number:  ${maskVatNumber(lodgedDeclaration.vatRegistrationNumber, isSandbox)}`,
+      `VAT Registration Number:  VAT ${maskedVatForExport}`,
+      `CIPC Registration:        ${maskCipcNumber(profile.registrationNumber || '2026/707498/07', isSandbox)}`,
+      `SARS Tax Reference:       ${maskCompanyTaxRef(profile.sarsTaxNumber || '9304318273', isSandbox)}`,
       `VAT Tax Period:           ${lodgedDeclaration.taxPeriod}`,
       `Prescribed Due Date:      ${lodgedDeclaration.paymentDueDate}`,
       '',
@@ -388,17 +417,18 @@ export const VatFilingCenter: React.FC<VatFilingCenterProps> = ({
       `NET STATUTORY POSITION:               ${formatZAR(lodgedDeclaration.netVatPayableOrRefund)}`,
       `STATUS:                               ${lodgedDeclaration.netVatPayableOrRefund >= 0 ? 'PAYABLE TO SARS' : 'REFUND CLAIMABLE FROM SARS'}`,
       '================================================================================',
-      'CRYPTOGRAPHIC INTEGRITY: SEALED UNDER TAA SECTION 255 ISV DIRECT INGRESS',
-      'THIS RECEIPT IS LEGALLY BINDING CORROBORATION OF TIMELY STATUTORY FILING.'
+      SANDBOX_SYSTEM_SIM_DISCLAIMER,
+      SANDBOX_MODAL_WARNING,
+      SANDBOX_EXPORT_FOOTER
     ].join('\n');
 
     downloadBlobFile(
-      `SARS_VAT201_Receipt_${lodgedDeclaration.sarsReceiptNumber}.txt`,
+      `SANDBOX_ONLY_VAT201_Receipt_${lodgedDeclaration.sarsReceiptNumber}.txt`,
       content,
       'text/plain;charset=utf-8;'
     );
 
-    showBanner('📥 Downloaded Official SARS VAT201 Filing Receipt!');
+    showBanner('📥 Downloaded Sandbox VAT201 Simulation Receipt!');
   };
 
   return (
@@ -681,39 +711,39 @@ export const VatFilingCenter: React.FC<VatFilingCenterProps> = ({
             </span>
           </div>
           <p className="text-xs text-white/60">
-
-      {/* VISIBLE SANDBOX LODGEMENT RECEIPT CARD WITH SIMULATION BADGE */}
-      {lodgedDeclaration && (
-        <div className="p-4 rounded-2xl bg-amber-950/30 border-2 border-amber-500/40 space-y-2" id="vat201-sandbox-receipt-card">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
-              <span className="text-xs font-bold text-white">VAT201 Lodgement Reference Generated</span>
-            </div>
-            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">
-              {lodgedDeclaration.simulationBadge || SANDBOX_SIMULATION_BADGE}
-            </span>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs font-mono bg-black/40 p-3 rounded-xl border border-white/10">
-            <div>
-              <span className="text-[10px] text-white/40 block">Submission Ref</span>
-              <span className="text-cyan-300 font-bold">{lodgedDeclaration.submissionRef}</span>
-              <span className="block text-[9.5px] text-amber-300">{SANDBOX_SIMULATION_BADGE}</span>
-            </div>
-            <div>
-              <span className="text-[10px] text-white/40 block">Receipt Number</span>
-              <span className="text-emerald-300 font-bold">{lodgedDeclaration.sarsReceiptNumber}</span>
-              <span className="block text-[9.5px] text-amber-300">{SANDBOX_SIMULATION_BADGE}</span>
-            </div>
-            <div>
-              <span className="text-[10px] text-white/40 block">Status</span>
-              <span className="text-amber-200 font-bold">{lodgedDeclaration.status}</span>
-            </div>
-          </div>
-        </div>
-      )}
-            Payment due date: <span className="text-white font-bold">31 March 2026</span> (eFiling electronic submission window).
+            Payment due date: <span className="text-white font-bold">31 March 2026</span> (Sandbox eFiling electronic submission simulation).
           </p>
+
+          {/* VISIBLE SANDBOX LODGEMENT RECEIPT CARD WITH SIMULATION BADGE */}
+          {lodgedDeclaration && (
+            <div className="p-4 rounded-2xl bg-amber-950/30 border-2 border-amber-500/40 space-y-2 mt-3" id="vat201-sandbox-receipt-card">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                  <span className="text-xs font-bold text-white">VAT201 Simulation Lodgement Reference Generated</span>
+                </div>
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                  {lodgedDeclaration.simulationBadge || SANDBOX_SIMULATION_BADGE}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs font-mono bg-black/40 p-3 rounded-xl border border-white/10">
+                <div>
+                  <span className="text-[10px] text-white/40 block">Submission Ref</span>
+                  <span className="text-cyan-300 font-bold">{lodgedDeclaration.submissionRef}</span>
+                  <span className="block text-[9.5px] text-amber-300">{SANDBOX_SIMULATION_BADGE}</span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-white/40 block">Receipt Number</span>
+                  <span className="text-emerald-300 font-bold">{lodgedDeclaration.sarsReceiptNumber}</span>
+                  <span className="block text-[9.5px] text-amber-300">{SANDBOX_SIMULATION_BADGE}</span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-white/40 block">Status</span>
+                  <span className="text-amber-200 font-bold">{lodgedDeclaration.status}</span>
+                </div>
+              </div>
+            </div>
+          )}
           {netVatPayableOrRefund < 0 && (
             <div className="pt-1">
               <button
@@ -958,7 +988,13 @@ export const VatFilingCenter: React.FC<VatFilingCenterProps> = ({
               </div>
               <div className="flex justify-between border-b border-white/5 pb-1">
                 <span className="text-white/40">VAT Registration:</span>
-                <span className="text-emerald-400 font-bold">{cleanVat}</span>
+                <span className="text-emerald-400 font-bold" id="vat-confirm-modal-vat-number">VAT {maskVatNumber(cleanVat, isSandbox)}</span>
+              </div>
+              <div className="flex justify-between border-b border-white/5 pb-1">
+                <span className="text-white/40">Tax Ref / CIPC:</span>
+                <span className="text-cyan-300 font-bold">
+                  Tax Ref {maskCompanyTaxRef(profile.sarsTaxNumber || '9304318273', isSandbox)} • CIPC {maskCipcNumber(profile.registrationNumber || '2026/707498/07', isSandbox)}
+                </span>
               </div>
               <div className="flex justify-between border-b border-white/5 pb-1">
                 <span className="text-white/40">Tax Period:</span>
@@ -982,9 +1018,14 @@ export const VatFilingCenter: React.FC<VatFilingCenterProps> = ({
 
             <div className="bg-amber-950/30 border border-amber-500/30 p-3 rounded-xl flex items-start gap-2 text-xs text-amber-200">
               <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-              <span>
-                By executing this lodgement, you attest as authorized representative ({currentUserRole}) that all figures correspond to verifiable tax invoices under Section 20(4).
-              </span>
+              <div className="space-y-1">
+                <span className="block font-bold text-amber-300" id="vat-confirm-modal-sandbox-warning">
+                  {SANDBOX_MODAL_WARNING}
+                </span>
+                <span>
+                  {SANDBOX_SYSTEM_SIM_DISCLAIMER}. Authorized representative ({currentUserRole}) dry-run simulation only.
+                </span>
+              </div>
             </div>
 
             <div className="flex gap-3">
@@ -997,9 +1038,10 @@ export const VatFilingCenter: React.FC<VatFilingCenterProps> = ({
               <button
                 onClick={handleLodgeVat201}
                 className="flex-1 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold rounded-xl text-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-lg shadow-emerald-500/20"
+                id="vat-confirm-transmit-btn"
               >
                 <Send className="w-3.5 h-3.5" />
-                <span>Confirm & Transmit to SARS</span>
+                <span>Simulate Sandbox Transmission</span>
               </button>
             </div>
           </div>

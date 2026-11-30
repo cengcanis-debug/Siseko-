@@ -40,6 +40,12 @@ import {
 } from '../utils/sarsSterlingTradeTesting';
 import { RoleType } from '../types';
 import { downloadBlobFile } from '../utils/systemBridge';
+import {
+  isSandboxEnvironment,
+  SANDBOX_FILE_PREFIX,
+  SANDBOX_SUPPORT_EMAIL
+} from '../utils/envConfig';
+import { maskCipcNumber, maskCompanyTaxRef } from '../utils/popiaMasking';
 
 interface SarsSterlingTradeTestingPanelProps {
   currentUserRole?: RoleType;
@@ -52,6 +58,7 @@ export const SarsSterlingTradeTestingPanel: React.FC<SarsSterlingTradeTestingPan
   addAuditLog,
   showBanner
 }) => {
+  const isSandbox = isSandboxEnvironment();
   const [data, setData] = useState<TradeTestingEnrolmentData>(DEFAULT_TRADE_TESTING_DATA);
   const [activeTab, setActiveTab] = useState<'enrolment_letter' | 'appendix_b' | 'test_taxpayers' | 'sfg_transmission' | 'testing_roadmap'>('enrolment_letter');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -170,30 +177,33 @@ export const SarsSterlingTradeTestingPanel: React.FC<SarsSterlingTradeTestingPan
       pushLog(`GATEWAY_ACK: HTTP 200 OK received from IBM Sterling File Gateway.`);
       pushLog(`VERIFIED: SARS Trade Testing Validation Service confirmed batch syntax & check digit validity for 10 test taxpayers.`);
 
+      const maskedTaxRef = maskCompanyTaxRef(data.organisation.taxReferenceNumber, isSandbox);
       const receipt = {
         receiptId: `ACK_SFG_${Date.now()}`,
+        simulation: isSandbox,
+        environment: isSandbox ? 'sandbox' : 'production',
         batchId,
         channel: data.channel.channelName,
         taxType: selectedBatchType,
         submittingEntity: data.organisation.legalName,
-        taxReferenceNumber: data.organisation.taxReferenceNumber,
+        taxReferenceNumber: maskedTaxRef,
         targetEndpoint: data.channel.stagingEndpointUrl,
         recordsProcessed: 2500,
         syntaxErrors: 0,
         reconciledTaxpayersCount: data.testTaxpayers.length,
         sha256Digest: sha256Checksum,
-        status: 'ACCEPTED_FOR_TRADE_TESTING',
-        sarsGatewayOfficer: 'SARS Automated EDI Gateway / Sterling Node QA',
+        status: isSandbox ? 'SANDBOX_SIMULATED_TRADE_TEST' : 'ACCEPTED_FOR_TRADE_TESTING',
+        sarsGatewayOfficer: 'Sandbox Simulated EDI Gateway / Local Harness',
         timestamp: new Date().toISOString()
       };
 
       setTransmissionReceipt(receipt);
       addAuditLog(
         'SARS_SFG_TRADE_TEST_TRANSMISSION',
-        `Transmitted test batch ${batchId} (${selectedBatchType}) via Sterling File Gateway HTTPS. Receipt: ${receipt.receiptId}.`,
+        `Transmitted simulated test batch ${batchId} (${selectedBatchType}) via Sterling File Gateway HTTPS. Receipt: ${receipt.receiptId}.`,
         'info'
       );
-      showBanner(`🎉 Test batch transmission successful! Receipt: ${receipt.receiptId}`);
+      showBanner(`🎉 Simulated test batch transmission complete! Receipt: ${receipt.receiptId}`);
     } catch (err: any) {
       pushLog(`ERROR: Transmission failed - ${err.message || 'Network error'}`);
       showBanner(`⚠️ Transmission simulation failed: ${err.message}`);
@@ -229,7 +239,7 @@ export const SarsSterlingTradeTestingPanel: React.FC<SarsSterlingTradeTestingPan
                   </span>
                 </div>
                 <p className="text-xs text-slate-300 mt-1">
-                  Enrolment dossier & Appendix B technical accreditation suite for <strong className="text-white">{data.organisation.legalName}</strong> (CIPC: <code className="text-cyan-300">{data.organisation.registrationNumber}</code> • Tax Ref: <code className="text-cyan-300">{data.organisation.taxReferenceNumber}</code>)
+                  Enrolment dossier & Appendix B technical template for <strong className="text-white">{data.organisation.legalName}</strong> (CIPC: <code className="text-cyan-300">{maskCipcNumber(data.organisation.registrationNumber, isSandbox)}</code> • Tax Ref: <code className="text-cyan-300">{maskCompanyTaxRef(data.organisation.taxReferenceNumber, isSandbox)}</code>)
                 </p>
               </div>
             </div>
@@ -237,7 +247,7 @@ export const SarsSterlingTradeTestingPanel: React.FC<SarsSterlingTradeTestingPan
             <div className="flex items-center gap-4 text-xs text-slate-400 font-mono pt-2 flex-wrap">
               <span className="flex items-center gap-1.5 text-cyan-300">
                 <UserCheck className="w-4 h-4 text-cyan-400" />
-                <span>Lead Developer: <strong className="text-white">{data.administrators.technicalAdministrator.name}</strong> ({data.administrators.technicalAdministrator.email})</span>
+                <span>Lead Developer: <strong className="text-white">{data.administrators.technicalAdministrator.name}</strong> ({isSandbox ? SANDBOX_SUPPORT_EMAIL : data.administrators.technicalAdministrator.email})</span>
               </span>
               <span className="flex items-center gap-1.5 text-emerald-300">
                 <Building2 className="w-4 h-4 text-emerald-400" />
@@ -245,14 +255,14 @@ export const SarsSterlingTradeTestingPanel: React.FC<SarsSterlingTradeTestingPan
               </span>
               <span className="flex items-center gap-1.5 text-amber-300">
                 <CheckCircle2 className="w-4 h-4 text-amber-400" />
-                <span>10 Test Taxpayers Verified (Luhn Mod-10)</span>
+                <span>10 Test Taxpayers Verified (Sandbox Masked)</span>
               </span>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
             <a
-              href={`mailto:thirdpartydata@sars.gov.za?cc=SPS_Connect_Direct@sars.gov.za,isvsupport@sars.gov.za&subject=${encodeURIComponent(`Trade Testing Enrolment Request - Sterling File Gateway (HTTPS) - ${data.organisation.legalName} [Ref: ${data.organisation.taxReferenceNumber}]`)}&body=${encodeURIComponent(enrolmentLetterText)}`}
+              href={`mailto:thirdpartydata@sars.gov.za?cc=SPS_Connect_Direct@sars.gov.za,isvsupport@sars.gov.za&subject=${encodeURIComponent(`Trade Testing Enrolment Request - Sterling File Gateway (HTTPS) - ${data.organisation.legalName} [Ref: ${maskCompanyTaxRef(data.organisation.taxReferenceNumber, isSandbox)}]`)}&body=${encodeURIComponent(enrolmentLetterText)}`}
               className="px-4 py-2.5 bg-gradient-to-r from-cyan-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 text-white rounded-xl text-xs font-bold transition-all shadow-lg shadow-cyan-600/20 flex items-center gap-2 cursor-pointer"
             >
               <Mail className="w-4 h-4" />
@@ -266,7 +276,7 @@ export const SarsSterlingTradeTestingPanel: React.FC<SarsSterlingTradeTestingPan
               <span>Copy Letter</span>
             </button>
             <button
-              onClick={() => handleDownloadFile(enrolmentLetterText, `SARS_TradeTesting_Enrolment_${data.organisation.taxReferenceNumber}.txt`)}
+              onClick={() => handleDownloadFile(enrolmentLetterText, `${isSandbox ? SANDBOX_FILE_PREFIX : ''}SARS_TradeTesting_Enrolment_masked.txt`)}
               className="px-3.5 py-2.5 bg-white/5 hover:bg-white/10 text-slate-200 border border-white/10 rounded-xl text-xs font-medium transition-all flex items-center gap-1.5 cursor-pointer"
             >
               <Download className="w-4 h-4" />
@@ -349,12 +359,12 @@ export const SarsSterlingTradeTestingPanel: React.FC<SarsSterlingTradeTestingPan
             <div className="bg-[#0e1628] border border-cyan-500/20 p-4 rounded-2xl space-y-1">
               <span className="text-[10px] font-mono text-cyan-400 uppercase tracking-wider">Organisation Name</span>
               <p className="text-sm font-bold text-white truncate">{data.organisation.legalName}</p>
-              <p className="text-xs text-slate-400">Reg: {data.organisation.registrationNumber}</p>
+              <p className="text-xs text-slate-400">Reg: {maskCipcNumber(data.organisation.registrationNumber, isSandbox)}</p>
             </div>
             <div className="bg-[#0e1628] border border-emerald-500/20 p-4 rounded-2xl space-y-1">
               <span className="text-[10px] font-mono text-emerald-400 uppercase tracking-wider">SARS Tax Reference</span>
-              <p className="text-sm font-mono font-bold text-emerald-300">{data.organisation.taxReferenceNumber}</p>
-              <p className="text-xs text-slate-400">Verified Mod-10 Luhn Check</p>
+              <p className="text-sm font-mono font-bold text-emerald-300">{maskCompanyTaxRef(data.organisation.taxReferenceNumber, isSandbox)}</p>
+              <p className="text-xs text-slate-400">Sandbox Masked • Mod-10 Check</p>
             </div>
             <div className="bg-[#0e1628] border border-indigo-500/20 p-4 rounded-2xl space-y-1">
               <span className="text-[10px] font-mono text-indigo-400 uppercase tracking-wider">Channel & Protocol</span>
@@ -364,7 +374,7 @@ export const SarsSterlingTradeTestingPanel: React.FC<SarsSterlingTradeTestingPan
             <div className="bg-[#0e1628] border border-amber-500/20 p-4 rounded-2xl space-y-1">
               <span className="text-[10px] font-mono text-amber-400 uppercase tracking-wider">Lead Technical Administrator</span>
               <p className="text-sm font-bold text-amber-300">{data.administrators.technicalAdministrator.name}</p>
-              <p className="text-xs text-slate-400 truncate">{data.administrators.technicalAdministrator.email}</p>
+              <p className="text-xs text-slate-400 truncate">{isSandbox ? SANDBOX_SUPPORT_EMAIL : data.administrators.technicalAdministrator.email}</p>
             </div>
           </div>
 
@@ -372,7 +382,7 @@ export const SarsSterlingTradeTestingPanel: React.FC<SarsSterlingTradeTestingPan
           <div className="bg-[#0b1120] border border-white/10 rounded-3xl p-6 lg:p-8 space-y-6 shadow-xl font-mono text-xs">
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-white/10 pb-4">
               <div>
-                <span className="text-xs font-bold text-cyan-400">FORMAL LETTERHEAD SUBMISSION PREVIEW</span>
+                <span className="text-xs font-bold text-cyan-400">DRAFT ENROLMENT LETTER PREVIEW (SANDBOX SIMULATION)</span>
                 <p className="text-[11px] text-slate-400">Addressed to: SARS Third-Party Data Support (thirdpartydata@sars.gov.za)</p>
               </div>
               <div className="flex items-center gap-2">
@@ -384,7 +394,7 @@ export const SarsSterlingTradeTestingPanel: React.FC<SarsSterlingTradeTestingPan
                   <span>Copy Full Text</span>
                 </button>
                 <button
-                  onClick={() => handleDownloadFile(enrolmentLetterText, `SARS_TradeTesting_Enrolment_${data.organisation.taxReferenceNumber}.txt`)}
+                  onClick={() => handleDownloadFile(enrolmentLetterText, `${isSandbox ? SANDBOX_FILE_PREFIX : ''}SARS_TradeTesting_Enrolment_masked.txt`)}
                   className="px-3 py-1.5 bg-white/5 hover:bg-white/10 text-slate-300 border border-white/10 rounded-lg transition-all flex items-center gap-1.5 cursor-pointer text-xs"
                 >
                   <Download className="w-3.5 h-3.5" />
@@ -403,14 +413,14 @@ export const SarsSterlingTradeTestingPanel: React.FC<SarsSterlingTradeTestingPan
               <div className="space-y-1">
                 <span className="text-xs font-bold text-indigo-300 flex items-center gap-1.5">
                   <Mail className="w-4 h-4 text-indigo-400" />
-                  <span>Direct Transmission to SARS Third-Party Support</span>
+                  <span>Draft Transmission to SARS Third-Party Support (Sandbox Template)</span>
                 </span>
                 <p className="text-[11px] text-slate-400">
-                  Clicking below prepares the pre-formatted email in your default email client addressed directly to <strong>thirdpartydata@sars.gov.za</strong>, with copy to <strong>SPS_Connect_Direct@sars.gov.za</strong> and <strong>isvsupport@sars.gov.za</strong>.
+                  Clicking below prepares the pre-formatted draft email in your default email client addressed directly to <strong>thirdpartydata@sars.gov.za</strong>, with copy to <strong>SPS_Connect_Direct@sars.gov.za</strong> and <strong>isvsupport@sars.gov.za</strong>.
                 </p>
               </div>
               <a
-                href={`mailto:thirdpartydata@sars.gov.za?cc=SPS_Connect_Direct@sars.gov.za,isvsupport@sars.gov.za&subject=${encodeURIComponent(`Trade Testing Enrolment Request - Sterling File Gateway (HTTPS) - ${data.organisation.legalName} [Ref: ${data.organisation.taxReferenceNumber}]`)}&body=${encodeURIComponent(enrolmentLetterText)}`}
+                href={`mailto:thirdpartydata@sars.gov.za?cc=SPS_Connect_Direct@sars.gov.za,isvsupport@sars.gov.za&subject=${encodeURIComponent(`Trade Testing Enrolment Request - Sterling File Gateway (HTTPS) - ${data.organisation.legalName} [Ref: ${maskCompanyTaxRef(data.organisation.taxReferenceNumber, isSandbox)}]`)}&body=${encodeURIComponent(enrolmentLetterText)}`}
                 className="px-5 py-3 bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white rounded-xl text-xs font-bold shadow-lg shadow-indigo-600/20 flex items-center gap-2 cursor-pointer shrink-0"
               >
                 <Send className="w-4 h-4" />
@@ -446,7 +456,7 @@ export const SarsSterlingTradeTestingPanel: React.FC<SarsSterlingTradeTestingPan
                   <span>Copy Appendix B</span>
                 </button>
                 <button
-                  onClick={() => handleDownloadFile(appendixBText, `SARS_AppendixB_${data.organisation.taxReferenceNumber}.txt`)}
+                  onClick={() => handleDownloadFile(appendixBText, `${isSandbox ? SANDBOX_FILE_PREFIX : ''}SARS_AppendixB_masked.txt`)}
                   className="px-3 py-1.5 bg-white/5 hover:bg-white/10 text-slate-300 border border-white/10 rounded-lg transition-all flex items-center gap-1.5 cursor-pointer text-xs"
                 >
                   <Download className="w-3.5 h-3.5" />
@@ -580,7 +590,7 @@ export const SarsSterlingTradeTestingPanel: React.FC<SarsSterlingTradeTestingPan
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => handleCopy(
-                    data.testTaxpayers.map((t, i) => `${i + 1}. [${t.taxNumber}] - ${t.name} (${t.supportedTaxTypes.join(', ')})`).join('\n'),
+                    data.testTaxpayers.map((t, i) => `${i + 1}. [${maskCompanyTaxRef(t.taxNumber, isSandbox)}] - ${t.name} (${t.supportedTaxTypes.join(', ')})`).join('\n'),
                     'copy_tax_list',
                     'Taxpayer Reference List'
                   )}
@@ -591,8 +601,12 @@ export const SarsSterlingTradeTestingPanel: React.FC<SarsSterlingTradeTestingPan
                 </button>
                 <button
                   onClick={() => handleDownloadFile(
-                    JSON.stringify(data.testTaxpayers, null, 2),
-                    `SARS_TradeTesting_Taxpayers_${data.organisation.taxReferenceNumber}.json`,
+                    JSON.stringify(
+                      data.testTaxpayers.map(t => ({ ...t, taxNumber: maskCompanyTaxRef(t.taxNumber, isSandbox) })),
+                      null,
+                      2
+                    ),
+                    `${isSandbox ? SANDBOX_FILE_PREFIX : ''}SARS_TradeTesting_Taxpayers_masked.json`,
                     'application/json'
                   )}
                   className="px-3 py-1.5 bg-white/5 hover:bg-white/10 text-slate-300 border border-white/10 rounded-lg transition-all flex items-center gap-1.5 cursor-pointer text-xs"
@@ -630,7 +644,7 @@ export const SarsSterlingTradeTestingPanel: React.FC<SarsSterlingTradeTestingPan
                         <td className="py-3 px-4 text-slate-500 font-bold">{idx + 1}</td>
                         <td className="py-3 px-4">
                           <span className="font-bold text-cyan-300 bg-cyan-950/60 px-2 py-0.5 rounded border border-cyan-500/30">
-                            {t.taxNumber}
+                            {maskCompanyTaxRef(t.taxNumber, isSandbox)}
                           </span>
                         </td>
                         <td className="py-3 px-4">
@@ -664,7 +678,7 @@ export const SarsSterlingTradeTestingPanel: React.FC<SarsSterlingTradeTestingPan
                         </td>
                         <td className="py-3 px-4 text-right">
                           <button
-                            onClick={() => handleCopy(t.taxNumber, `copy_num_${t.id}`, t.taxNumber)}
+                            onClick={() => handleCopy(maskCompanyTaxRef(t.taxNumber, isSandbox), `copy_num_${t.id}`, maskCompanyTaxRef(t.taxNumber, isSandbox))}
                             className="px-2 py-1 bg-white/5 hover:bg-white/10 text-slate-300 rounded border border-white/10 transition-all cursor-pointer text-[10px]"
                             title="Copy Tax Number"
                           >
@@ -690,7 +704,7 @@ export const SarsSterlingTradeTestingPanel: React.FC<SarsSterlingTradeTestingPan
                   <input
                     type="text"
                     maxLength={10}
-                    placeholder="e.g. 9304318273"
+                    placeholder="e.g. ****8273"
                     value={newTaxRef}
                     onChange={e => {
                       setNewTaxRef(e.target.value);
@@ -801,7 +815,7 @@ export const SarsSterlingTradeTestingPanel: React.FC<SarsSterlingTradeTestingPan
                   Submitting Organisation
                 </span>
                 <p className="text-xs font-bold text-white truncate">{data.organisation.legalName}</p>
-                <p className="text-[11px] font-mono text-cyan-300">Tax Ref: {data.organisation.taxReferenceNumber}</p>
+                <p className="text-[11px] font-mono text-cyan-300">Tax Ref: {maskCompanyTaxRef(data.organisation.taxReferenceNumber, isSandbox)}</p>
               </div>
 
               <div className="bg-[#0e1628] border border-white/10 p-4 rounded-2xl space-y-1">
@@ -882,13 +896,13 @@ export const SarsSterlingTradeTestingPanel: React.FC<SarsSterlingTradeTestingPan
                   <button
                     onClick={() => handleDownloadFile(
                       JSON.stringify(transmissionReceipt, null, 2),
-                      `SARS_SFG_Acknowledgment_${transmissionReceipt.receiptId}.json`,
+                      `${isSandbox ? SANDBOX_FILE_PREFIX : ''}SARS_SFG_Acknowledgment_${transmissionReceipt.receiptId}.json`,
                       'application/json'
                     )}
                     className="px-4 py-2 bg-emerald-600/30 hover:bg-emerald-600/50 text-emerald-200 border border-emerald-500/40 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
                   >
                     <Download className="w-3.5 h-3.5" />
-                    <span>Download Official Receipt JSON</span>
+                    <span>Download Sandbox Simulation Receipt JSON</span>
                   </button>
                 </div>
               </div>

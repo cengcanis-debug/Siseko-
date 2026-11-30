@@ -2,6 +2,13 @@ import React, { useMemo } from 'react';
 import { ShieldCheck, Calendar, FileText, Info, Award, User, Layers, Receipt } from 'lucide-react';
 import { TaxTransaction, InvoiceRecord, UserTaxProfile, TaxCycleSnapshot } from '../types';
 import { formatZAR, generateLiveTaxSnapshot } from '../utils/taxCalculations';
+import {
+  SANDBOX_DRAFT_DISCLAIMER,
+  SANDBOX_SIMULATION_BADGE,
+  SANDBOX_SYSTEM_SIM_DISCLAIMER,
+  isSandboxEnvironment
+} from '../utils/envConfig';
+import { maskVatNumber } from '../utils/popiaMasking';
 
 interface TaxReportPDFProps {
   transactions: TaxTransaction[];
@@ -292,19 +299,27 @@ export default function TaxReportPDF({ transactions, invoices, profile, snapshot
         style={{ fontFamily: 'var(--font-sans)' }}
       >
         
+        {/* SANDBOX & DRAFT DISCLAIMERS */}
+        {isSandboxEnvironment() && (
+          <div className="bg-amber-500/15 border border-amber-500/40 rounded-lg px-3 py-2 text-[9px] font-mono text-amber-200 space-y-0.5">
+            <div className="font-bold text-amber-300">{SANDBOX_SIMULATION_BADGE}</div>
+            <div>{SANDBOX_DRAFT_DISCLAIMER}</div>
+          </div>
+        )}
+
         {/* DOCUMENT METRICS HEADER */}
         <div className="flex justify-between items-center border-b border-white/10 pb-4">
           <div className="space-y-1">
             <h1 className="text-lg font-bold uppercase tracking-wider font-display text-emerald-400">
-              SARS Compliance & Audit Trajectory Report
+              Tax Compliance & Audit Trajectory Simulation Report
             </h1>
             <p className="text-[10px] text-white/50 font-mono">
-              SYSTEM GENERATED COMPLIANCE AUDIT PACK • CONFIDENTIAL
+              {SANDBOX_SYSTEM_SIM_DISCLAIMER.toUpperCase()} • DRAFT
             </p>
           </div>
           <div className="text-right space-y-1">
-            <span className="text-[9px] uppercase tracking-widest text-emerald-300 font-bold block bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1 rounded-md">
-              SARS SECURE PORTAL MATCH
+            <span className="text-[9px] uppercase tracking-widest text-amber-300 font-bold block bg-amber-500/10 border border-amber-500/30 px-2.5 py-1 rounded-md">
+              SIMULATED / DRAFT PACK
             </span>
             <span className="text-[9px] text-white/40 block font-mono">
               PROVISIONAL PERIOD: 2025/2026
@@ -332,7 +347,7 @@ export default function TaxReportPDF({ transactions, invoices, profile, snapshot
             <span className="text-[9px] uppercase tracking-wider text-white/40 block font-bold">VAT Status</span>
             <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-400">
               <ShieldCheck className="w-3.5 h-3.5" />
-              <span>{profile.vatRegistered ? `Registered (${profile.vatNumber || 'Pending'})` : 'Not Registered'}</span>
+              <span>{profile.vatRegistered ? `Registered (VAT ${maskVatNumber(profile.vatNumber, isSandboxEnvironment())})` : 'Not Registered'}</span>
             </div>
           </div>
           <div className="space-y-1">
@@ -509,18 +524,18 @@ export default function TaxReportPDF({ transactions, invoices, profile, snapshot
           )}
         </div>
 
-        {/* SARS LEGAL COMPLIANCE ATTESTATION & FOOTER */}
-        <div className="bg-emerald-950/10 border border-emerald-500/10 p-3 rounded-lg space-y-1.5">
-          <div className="flex items-center gap-1.5 text-emerald-400 text-[10px] font-bold">
+        {/* SIMULATION & REVIEW DISCLAIMER FOOTER */}
+        <div className="bg-amber-950/15 border border-amber-500/20 p-3 rounded-lg space-y-1.5">
+          <div className="flex items-center gap-1.5 text-amber-300 text-[10px] font-bold">
             <ShieldCheck className="w-3.5 h-3.5" />
-            <span>SARS Compliance & Legal Attestation</span>
+            <span>{SANDBOX_SYSTEM_SIM_DISCLAIMER}</span>
           </div>
-          <p className="text-[8px] text-white/50 leading-relaxed">
-            This advisory audit summary operates in strict accordance with the Income Tax Act No. 58 of 1962 (general operating deductions under Section 11(a), capital allowances under Section 12B/12BA, and Retirement Annuity contributions under Section 11F). Calculations reflect standard bracket rebates for the 2025/2026 fiscal cycle. This dashboard simulation is prepared to facilitate professional consulting before final eFiling submission.
+          <p className="text-[8px] text-white/60 leading-relaxed">
+            {SANDBOX_DRAFT_DISCLAIMER}. Statutory references (Income Tax Act No. 58 of 1962 Section 11(a), 12BA, 11F) reflect simulated estimates only for sandbox review.
           </p>
-          <div className="flex justify-between items-center text-[7.5px] text-white/30 pt-1 border-t border-white/5">
-            <span>ZATax Audit Protocol ID: SARS-ZA-2026-F61A</span>
-            <span>Digital Signature Code: ZATAX-DIGI-SECURE-A11883</span>
+          <div className="flex justify-between items-center text-[7.5px] text-white/40 pt-1 border-t border-white/5">
+            <span>{SANDBOX_SIMULATION_BADGE}</span>
+            <span>File Name Prefix: SANDBOX_ONLY_</span>
           </div>
         </div>
 

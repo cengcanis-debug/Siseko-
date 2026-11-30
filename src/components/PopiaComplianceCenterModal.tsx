@@ -96,6 +96,9 @@ export const PopiaComplianceCenterModal: React.FC<PopiaComplianceCenterModalProp
   const handleDownloadDsar = () => {
     const dsarReference = generateSubmissionRef('DSAR');
     const dsarData = {
+      simulation: isSandbox,
+      simulationNotice: isSandbox ? 'SANDBOX SIMULATION - NOT LODGED WITH SARS' : undefined,
+      disclaimer: 'System-generated simulation - requires practitioner review',
       reference: dsarReference,
       statute: 'Protection of Personal Information Act No. 4 of 2013 (Section 23)',
       generatedAt: new Date().toISOString(),
@@ -122,11 +125,12 @@ export const PopiaComplianceCenterModal: React.FC<PopiaComplianceCenterModalProp
       thirdPartyRecipients: [
         'South African Revenue Service (SARS) eFiling Ingress',
         'National Treasury Central Supplier Database (CSD)'
-      ]
+      ],
+      footer: 'File Name Prefix: SANDBOX_ONLY_'
     };
 
     downloadBlobFile(
-      `POPIA_Section23_DSAR_Export_${dsarReference}.json`,
+      `${isSandbox ? 'SANDBOX_ONLY_' : ''}POPIA_Section23_DSAR_Export_${dsarReference}.json`,
       JSON.stringify(dsarData, null, 2),
       'application/json'
     );
@@ -370,10 +374,10 @@ export const PopiaComplianceCenterModal: React.FC<PopiaComplianceCenterModalProp
 
                   {[
                     { field: 'Full Legal Name', masked: maskName(profile.name), raw: profile.name },
-                    { field: 'National ID Number', masked: maskSAId('9001015000085'), raw: '9001015000085' },
+                    { field: 'National ID Number', masked: maskSAId('9001015000085'), raw: isSandbox ? maskSAId('9001015000085') : '9001015000085' },
                     { field: 'Primary Email', masked: maskEmail(SANDBOX_SUPPORT_EMAIL), raw: isSandbox ? SANDBOX_SUPPORT_EMAIL : sanitizeSandboxEmail(profile.email, false) },
                     { field: 'SARS Tax Reference', masked: maskSarsTaxNumber(profile.sarsTaxNumber || '9304318273'), raw: maskCompanyTaxRef(profile.sarsTaxNumber || '9304318273', isSandbox) },
-                    { field: 'Primary Business Bank', masked: maskBankAccount('62849102849'), raw: '62849102849 (FNB)' }
+                    { field: 'Primary Business Bank', masked: maskBankAccount('62849102849'), raw: isSandbox ? `${maskBankAccount('62849102849')} (FNB)` : '62849102849 (FNB)' }
                   ].map((row, idx) => (
                     <div key={idx} className="grid grid-cols-3 p-3 bg-black/40 rounded-xl border border-white/5 items-center font-mono text-xs">
                       <span className="text-slate-300 font-sans">{row.field}</span>

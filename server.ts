@@ -15,8 +15,22 @@ import {
   CANONICAL_SANDBOX_HOST,
   GOVTECH_ISOLATED_TARGET,
   SANDBOX_SIMULATION_BADGE,
+  SANDBOX_DRAFT_DISCLAIMER,
+  SANDBOX_SYSTEM_SIM_DISCLAIMER,
+  SANDBOX_EXPORT_FOOTER,
+  SANDBOX_SUPPORT_EMAIL,
 } from './src/utils/envConfig';
-import { DEFAULT_TAX_RULES, TaxRulesConfig } from './src/utils/taxCalculations';
+import {
+  DEFAULT_TAX_RULES,
+  TaxRulesConfig,
+  calculateVat201Totals,
+  calculateEmp501Totals,
+} from './src/utils/taxCalculations';
+import {
+  maskCipcNumber,
+  maskCompanyTaxRef,
+  maskVatNumber,
+} from './src/utils/popiaMasking';
 import { sarsUpdatesFeed } from './src/data/mockData';
 import { INITIAL_BUSINESS_ENTITIES, INITIAL_TEAM_MEMBERS } from './src/data/multiEntityData';
 import { hasEntityAccess } from './src/utils/sessionSecurity';
@@ -317,8 +331,8 @@ app.get('/api/popia/governance', publicDataRateLimiter, (req, res) => {
     statute: 'Protection of Personal Information Act No. 4 of 2013 (POPIA)',
     responsibleParty: {
       legalName: 'Ilitha Fintech Operations (Pty) Ltd',
-      cipcRegistration: '2026/707498/07',
-      sarsTaxReference: '9304318273',
+      cipcRegistration: maskCipcNumber('2026/707498/07', !IS_PRODUCTION_MODE),
+      sarsTaxReference: maskCompanyTaxRef('9304318273', !IS_PRODUCTION_MODE),
       registeredAddress: '6787 Unique Homes, Mangaung, Bloemfontein 9301'
     },
     appointedInformationOfficer: {
@@ -4223,31 +4237,36 @@ app.post('/api/v1/audit/export', authRateLimiter, (req, res) => {
 
 // Phase 17: TAA Rule 7 Audit Export File Downloader
 app.get('/api/v1/audit/export/download', (req, res) => {
+  const isSandbox = !IS_PRODUCTION_MODE;
   const token = String(req.query.token || `AUDIT-TAA7-${Date.now()}`);
   const timestamp = new Date().toISOString();
-  const submissionRef = `SARS-BRS-DISPUTE-2026-${Date.now().toString(36).toUpperCase()}`;
+  const submissionRef = `${isSandbox ? 'SIM' : 'SARS'}-BRS-DISPUTE-2026-${Date.now().toString(36).toUpperCase()}`;
   const sha256Digest = crypto.createHash('sha256').update(`${token}-${timestamp}`).digest('hex');
 
   const auditDossierContent = [
+    ...(isSandbox ? [`# ${SANDBOX_SIMULATION_BADGE}`, `# ${SANDBOX_DRAFT_DISCLAIMER}`] : []),
     '# =====================================================================',
     '# REPUBLIC OF SOUTH AFRICA - TAX ADMINISTRATION ACT NO. 28 OF 2011',
-    '# TAA RULE 7 ADR1 OBJECTION & BRS AUDIT DOSSIER EXPORT',
-    `# SARS SUBMISSION REFERENCE: ${submissionRef}`,
+    '# TAA RULE 7 ADR1 OBJECTION & BRS AUDIT DOSSIER EXPORT (SIMULATED / DRAFT)',
+    `# SUBMISSION REFERENCE: ${submissionRef}`,
     `# VALIDATION TOKEN: ${token}`,
     `# EXPORT TIMESTAMP: ${timestamp}`,
     `# CRYPTOGRAPHIC INTEGRITY DIGEST: SHA256:${sha256Digest}`,
     `# GOVERNING PROVISIONS: Section 11(a) Income Tax Act & Rule 7 TAA`,
-    `# AUDITED ENTITY: Ilitha Fintech Operations (Pty) Ltd [9304318273]`,
+    `# AUDITED ENTITY: Ilitha Fintech Operations (Pty) Ltd [${maskCompanyTaxRef('9304318273', isSandbox)}]`,
+    `# DISCLAIMER: ${SANDBOX_SYSTEM_SIM_DISCLAIMER}`,
     '# =====================================================================',
     '',
     'SECTION,SOURCE_CODE,DESCRIPTION,CLAIM_ZAR,ASSESSED_ZAR,DISPUTED_ZAR,LEGAL_GROUNDS,EVIDENCE_ATTACHED',
     `"Section 11(a)",4015,"Business Travel Mileage Deduction",68475.00,0.00,68475.00,"Section 11(a) General Deduction Formula read with Section 8(1)(b) deemed cost scale. Logbook ID #789 corroborates 12,450 km client journeys.","Logbook_2026.pdf; Purchase_Agreement.pdf"`,
     `"Section 11(e)",4027,"Computer & Hardware Wear and Tear",28750.00,0.00,28750.00,"Section 11(e) write-off over 3 years for qualifying computing assets.","Tax_Invoice_INV-8921.pdf"`,
-    `"Section 11F",4006,"Retirement Annuity Deduction",6500.00,0.00,6500.00,"Section 11F Retirement Contribution within 27.5% cap.","IT3a_Certificate.pdf"`
+    `"Section 11F",4006,"Retirement Annuity Deduction",6500.00,0.00,6500.00,"Section 11F Retirement Contribution within 27.5% cap.","IT3a_Certificate.pdf"`,
+    ...(isSandbox ? ['', `# ${SANDBOX_EXPORT_FOOTER}`] : []),
   ].join('\n');
 
+  const downloadName = `${isSandbox ? 'SANDBOX_ONLY_' : ''}BRS_Audit_Dossier_${submissionRef}.csv`;
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-  res.setHeader('Content-Disposition', `attachment; filename="SARS_BRS_Audit_Dossier_${submissionRef}.csv"`);
+  res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
   res.send(auditDossierContent);
 });
 
@@ -4386,8 +4405,11 @@ app.get('/api/audit-pack/generate', publicDataRateLimiter, (_req, res) => {
 app.get(['/api/download-audit-pack', '/audit-pack-:date.zip', '/api/audit-pack-:date.zip'], (_req, res) => {
   try {
     const pack = ensureFreshAuditPack(false);
+    const dlName = !IS_PRODUCTION_MODE && !pack.filename.startsWith('SANDBOX_ONLY_')
+      ? `SANDBOX_ONLY_${pack.filename}`
+      : pack.filename;
     res.setHeader('Content-Type', 'application/zip');
-    res.setHeader('Content-Disposition', `attachment; filename="${pack.filename}"`);
+    res.setHeader('Content-Disposition', `attachment; filename="${dlName}"`);
     return res.sendFile(pack.zipPath);
   } catch (e: any) {
     return res.status(500).json({ error: 'Failed to generate audit pack: ' + e.message });
@@ -4457,17 +4479,27 @@ app.post('/api/vat/calculate-and-lodge', authRateLimiter, express.json(), async 
     const cleanVat = String(vatRegistrationNumber).replace(/\D/g, '');
     const isVatNumberValid = cleanVat.length === 10 && cleanVat.startsWith('4');
 
-    const outputStandardVat = Math.round(Number(standardRatedSupplies) * activeVatRate * 100) / 100;
-    const totalSupplies = Number(standardRatedSupplies) + Number(zeroRatedSupplies) + Number(exemptSupplies);
-    const totalOutputTax = outputStandardVat;
-
-    const appRatio = Math.max(0, Math.min(100, Number(apportionmentRatio))) / 100;
-    const allowableOperationalInput = Math.round(Number(inputOperationalGoods) * appRatio * 100) / 100;
-    const totalInputTax = Math.round((Number(inputCapitalGoods) + allowableOperationalInput + Number(badDebtRelief) + Number(customsVatPaid)) * 100) / 100;
-
-    const netVatPayableOrRefund = Math.round((totalOutputTax - totalInputTax) * 100) / 100;
+    const vatCalc = calculateVat201Totals({
+      standardRatedSupplies: Number(standardRatedSupplies),
+      zeroRatedSupplies: Number(zeroRatedSupplies),
+      exemptSupplies: Number(exemptSupplies),
+      inputCapitalGoods: Number(inputCapitalGoods),
+      inputOperationalGoods: Number(inputOperationalGoods),
+      apportionmentRatio: Number(apportionmentRatio),
+      badDebtRelief: Number(badDebtRelief),
+      customsVatPaid: Number(customsVatPaid),
+      vatRate: activeVatRate,
+    });
+    const {
+      outputStandardVat,
+      totalSupplies,
+      totalOutputTax,
+      allowableOperationalInput,
+      totalInputTax,
+      netVatPayableOrRefund,
+    } = vatCalc;
     const paymentDueDate = '2026-03-31';
-    const submissionRef = `SARS-VAT201-${Date.now().toString(36).toUpperCase()}`;
+    const submissionRef = `${IS_PRODUCTION_MODE ? 'SARS' : 'SANDBOX-SIM'}-VAT201-${Date.now().toString(36).toUpperCase()}`;
 
     const invoiceComplianceRequirements = [
       { id: 1, requirement: 'Prominent words "TAX INVOICE" or "VAT INVOICE"', compliant: true },
@@ -4508,7 +4540,7 @@ app.post('/api/vat/calculate-and-lodge', authRateLimiter, express.json(), async 
         });
       }
 
-      const receiptRef = `SARS-REC-VAT201-${cleanVat}-${Date.now().toString(36).toUpperCase()}`;
+      const receiptRef = `${isSandboxSim ? 'SANDBOX-REC' : 'SARS-REC'}-VAT201-${maskVatNumber(cleanVat, isSandboxSim).replace(/[^A-Za-z0-9*]/g, '')}-${Date.now().toString(36).toUpperCase()}`;
       return res.json({
         success: true,
         lodged: true,
@@ -4521,7 +4553,7 @@ app.post('/api/vat/calculate-and-lodge', authRateLimiter, express.json(), async 
         lodgedAt: new Date().toISOString(),
         lodgedByRole: userRole,
         vendorName,
-        vatRegistrationNumber: cleanVat,
+        vatRegistrationNumber: maskVatNumber(cleanVat, isSandboxSim),
         taxPeriod,
         summary: {
           totalSupplies,
@@ -4558,7 +4590,7 @@ app.post('/api/vat/calculate-and-lodge', authRateLimiter, express.json(), async 
       status: 'CALCULATED',
       submissionRef,
       vendorName,
-      vatRegistrationNumber: cleanVat || vatRegistrationNumber,
+      vatRegistrationNumber: maskVatNumber(cleanVat || vatRegistrationNumber, isSandboxSim),
       isVatNumberValid,
       taxPeriod,
       summary: {
@@ -5029,12 +5061,12 @@ Return a JSON object with:
 const registeredPractitioners: any[] = [
   {
     id: 'PRAC-001',
-    practitionerName: 'Adv. Nomvula Sithole, CTA(SA)',
-    practitionerEmail: 'nsithole@sitholetaxadvisory.co.za',
-    firmName: 'Sithole & Partners Tax Advocates Inc.',
-    sarsPrNumber: 'PR-0089421',
+    practitionerName: 'Simulated Tax Reviewer (Section 240 Template)',
+    practitionerEmail: SANDBOX_SUPPORT_EMAIL,
+    firmName: 'Sandbox Advisory Review Template (Unassigned)',
+    sarsPrNumber: 'PR-SIM-0001',
     professionalBody: 'SAIT',
-    specialization: 'SARS Dispute Resolution & Corporate Section 11(a) Audits',
+    specialization: 'System-generated simulation - requires practitioner review',
     inviteStatus: 'ACTIVE_CONNECTED',
     invitedAt: '2026-08-15T09:30:00Z',
     acceptedAt: '2026-08-15T11:45:00Z',
@@ -5179,17 +5211,18 @@ app.post('/api/v1/emp501/submit', (req, res) => {
     const records = monthlyRecords || [];
     const certs = certificates || [];
 
-    // Zero-Variance Calculation according to SARS BRS Specification
-    const totalPaye = records.reduce((acc: number, m: any) => acc + Number(m.payeDeclared || 0), 0);
-    const totalSdl = records.reduce((acc: number, m: any) => acc + Number(m.sdlDeclared || 0), 0);
-    const totalUif = records.reduce((acc: number, m: any) => acc + Number(m.uifDeclared || 0), 0);
-    const totalEti = records.reduce((acc: number, m: any) => acc + Number(m.etiClaimed || 0), 0);
-    const netLiability = totalPaye + totalSdl + totalUif - totalEti;
-    const totalPayments = records.reduce((acc: number, m: any) => acc + Number(m.paymentMade || 0), 0);
-    const totalCertTax = certs.reduce((acc: number, c: any) => acc + Number(c.payeWithheld || 0), 0);
-
-    const paymentVariance = Math.round((netLiability - totalPayments) * 100) / 100;
-    const certificateVariance = Math.round((totalPaye - totalCertTax) * 100) / 100;
+    // Canonical Single-Source Calculation according to SARS BRS Specification
+    const {
+      totalPaye,
+      totalSdl,
+      totalUif,
+      totalEti,
+      netLiability,
+      totalPayments,
+      paymentVariance,
+      totalCertTax,
+      certVariance,
+    } = calculateEmp501Totals(records, certs);
 
     if (Math.abs(paymentVariance) > 0.05) {
       return res.status(422).json({
@@ -5198,15 +5231,16 @@ app.post('/api/v1/emp501/submit', (req, res) => {
       });
     }
 
-    if (Math.abs(certificateVariance) > 0.05) {
+    if (Math.abs(certVariance) > 0.05) {
       return res.status(422).json({
         success: false,
-        error: `SARS BRS Rule 4.1.2 Validation Failure: Total tax withheld on IRP5 certificates (R${totalCertTax.toFixed(2)}) does not match declared PAYE (R${totalPaye.toFixed(2)}). Variance: R${certificateVariance.toFixed(2)}.`
+        error: `SARS BRS Rule 4.1.2 Validation Failure: Total tax withheld on IRP5 certificates (R${totalCertTax.toFixed(2)}) does not match declared PAYE (R${totalPaye.toFixed(2)}). Variance: R${certVariance.toFixed(2)}.`
       });
     }
 
-    const receiptNumber = `SARS-REC-EMP501-202608-${Math.floor(100000 + Math.random() * 900000)}`;
-    const submissionRef = declaration?.submissionRef || `EMP501-202608-${Date.now().toString(36).toUpperCase()}`;
+    const isSandboxSim = !IS_PRODUCTION_MODE;
+    const receiptNumber = `${isSandboxSim ? 'SANDBOX-REC' : 'SARS-REC'}-EMP501-202608-${Math.floor(100000 + Math.random() * 900000)}`;
+    const submissionRef = declaration?.submissionRef || `${isSandboxSim ? 'SIM' : 'EMP501'}-202608-${Date.now().toString(36).toUpperCase()}`;
     const cryptographicSignature = crypto.createHash('sha256').update(JSON.stringify({
       submissionRef,
       receiptNumber,
@@ -5219,6 +5253,9 @@ app.post('/api/v1/emp501/submit', (req, res) => {
 
     res.json({
       success: true,
+      simulation: isSandboxSim,
+      environment: IS_PRODUCTION_MODE ? 'production' : 'sandbox',
+      simulationBadge: isSandboxSim ? SANDBOX_SIMULATION_BADGE : undefined,
       submissionRef,
       receiptNumber,
       cryptographicSignature,
@@ -5232,9 +5269,11 @@ app.post('/api/v1/emp501/submit', (req, res) => {
       totalPayments,
       certificateCount: certs.length,
       submittedByRole: role,
-      status: 'SUBMITTED_CONFIRMED',
+      status: isSandboxSim ? 'SANDBOX_SIMULATED_SUBMISSION' : 'SUBMITTED_CONFIRMED',
       timestamp: new Date().toISOString(),
-      message: 'SARS Interim EMP501 Employer Reconciliation accepted with Zero Variance.'
+      message: isSandboxSim
+        ? `[${SANDBOX_SIMULATION_BADGE}] Simulated EMP501 Interim Reconciliation balanced with Zero Variance.`
+        : 'SARS Interim EMP501 Employer Reconciliation accepted with Zero Variance.'
     });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });

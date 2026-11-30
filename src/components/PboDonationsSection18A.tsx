@@ -20,6 +20,8 @@ import { RoleType, UserTaxProfile } from '../types';
 import { SarsIt3dIngestionModal } from './SarsIt3dIngestionModal';
 import { SAMPLE_USER_IT3D_PAYLOAD } from '../utils/sarsIt3dParser';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
+import { maskCompanyTaxRef } from '../utils/popiaMasking';
+import { isSandboxEnvironment, SANDBOX_SIMULATION_BADGE, SANDBOX_DRAFT_DISCLAIMER, SANDBOX_SYSTEM_SIM_DISCLAIMER, SANDBOX_EXPORT_FOOTER } from '../utils/envConfig';
 
 interface DonationRecord {
   id: string;
@@ -55,6 +57,7 @@ export const PboDonationsSection18A: React.FC<PboDonationsSection18AProps> = ({
   checkPermission,
   profile
 }) => {
+  const isSandbox = isSandboxEnvironment();
   const [donations, setDonations] = useState<DonationRecord[]>([
     {
       id: 'pbo-1',
@@ -66,7 +69,7 @@ export const PboDonationsSection18A: React.FC<PboDonationsSection18AProps> = ({
       natureOfDonation: 'cash',
       it3dVerified: true,
       donorName: profile?.name || 'Ilitha Fintech Operations (Pty) Ltd',
-      donorTaxRef: profile?.sarsTaxNumber || '9304318273',
+      donorTaxRef: maskCompanyTaxRef(profile?.sarsTaxNumber || '9304318273', isSandbox),
       submittingEntity: 'Gift of the Givers Trust'
     },
     {
@@ -79,7 +82,7 @@ export const PboDonationsSection18A: React.FC<PboDonationsSection18AProps> = ({
       natureOfDonation: 'cash',
       it3dVerified: true,
       donorName: profile?.name || 'Ilitha Fintech Operations (Pty) Ltd',
-      donorTaxRef: profile?.sarsTaxNumber || '9304318273',
+      donorTaxRef: maskCompanyTaxRef(profile?.sarsTaxNumber || '9304318273', isSandbox),
       submittingEntity: 'NMCF Financial Administration'
     }
   ]);
@@ -186,14 +189,14 @@ export const PboDonationsSection18A: React.FC<PboDonationsSection18AProps> = ({
     }
 
     const timestamp = new Date().toISOString();
-    const submissionRef = generateSubmissionRef('SARS-S18A');
+    const submissionRef = generateSubmissionRef('SIM-S18A');
     const taxpayerName = profile?.name || 'Ilitha Fintech Operations (Pty) Ltd';
-    const taxNumber = profile?.sarsTaxNumber || '9304318273';
+    const taxNumber = maskCompanyTaxRef(profile?.sarsTaxNumber || '9304318273', isSandbox);
 
     const headers = [
+      ...(isSandbox ? [`# ${SANDBOX_SIMULATION_BADGE}`, `# ${SANDBOX_DRAFT_DISCLAIMER}`] : []),
       '# =====================================================================',
-      '# REPUBLIC OF SOUTH AFRICA - SOUTH AFRICAN REVENUE SERVICE',
-      '# SECTION 18A PBO DONATIONS DEDUCTION & IT3(d) COMPLIANCE SCHEDULE',
+      '# REPUBLIC OF SOUTH AFRICA - SECTION 18A PBO SCHEDULE (SIMULATED / DRAFT)',
       `# SUBMISSION REFERENCE: ${submissionRef}`,
       `# TAXPAYER: ${taxpayerName} [Tax Ref: ${taxNumber}]`,
       `# EXPORT TIMESTAMP: ${timestamp}`,
@@ -202,6 +205,7 @@ export const PboDonationsSection18A: React.FC<PboDonationsSection18AProps> = ({
       `# SECTION 18A 10% DEDUCTION CAP: ${section18aCap}`,
       `# ALLOWABLE CURRENT YEAR DEDUCTION: ${allowableDeduction}`,
       `# CARRIED-FORWARD DONATION TO NEXT TAX YEAR: ${excessCarriedForward}`,
+      `# DISCLAIMER: ${SANDBOX_SYSTEM_SIM_DISCLAIMER}`,
       '# =====================================================================',
       '',
       'RECORD_ID,PBO_NAME,PBO_NUMBER,IT3D_CERTIFICATE_NO,DONATION_DATE,AMOUNT_ZAR,NATURE_OF_DONATION,IT3D_VERIFIED,DONOR_NAME,DONOR_TAX_REF'
@@ -217,19 +221,19 @@ export const PboDonationsSection18A: React.FC<PboDonationsSection18AProps> = ({
       `"${d.natureOfDonation}"`,
       d.it3dVerified,
       `"${d.donorName || taxpayerName}"`,
-      `"${d.donorTaxRef || taxNumber}"`
+      `"${maskCompanyTaxRef(d.donorTaxRef || taxNumber, isSandbox)}"`
     ].join(','));
 
-    const csvContent = [...headers, ...rows].join('\n');
+    const csvContent = [...headers, ...rows, ...(isSandbox ? ['', `# ${SANDBOX_EXPORT_FOOTER}`] : [])].join('\n');
     downloadBlobFile(
-      `SARS_Section18A_Schedule_${submissionRef}.csv`,
+      `${isSandbox ? 'SANDBOX_ONLY_' : ''}Section18A_Schedule_${submissionRef}.csv`,
       csvContent,
       'text/csv;charset=utf-8;'
     );
 
     addAuditLog(
       'SECTION_18A_SCHEDULE_DOWNLOADED',
-      `Exported Section 18A Schedule CSV (${submissionRef}) containing ${donations.length} records. Allowable deduction: ${formatZAR(allowableDeduction)}.`,
+      `Exported simulated Section 18A Schedule CSV (${submissionRef}) containing ${donations.length} records. Allowable deduction: ${formatZAR(allowableDeduction)}.`,
       'info'
     );
     showBanner(`📥 Section 18A PBO Schedule (${submissionRef}) downloaded!`);
@@ -243,7 +247,7 @@ export const PboDonationsSection18A: React.FC<PboDonationsSection18AProps> = ({
         <div>
           <h3 className="text-base font-bold text-white flex items-center gap-2">
             <HeartHandshake className="w-5 h-5 text-rose-400" />
-            <span>SARS Section 18A Approved PBO Donations & IT3(d) Tax Shield</span>
+            <span>Section 18A PBO Donations & IT3(d) Tax Shield (Simulated / Draft)</span>
           </h3>
           <p className="text-xs text-white/50">
             Deduct up to 10% of taxable income with automated IT3(d) third-party data verification and carry-forward tracking

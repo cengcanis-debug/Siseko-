@@ -115,8 +115,8 @@ export const ProductionLaunchCockpit: React.FC<ProductionLaunchCockpitProps> = (
       icon: Users,
       color: 'indigo',
       actionLabel: 'Launch Pro Connect',
-      stat: 'SAICA & SAIT Certified Directory',
-      badge: 'Virtual Rooms Active'
+      stat: 'Practitioner Review Portal (Simulation)',
+      badge: 'Simulated / Draft'
     },
     {
       id: 'emp501_reconciliation',
@@ -138,7 +138,7 @@ export const ProductionLaunchCockpit: React.FC<ProductionLaunchCockpitProps> = (
       color: 'amber',
       actionLabel: 'Open VAT Center',
       stat: '15% Standard Rate • S17(1) Apportioned',
-      badge: 'Audit Ready'
+      badge: 'Simulated / Draft'
     },
     {
       id: 'ita34_decoder',
@@ -149,7 +149,7 @@ export const ProductionLaunchCockpit: React.FC<ProductionLaunchCockpitProps> = (
       color: 'rose',
       actionLabel: 'Decode Assessment',
       stat: '80-Business-Day Window Monitored',
-      badge: 'ADR1 Objection Ready'
+      badge: 'Simulated / Draft'
     },
     {
       id: 'two_pot',
@@ -170,8 +170,8 @@ export const ProductionLaunchCockpit: React.FC<ProductionLaunchCockpitProps> = (
       icon: Car,
       color: 'violet',
       actionLabel: 'Launch Audit Shield',
-      stat: '12,450 km Verified Distance',
-      badge: 'Vault Sealed'
+      stat: '12,450 km Simulation Dataset',
+      badge: 'Draft Vault Check'
     },
     {
       id: 'multi_entity_access',

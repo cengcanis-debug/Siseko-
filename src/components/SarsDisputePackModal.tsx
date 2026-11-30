@@ -17,6 +17,14 @@ import {
 } from 'lucide-react';
 import { EntityProfile } from '../types';
 import { downloadBlobFile } from '../utils/systemBridge';
+import { maskCompanyTaxRef } from '../utils/popiaMasking';
+import {
+  SANDBOX_SIMULATION_BADGE,
+  SANDBOX_DRAFT_DISCLAIMER,
+  SANDBOX_SYSTEM_SIM_DISCLAIMER,
+  SANDBOX_EXPORT_FOOTER,
+  isSandboxEnvironment
+} from '../utils/envConfig';
 
 interface SarsDisputePackModalProps {
   isOpen: boolean;
@@ -57,10 +65,14 @@ export const SarsDisputePackModal: React.FC<SarsDisputePackModalProps> = ({
 
   if (!isOpen) return null;
 
+  const isSandbox = isSandboxEnvironment();
+  const maskedTaxRef = maskCompanyTaxRef(profile.sarsTaxNumber || profile.taxNumber || '9304318273', isSandbox);
+
   const handleCopyText = () => {
-    const textToCopy = `REPUBLIC OF SOUTH AFRICA - SOUTH AFRICAN REVENUE SERVICE (SARS)
-NOTICE OF OBJECTION (FORM ADR1 / TAA RULE 7)
-Tax Reference Number: ${profile.sarsTaxNumber || profile.taxNumber || '9304318273'}
+    const textToCopy = `${SANDBOX_SIMULATION_BADGE}
+${SANDBOX_DRAFT_DISCLAIMER}
+NOTICE OF OBJECTION DRAFT (FORM ADR1 / TAA RULE 7) - SIMULATED / DRAFT
+Tax Reference Number: ${maskedTaxRef}
 Assessment Notice: ${assessmentNoticeNo}
 Disputed Source Code: ${disallowedSourceCode} - ${disallowedDescription}
 
@@ -75,13 +87,14 @@ The expenditure was incurred in the production of income and not of a capital na
 - Vehicle_Purchase_Agreement.pdf (SHA-256: 4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b)
 
 4. STATUTORY TIMELINE:
-Lodged within the prescribed 80-Business-Day window (${daysRemaining} business days remaining) in terms of Section 104 of the Tax Administration Act 28 of 2011.`;
+Simulated deadline window check: 80-Business-Day window (${daysRemaining} business days remaining) in terms of Section 104 of the Tax Administration Act 28 of 2011.
+${SANDBOX_SYSTEM_SIM_DISCLAIMER}`;
 
     navigator.clipboard.writeText(textToCopy);
     setCopied(true);
     setTimeout(() => setCopied(false), 3000);
-    showBanner('📋 SARS Rule 7 Legal Grounds copied to clipboard!');
-    addAuditLog('DISPUTE_PACK_COPIED', `Exported and copied ADR1 objection legal grounds for ${objectionRef}.`);
+    showBanner('📋 Draft Rule 7 Legal Grounds copied to clipboard!');
+    addAuditLog('DISPUTE_PACK_COPIED', `Exported and copied draft ADR1 objection legal grounds for ${objectionRef}.`);
   };
 
   const handleDownloadAdr1Pack = () => {
@@ -89,15 +102,16 @@ Lodged within the prescribed 80-Business-Day window (${daysRemaining} business d
     const submissionRef = objectionRef || `SARS-ADR1-${Date.now().toString(36).toUpperCase()}`;
 
     const content = [
+      SANDBOX_SIMULATION_BADGE,
+      SANDBOX_DRAFT_DISCLAIMER,
       '=========================================================================',
-      'REPUBLIC OF SOUTH AFRICA - SOUTH AFRICAN REVENUE SERVICE (SARS)',
-      'TAX ADMINISTRATION ACT 28 OF 2011 (TAA) - SECTION 104',
-      'NOTICE OF OBJECTION AGAINST ASSESSMENT (FORM ADR1 / TAA RULE 7)',
+      'DRAFT NOTICE OF OBJECTION WORKSHEET (FORM ADR1 / TAA RULE 7)',
+      'SIMULATED / DRAFT - NOT LODGED WITH SARS',
       `OBJECTION REFERENCE: ${submissionRef}`,
-      `DATE OF LODGEMENT: ${timestamp.substring(0, 10)}`,
+      `DATE GENERATED: ${timestamp.substring(0, 10)}`,
       `TAXPAYER LEGAL ENTITY: ${profile.name || profile.companyName || 'Ilitha Fintech Operations (Pty) Ltd'}`,
-      `SARS TAX REFERENCE NUMBER: ${profile.sarsTaxNumber || profile.taxNumber || '9304318273'}`,
-      `ASSESSMENT NOTICE NUMBER: ${assessmentNoticeNo}`,
+      `SARS TAX REFERENCE NUMBER: ${maskedTaxRef}`,
+      `ASSESSMENT NOTICE NUMBER: ${assessmentNoticeNo} (SIMULATED)`,
       '=========================================================================',
       '',
       '1. DISPUTED ASSESSMENT LINE ITEM:',
@@ -110,40 +124,40 @@ Lodged within the prescribed 80-Business-Day window (${daysRemaining} business d
       '2. STATUTORY GROUNDS OF OBJECTION - FACTS (TAA RULE 7(2)(a)):',
       `   - The Taxpayer travelled ${businessKms.toLocaleString()} verified business kilometres during the 2026 assessment year in the direct production of income.`,
       `   - Contemporaneous electronic logbook records each journey with date, departure/destination, client designation, and odometer readings.`,
-      `   - Vault Corroboration: Doc ID #789 (Logbook_2026.pdf) verified.`,
+      `   - Vault Corroboration: Doc ID #789 (Logbook_2026.pdf) simulated entry.`,
       '',
       '3. STATUTORY GROUNDS OF OBJECTION - LAW (TAA RULE 7(2)(b)):',
       `   - Section 11(a) of the Income Tax Act No. 58 of 1962 (General Deduction Formula: expenditure actually incurred in production of income and not of a capital nature).`,
       `   - Section 8(1)(b) gazetted deemed cost tables for business travel where allowance received or logbook maintained.`,
       `   - The disallowance of Source Code ${disallowedSourceCode} to R0.00 is legally flawed and contrary to Section 11(a).`,
       '',
-      '4. ATTACHED VAULT EVIDENCE MANIFEST & INTEGRITY SEALS:',
+      '4. ATTACHED VAULT EVIDENCE MANIFEST (DRAFT):',
       '   - Evidence File 1: Logbook_2026.pdf',
       '     SHA-256: 9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b2a1f0e8d7c6b5a4f3e2d1c0b9a8f7e',
       '   - Evidence File 2: Purchase_Agreement.pdf (Vehicle Acquisition Contract)',
       '     SHA-256: 4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b',
       '',
       '5. STATUTORY DEADLINE CONFORMANCE (TAA §104):',
-      `   - Lodged within the 2026 TAA 80-Business-Day statutory window (${daysRemaining} business days remaining).`,
-      '   - Timely lodgement under Rule 7 verified.',
+      `   - Simulated check within the 2026 TAA 80-Business-Day statutory window (${daysRemaining} business days remaining).`,
       '',
       '=========================================================================',
-      'PREPARED BY: ZAtax Compliance Advisor • TAA Rule 7 Legal Objection Drafter'
+      SANDBOX_SYSTEM_SIM_DISCLAIMER,
+      SANDBOX_EXPORT_FOOTER
     ].join('\n');
 
     downloadBlobFile(
-      `SARS_ADR1_Notice_Of_Objection_${submissionRef}.txt`,
+      `SANDBOX_ONLY_ADR1_Notice_Of_Objection_${submissionRef}.txt`,
       content,
       'text/plain;charset=utf-8;'
     );
 
-    addAuditLog('DISPUTE_PACK_DOWNLOADED', `Exported formal SARS Form ADR1 Rule 7 Notice of Objection for ${submissionRef}.`, 'info');
-    showBanner(`📥 Form ADR1 Notice of Objection (${submissionRef}) downloaded!`);
+    addAuditLog('DISPUTE_PACK_DOWNLOADED', `Exported draft SANDBOX_ONLY Form ADR1 Rule 7 Notice of Objection for ${submissionRef}.`, 'info');
+    showBanner(`📥 SANDBOX_ONLY Draft ADR1 Notice of Objection (${submissionRef}) downloaded!`);
   };
 
   const handlePrint = () => {
     window.print();
-    addAuditLog('DISPUTE_PACK_PRINTED', `Triggered print preview for ADR1 Notice of Objection ${objectionRef}.`);
+    addAuditLog('DISPUTE_PACK_PRINTED', `Triggered print preview for draft ADR1 Notice of Objection ${objectionRef}.`);
   };
 
   return (
@@ -157,13 +171,16 @@ Lodged within the prescribed 80-Business-Day window (${daysRemaining} business d
               <Scale className="w-5 h-5" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-base font-bold text-white">SARS eFiling Dispute Pack (ADR1)</h3>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-base font-bold text-white">Simulated / Draft Dispute Pack (ADR1)</h3>
+                <span className="text-[10px] font-mono bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded border border-amber-500/40 font-bold">
+                  SIMULATED / DRAFT
+                </span>
                 <span className="text-[10px] font-mono bg-cyan-500/20 text-cyan-300 px-2 py-0.5 rounded border border-cyan-500/30">
-                  TAA §104 / RULE 7
+                  TAA §104 • RULE 7
                 </span>
               </div>
-              <p className="text-xs text-white/50">Official legal objection package with cryptographic audit trail</p>
+              <p className="text-xs text-white/60">{SANDBOX_SYSTEM_SIM_DISCLAIMER}</p>
             </div>
           </div>
           
@@ -231,12 +248,12 @@ Lodged within the prescribed 80-Business-Day window (${daysRemaining} business d
                 <div className="p-3 bg-white/5 border border-white/5 rounded-xl space-y-1">
                   <span className="text-[9.5px] uppercase text-white/40 block font-sans font-bold">Taxpayer Particulars</span>
                   <div className="flex justify-between"><span className="text-white/60 font-sans">Entity Name:</span> <strong className="text-white">{profile.name}</strong></div>
-                  <div className="flex justify-between"><span className="text-white/60 font-sans">Income Tax No:</span> <strong className="text-cyan-300">{profile.taxNumber || '9482710385'}</strong></div>
+                  <div className="flex justify-between"><span className="text-white/60 font-sans">Income Tax No:</span> <strong className="text-cyan-300">{maskedTaxRef}</strong></div>
                   <div className="flex justify-between"><span className="text-white/60 font-sans">Tax Year:</span> <strong className="text-white">2026 Assessment Cycle</strong></div>
                 </div>
 
                 <div className="p-3 bg-white/5 border border-white/5 rounded-xl space-y-1">
-                  <span className="text-[9.5px] uppercase text-white/40 block font-sans font-bold">Assessment Disallowance Details</span>
+                  <span className="text-[9.5px] uppercase text-white/40 block font-sans font-bold">Assessment Disallowance Details (Simulated)</span>
                   <div className="flex justify-between"><span className="text-white/60 font-sans">ITA34 Notice:</span> <strong className="text-white">{assessmentNoticeNo}</strong></div>
                   <div className="flex justify-between"><span className="text-white/60 font-sans">Disputed Code:</span> <strong className="text-rose-400">{disallowedSourceCode} ({disallowedDescription})</strong></div>
                   <div className="flex justify-between"><span className="text-white/60 font-sans">Disallowed Amount:</span> <strong className="text-rose-400">{formatZAR(originalClaimAmount)} → {formatZAR(sarsAssessedAmount)}</strong></div>
@@ -247,9 +264,9 @@ Lodged within the prescribed 80-Business-Day window (${daysRemaining} business d
               <div className="p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Calendar className="w-4 h-4 text-amber-400" />
-                  <span className="text-white/80">Statutory Filing Window: <strong className="text-amber-300">{daysRemaining} Business Days Remaining</strong> out of 80 Days allowed under TAA §104</span>
+                  <span className="text-white/80">Simulated Filing Window: <strong className="text-amber-300">{daysRemaining} Business Days Remaining</strong> out of 80 Days allowed under TAA §104</span>
                 </div>
-                <span className="text-[9.5px] font-mono bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded">TIMELY FILING</span>
+                <span className="text-[9.5px] font-mono bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded">DRAFT SIMULATION</span>
               </div>
 
               {/* FOUR-EYES SENTINEL DUAL-REVIEW BADGE */}
@@ -259,12 +276,12 @@ Lodged within the prescribed 80-Business-Day window (${daysRemaining} business d
                     <ShieldCheck className="w-5 h-5" />
                   </div>
                   <div>
-                    <h5 className="text-xs font-bold text-white">Sentinel Dual-Person (Four-Eyes) Review Completed</h5>
-                    <p className="text-[10px] text-white/60">Independent Auditor Co-Reviewer verified business logbook distance and purchase contract.</p>
+                    <h5 className="text-xs font-bold text-white">Simulated Dual-Person (Four-Eyes) Draft Check</h5>
+                    <p className="text-[10px] text-white/60">{SANDBOX_SYSTEM_SIM_DISCLAIMER}. Not filed with SARS unless an official assessment notice is attached.</p>
                   </div>
                 </div>
-                <span className="text-[10px] font-mono bg-emerald-500/20 text-emerald-300 px-2.5 py-1 rounded-lg border border-emerald-500/30 font-bold">
-                  SEALED & APPROVED
+                <span className="text-[10px] font-mono bg-amber-500/20 text-amber-300 px-2.5 py-1 rounded-lg border border-amber-500/30 font-bold">
+                  SIMULATED / DRAFT
                 </span>
               </div>
 
@@ -334,9 +351,9 @@ Lodged within the prescribed 80-Business-Day window (${daysRemaining} business d
 
         {/* MODAL FOOTER */}
         <div className="p-4 border-t border-white/10 bg-slate-950/80 flex flex-col sm:flex-row justify-between items-center gap-3">
-          <div className="flex items-center gap-2 text-white/60 text-xs">
-            <ShieldCheck className="w-4 h-4 text-emerald-400" />
-            <span>Ready for instant upload to SARS eFiling Dispute Resolution portal</span>
+          <div className="flex items-center gap-2 text-amber-300 text-xs">
+            <AlertTriangle className="w-4 h-4 text-amber-400" />
+            <span>Draft worksheet only — not filed with SARS. Requires practitioner review before lodgement.</span>
           </div>
 
           <div className="flex items-center gap-2 w-full sm:w-auto flex-wrap">

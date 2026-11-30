@@ -60,7 +60,12 @@ import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
 import { sarsApiService, SarsValidationResponse } from '../services/sarsApiService';
 import {
   SANDBOX_MASKED_BADGE,
+  SANDBOX_SIMULATION_BADGE,
   SANDBOX_SUPPORT_EMAIL,
+  ISV_FULL_DETAILS_WARNING,
+  SANDBOX_DRAFT_DISCLAIMER,
+  SANDBOX_SYSTEM_SIM_DISCLAIMER,
+  SANDBOX_EXPORT_FOOTER,
   isSandboxEnvironment
 } from '../utils/envConfig';
 import {
@@ -69,7 +74,8 @@ import {
   maskCompanyTaxRef,
   maskPayeNumber,
   sanitizeSandboxEmail,
-  maskCompanyAddress
+  maskCompanyAddress,
+  maskEmployeeIdNumber
 } from '../utils/popiaMasking';
 
 interface SarsSandboxReadinessHubProps {
@@ -308,7 +314,7 @@ export const SarsSandboxReadinessHub: React.FC<SarsSandboxReadinessHubProps> = (
       setLiveApiValidation(res);
       addAuditLog(
         'SARS_API_GATEWAY_TAXPAYER_VALIDATED',
-        `Validated taxpayer ${taxPinRequest.taxpayerReferenceNumber} via SARS API Endpoint. Ref: ${res.reference}. Latency: ${res.latencyMs}ms.`,
+        `Validated taxpayer ${maskCompanyTaxRef(taxPinRequest.taxpayerReferenceNumber, isSandbox)} via SARS API Endpoint. Ref: ${res.reference}. Latency: ${res.latencyMs}ms.`,
         res.verified ? 'info' : 'warn'
       );
       showBanner(`📡 SARS API Gateway: Taxpayer status verified (${res.latencyMs}ms) • Ref: ${res.reference}`);
@@ -326,18 +332,29 @@ export const SarsSandboxReadinessHub: React.FC<SarsSandboxReadinessHubProps> = (
     }
 
     const submissionRef = generateSubmissionRef('SARS-ISV');
-    downloadBlobFile(
-      `SARS_ISV_Sandbox_Accreditation_Dossier_${submissionRef}.txt`,
+    const wrappedDossier = [
+      SANDBOX_SIMULATION_BADGE,
+      SANDBOX_DRAFT_DISCLAIMER,
+      !isIsvMasked ? ISV_FULL_DETAILS_WARNING : `SANDBOX PROTECTION: ${SANDBOX_MASKED_BADGE}`,
+      '',
       fullEmailPackage,
+      '',
+      SANDBOX_SYSTEM_SIM_DISCLAIMER,
+      SANDBOX_EXPORT_FOOTER
+    ].join('\n');
+
+    downloadBlobFile(
+      `SANDBOX_ONLY_ISV_Sandbox_Accreditation_Dossier_${submissionRef}.txt`,
+      wrappedDossier,
       'text/plain;charset=utf-8;'
     );
 
     addAuditLog(
       'SARS_ISV_DOSSIER_DOWNLOADED',
-      `Exported complete SARS ISV Gateway Sandbox Application Dossier with all Annexures A-D (${submissionRef}).`,
+      `Exported complete SANDBOX_ONLY SARS ISV Gateway Sandbox Application Dossier (${submissionRef}).`,
       'info'
     );
-    showBanner(`📥 SARS ISV Accreditation Dossier (${submissionRef}) downloaded!`);
+    showBanner(`📥 SANDBOX_ONLY ISV Accreditation Dossier (${submissionRef}) downloaded!`);
   };
 
   // SBD 4/9 Calculation Evaluation
@@ -371,7 +388,7 @@ export const SarsSandboxReadinessHub: React.FC<SarsSandboxReadinessHubProps> = (
 South African Revenue Service (SARS)
 Lehae la SARS, 299 Bronkhorst Street, Nieuw Muckleneuk, Pretoria
 Email: isvsupport@sars.gov.za / thirdpartydata@sars.gov.za
-${isIsvMasked ? `PROTECTION: ${SANDBOX_MASKED_BADGE} (Toggle "Show Full Details" for unmasked ISV application copy)` : 'OFFICIAL UNMASKED ISV APPLICATION DOSSIER'}
+${isIsvMasked ? `PROTECTION: ${SANDBOX_MASKED_BADGE} (Toggle "Show Full Details" for unmasked ISV application copy)` : ISV_FULL_DETAILS_WARNING}
 
 DATE: 28 August 2026
 SUBJECT: APPLICATION FOR DIRECT ISV GATEWAY SANDBOX ACCESS & UAT ACCREDITATION - SOUTH AFRICA TAX COMPLIANCE ADVISOR (PTY) LTD
@@ -387,7 +404,7 @@ We hereby submit our formal application for Independent Software Vendor (ISV) Sa
 - Director: V Zenzile | Lead Developer: S Cengcani
 - Registered Address: ${isvAddress}
 - Authorized Technical Lead / Compliance Officer: ${profile.name} (${isvEmail})
-- Registered Practice / Tax Practitioner Number: PR-0098412 / CIPC ${isvCipc}
+- CIPC Registration: ${isvCipc} (Status: ${SANDBOX_SYSTEM_SIM_DISCLAIMER})
 - SARS References: Income Tax ${isvTaxRef} | VAT ${isvVat} | PAYE ${isvPaye}
 - Target Gateway Protocols: SARS Direct eFiling REST API v3, SOAP Gateway, TCS Tax PIN Verification, and Third-Party Data IT3(d) Reporting Endpoints
 
@@ -498,7 +515,7 @@ ${JSON.stringify(taxPinResult, null, 2)}
   "tenderReferenceNumber": "SANRAL/2026/N3-UPG/01",
   "bidderCompanyName": "KWA-ZULU CIVIL & STRUCTURAL ENGINEERING (PTY) LTD",
   "csdMasterNumber": "MAAA0849201",
-  "directors": ${JSON.stringify(sbdDirectors, null, 2)}
+  "directors": ${JSON.stringify(sbdDirectors.map(d => ({ ...d, directorId: maskEmployeeIdNumber(d.directorId, isIsvMasked) })), null, 2)}
 }
 
 4. ADR1 NOTICE OF OBJECTION (TAA RULE 7) PAYLOAD SAMPLE
@@ -1333,6 +1350,19 @@ ${annexureDText}`;
               </a>
             </div>
           </div>
+
+          {/* FULL DETAILS WARNING BANNER WHEN TOGGLED ON */}
+          {showFullDetails && (
+            <div className="p-4 bg-rose-950/60 border-2 border-rose-500 rounded-2xl flex items-center gap-3 text-rose-200 shadow-lg" id="isv-hub-full-details-warning">
+              <ShieldAlert className="w-5 h-5 text-rose-400 shrink-0" />
+              <div>
+                <span className="font-black uppercase tracking-wider block text-xs">{ISV_FULL_DETAILS_WARNING}</span>
+                <span className="text-[11px] text-rose-200/90">
+                  Full unmasked identifiers are visible strictly inside this ISV Dossier preview. Every other screen and export in the app stays masked.
+                </span>
+              </div>
+            </div>
+          )}
 
           {/* EMAIL METADATA HEADER */}
           <div className="bg-black/40 border border-white/10 rounded-2xl p-4 space-y-2 text-xs font-mono">

@@ -25,6 +25,8 @@ import {
 import { CategorizationRule, InvoiceRecord, RoleType, UserTaxProfile } from '../types';
 import { scanInvoiceOCR } from '../services/api';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
+import { maskVatNumber } from '../utils/popiaMasking';
+import { isSandboxEnvironment } from '../utils/envConfig';
 import { TaxRulesConfig } from '../utils/taxCalculations';
 import {
   classifyReceiptSouthAfricanTaxLaw,
@@ -103,12 +105,12 @@ const SA_RECEIPT_PRESETS: ReceiptSamplePreset[] = [
     rawText: [
       'MAKRO COMMERCIAL SUPPLIES (PTY) LTD',
       'TAX INVOICE # MK-98214',
-      'VAT Reg No: 4920192831 | CIPC: 2018/412901/07',
+      'VAT Reg No: ****2831 | CIPC: ****/07',
       'Date: 2026-11-10',
       'Description: Ergonomic server room workstation & backup UPS battery equipment',
       'Bill To: Ilitha Fintech Operations (Pty) Ltd',
       'Buyer Address: 45 Protea Rd, Sandton, 2196',
-      'Buyer VAT: 4010294821',
+      'Buyer VAT: ****4821',
       'VAT (15%): R1875.00',
       'Total Due: R14375.00'
     ].join('\n'),
@@ -196,7 +198,7 @@ const SA_RECEIPT_PRESETS: ReceiptSamplePreset[] = [
       'Date: 2026-11-09',
       'Bill To: Ilitha Fintech Operations (Pty) Ltd',
       'Buyer Address: 45 Protea Rd, Sandton, 2196',
-      'Buyer VAT: 4010294821',
+      'Buyer VAT: ****4821',
       'Description: Office 27-inch monitor & USB-C dock hardware equipment',
       'VAT (15%): R780.00',
       'Total Due: R5980.00'
@@ -283,7 +285,7 @@ export const VatOcrScannerPanel: React.FC<VatOcrScannerPanelProps> = ({
         description: 'Ergonomic server room workstation & backup UPS battery hardware',
         buyerCompanyName: profile?.name || 'Ilitha Fintech Operations (Pty) Ltd',
         buyerAddress: profile?.address || '45 Protea Rd, Sandton, 2196',
-        buyerVatNumber: profile?.vatNumber || '4010294821',
+        buyerVatNumber: maskVatNumber(profile?.vatNumber || '4010294821', isSandboxEnvironment()),
         isCapitalAsset: true,
         confidence: 0.96
       }
@@ -736,7 +738,8 @@ export const VatOcrScannerPanel: React.FC<VatOcrScannerPanelProps> = ({
       return;
     }
 
-    const ref = generateSubmissionRef('SARS-INV-SCHED');
+    const isSandbox = isSandboxEnvironment();
+    const ref = generateSubmissionRef('SIM-INV-SCHED');
     const headers = [
       'INVOICE_ID,DATE,SUPPLIER_NAME,SUPPLIER_VAT,INVOICE_NUMBER,SARS_TAX_CODE,CATEGORY,TAX_RATE,NET_ZAR,CLAIMABLE_VAT_ZAR,TOTAL_ZAR,VAT201_BOX,INCOME_TAX_SECTION,DEDUCTIBLE,OVERRIDE_REASON'
     ];
@@ -747,7 +750,7 @@ export const VatOcrScannerPanel: React.FC<VatOcrScannerPanelProps> = ({
         esc(inv.id),
         esc(inv.date),
         esc(inv.supplierName),
-        esc(inv.vatNumber),
+        esc(maskVatNumber(inv.vatNumber, isSandbox)),
         esc(inv.invoiceNumber),
         esc(inv.sarsTaxCode || '4005'),
         esc(inv.category),
@@ -763,7 +766,7 @@ export const VatOcrScannerPanel: React.FC<VatOcrScannerPanelProps> = ({
     });
 
     downloadBlobFile(
-      `SARS_Classified_Invoices_${ref}.csv`,
+      `${isSandbox ? 'SANDBOX_ONLY_' : ''}Classified_Invoices_${ref}.csv`,
       [...headers, ...rows].join('\n'),
       'text/csv;charset=utf-8;'
     );

@@ -26,8 +26,24 @@ import {
 } from 'lucide-react';
 import { UserTaxProfile, RoleType, Emp501InterimDeclaration, Emp201MonthlyRecord, Irp5CertificateRecord } from '../types';
 import { initialEmp501InterimDeclaration, initialEmp201MonthlyRecords, initialIrp5Certificates } from '../data/emp501Data';
-import { formatZAR } from '../utils/taxCalculations';
+import { calculateEmp501Totals, formatZAR } from '../utils/taxCalculations';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
+import {
+  SANDBOX_EXPORT_FOOTER,
+  SANDBOX_MASKED_BADGE,
+  SANDBOX_MODAL_WARNING,
+  SANDBOX_SIMULATION_BADGE,
+  SANDBOX_SYSTEM_SIM_DISCLAIMER,
+  isSandboxEnvironment
+} from '../utils/envConfig';
+import {
+  maskCompanyTaxRef,
+  maskEmployeeExportName,
+  maskEmployeeIdNumber,
+  maskPayeNumber,
+  maskSdlNumber,
+  maskUifNumber
+} from '../utils/popiaMasking';
 
 interface Emp501InterimReconciliationProps {
   profile: UserTaxProfile;
@@ -68,20 +84,21 @@ export const Emp501InterimReconciliation: React.FC<Emp501InterimReconciliationPr
     declaration.status === 'SUBMITTED_CONFIRMED' ? (declaration.sarsReceiptNumber || 'SARS-EMP501-REC-89104') : null
   );
 
-  // Dynamic Totals Calculation
-  const totalPaye = monthlyRecords.reduce((sum, r) => sum + r.payeDeclared, 0);
-  const totalSdl = monthlyRecords.reduce((sum, r) => sum + r.sdlDeclared, 0);
-  const totalUif = monthlyRecords.reduce((sum, r) => sum + r.uifDeclared, 0);
-  const totalEti = monthlyRecords.reduce((sum, r) => sum + r.etiClaimed, 0);
-  const netLiability = totalPaye + totalSdl + totalUif - totalEti;
-  const totalPaid = monthlyRecords.reduce((sum, r) => sum + r.paymentMade, 0);
-  const overallVariance = totalPaid - netLiability;
-
-  const totalCertificateTax = certificates.reduce((sum, c) => sum + c.payeWithheld, 0);
-  const totalCertificateEti = certificates.reduce((sum, c) => sum + c.etiClaimed, 0);
-  const certificateTaxDiscrepancy = totalPaye - totalCertificateTax;
-
-  const isBalanced = Math.abs(overallVariance) === 0 && Math.abs(certificateTaxDiscrepancy) === 0;
+  // Canonical EMP501 Totals Calculation (Single Source of Truth)
+  const isSandbox = isSandboxEnvironment();
+  const emp501Totals = calculateEmp501Totals(monthlyRecords, certificates);
+  const {
+    totalPaye,
+    totalSdl,
+    totalUif,
+    totalEti,
+    netLiability,
+    totalPayments: totalPaid,
+    totalCertTax: totalCertificateTax,
+    certVariance: certificateTaxDiscrepancy
+  } = emp501Totals;
+  const overallVariance = Math.round((totalPaid - netLiability) * 100) / 100;
+  const isBalanced = emp501Totals.isBalanced && emp501Totals.isCertAligned;
 
   // Authorization Check (supports Custom role granular Submission Approval overrides)
   const canSubmit = checkPermission('canApproveSubmissions') || checkPermission('canFileSARS');
@@ -166,25 +183,31 @@ export const Emp501InterimReconciliation: React.FC<Emp501InterimReconciliationPr
     }
   };
 
-  // Export SARS BRS-Compliant EMP501 Electronic File
+  // Export SARS BRS-Compliant EMP501 Electronic File (masked + labelled in Sandbox)
   const handleDownloadBrsFile = () => {
     const submissionRef = declaration.submissionRef || generateSubmissionRef('EMP501');
+    const maskedPaye = maskPayeNumber(declaration.payeReferenceNumber, isSandbox);
+    const maskedSdl = maskSdlNumber(declaration.sdlReferenceNumber, isSandbox);
+    const maskedUif = maskUifNumber(declaration.uifReferenceNumber, isSandbox);
+
     const content = [
+      'SANDBOX SIMULATION - NOT LODGED WITH SARS',
+      'DRAFT - SIMULATION ONLY - NOT A FILED OBJECTION OR ADVISORY OPINION - REQUIRES PRACTITIONER SIGN-OFF BEFORE USE',
       '=========================================================================',
-      'REPUBLIC OF SOUTH AFRICA - SOUTH AFRICAN REVENUE SERVICE (SARS)',
+      'REPUBLIC OF SOUTH AFRICA - EMPLOYER RECONCILIATION WORKSHEET (SIMULATED)',
       'EMPLOYER RECONCILIATION DECLARATION (FORM EMP501 - INTERIM 2026/08)',
-      'In terms of Paragraph 14(3) of the Fourth Schedule to the Income Tax Act 58/1962',
+      'System-generated simulation - requires practitioner review',
       '=========================================================================',
-      `SUBMISSION REFERENCE     : ${submissionRef}`,
-      `DATE OF TRANSMISSION     : ${new Date().toISOString()}`,
+      `SUBMISSION REFERENCE     : ${submissionRef}${isSandbox ? ' (SANDBOX SIMULATION)' : ''}`,
+      `DATE OF GENERATION       : ${new Date().toISOString()}`,
       `EMPLOYER LEGAL ENTITY    : ${profile.name}`,
-      `PAYE REFERENCE NUMBER    : ${declaration.payeReferenceNumber}`,
-      `SDL REFERENCE NUMBER     : ${declaration.sdlReferenceNumber}`,
-      `UIF REFERENCE NUMBER     : ${declaration.uifReferenceNumber}`,
+      `PAYE REFERENCE NUMBER    : ${maskedPaye}`,
+      `SDL REFERENCE NUMBER     : ${maskedSdl}`,
+      `UIF REFERENCE NUMBER     : ${maskedUif}`,
       `RECONCILIATION PERIOD    : 1 March 2026 to 31 August 2026 (Interim Period: 202608)`,
-      `DECLARATION STATUS       : ${declaration.status}`,
-      `SARS RECEIPT NUMBER      : ${declaration.sarsReceiptNumber || 'SUBMISSION_PENDING'}`,
-      `SUBMITTED BY ROLE        : ${currentUserRole}`,
+      `DECLARATION STATUS       : ${isSandbox ? 'SANDBOX_SIMULATED_DRAFT' : declaration.status}`,
+      `RECEIPT NUMBER           : ${declaration.sarsReceiptNumber || 'SANDBOX_SIMULATION_PENDING'}`,
+      `PREPARED BY ROLE         : ${currentUserRole}`,
       '',
       'STATUTORY LIABILITY & PAYMENT TOTALS (6 MONTHS):',
       '-------------------------------------------------------------------------',
@@ -193,7 +216,7 @@ export const Emp501InterimReconciliation: React.FC<Emp501InterimReconciliationPr
       `- Code 4142 Total UIF Declared  : ${formatZAR(totalUif)}`,
       `- Code 4118 Total ETI Claimed   : ${formatZAR(totalEti)}`,
       `- Total Net Employer Liability  : ${formatZAR(netLiability)}`,
-      `- Total Payments Made to SARS   : ${formatZAR(totalPaid)}`,
+      `- Total Payments Recorded       : ${formatZAR(totalPaid)}`,
       `- EMP501 Reconciliation Variance: ${formatZAR(overallVariance)} (BALANCED)`,
       '',
       'TAX CERTIFICATES (IRP5 / IT3(a)) RECONCILIATION:',
@@ -206,30 +229,33 @@ export const Emp501InterimReconciliation: React.FC<Emp501InterimReconciliationPr
       'MONTHLY BREAKDOWN SCHEDULE (EMP201 vs PRN PAYMENTS):',
       '-------------------------------------------------------------------------',
       ...monthlyRecords.map(m => 
-        `Month: ${m.monthLabel.padEnd(12)} | PAYE: ${formatZAR(m.payeDeclared).padEnd(12)} | ETI: ${formatZAR(m.etiClaimed).padEnd(11)} | Net: ${formatZAR(m.netLiability).padEnd(12)} | Paid: ${formatZAR(m.paymentMade).padEnd(12)} | PRN: ${m.paymentReferenceNumber} | Status: ${m.status}`
+        `Month: ${m.monthLabel.padEnd(12)} | PAYE: ${formatZAR(m.payeDeclared).padEnd(12)} | ETI: ${formatZAR(m.etiClaimed).padEnd(11)} | Net: ${formatZAR(m.netLiability).padEnd(12)} | Paid: ${formatZAR(m.paymentMade).padEnd(12)} | PRN: ${isSandbox ? '****' + m.paymentReferenceNumber.slice(-4) : m.paymentReferenceNumber} | Status: ${m.status}`
       ),
       '',
-      'INDIVIDUAL EMPLOYEE IRP5 CERTIFICATES SUMMARY:',
+      'INDIVIDUAL EMPLOYEE IRP5 CERTIFICATES SUMMARY (POPIA MASKED):',
       '-------------------------------------------------------------------------',
-      ...certificates.map(c => 
-        `Cert: ${c.certificateNumber} | ${c.employeeName.padEnd(30)} | ID: ${c.employeeIdNumber} | Gross: ${formatZAR(c.grossRemuneration).padEnd(12)} | PAYE: ${formatZAR(c.payeWithheld).padEnd(11)} | ETI: ${formatZAR(c.etiClaimed)}`
-      ),
+      ...certificates.map(c => {
+        const expName = maskEmployeeExportName(c.employeeName, isSandbox);
+        const expId = maskEmployeeIdNumber(c.employeeIdNumber, isSandbox);
+        return `Cert: ${c.certificateNumber} | ${expName.padEnd(20)} | ID: ${expId} | Gross: ${formatZAR(c.grossRemuneration).padEnd(12)} | PAYE: ${formatZAR(c.payeWithheld).padEnd(11)} | ETI: ${formatZAR(c.etiClaimed)}`;
+      }),
       '',
-      'CRYPTOGRAPHIC DATA INTEGRITY VERIFICATION:',
+      'SIMULATED INTEGRITY VERIFICATION:',
       '-------------------------------------------------------------------------',
       `SHA-256 HASH             : ${declaration.cryptographicSignature}`,
-      'SARS BRS COMPLIANCE      : PASSED - ZERO OVERLAPS & 100% RECONCILED',
-      '========================================================================='
+      'REVIEW NOTICE            : System-generated simulation - requires practitioner review',
+      '=========================================================================',
+      'File Name Prefix: SANDBOX_ONLY_'
     ].join('\n');
 
     downloadBlobFile(
-      `SARS_EMP501_Interim_Recon_${submissionRef}.txt`,
+      `SANDBOX_ONLY_EMP501_Interim_Recon_${submissionRef}.txt`,
       content,
       'text/plain;charset=utf-8;'
     );
 
-    addAuditLog('EMP501_FILE_EXPORTED', `Downloaded BRS EMP501 Interim Reconciliation electronic file (#${submissionRef}).`);
-    showBanner(`📥 Downloaded SARS EMP501 Interim Reconciliation Package (${submissionRef})!`);
+    addAuditLog('EMP501_FILE_EXPORTED', `Downloaded masked SANDBOX_ONLY EMP501 Interim Reconciliation worksheet (#${submissionRef}).`);
+    showBanner(`📥 Downloaded SANDBOX_ONLY EMP501 Interim Reconciliation Package (${submissionRef})!`);
   };
 
   return (
@@ -335,8 +361,12 @@ export const Emp501InterimReconciliation: React.FC<Emp501InterimReconciliationPr
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-white/5">
           <div className="p-3 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-1">
             <span className="text-[11px] text-slate-500 font-mono block">PAYE Registration Ref</span>
-            <span className="font-mono text-cyan-300 font-bold text-sm block truncate">{declaration.payeReferenceNumber}</span>
-            <span className="text-[10px] text-slate-400 block truncate">Trading: {declaration.tradingName}</span>
+            <span className="font-mono text-cyan-300 font-bold text-sm block truncate">
+              PAYE {maskPayeNumber(declaration.payeReferenceNumber, isSandbox)}
+            </span>
+            <span className="text-[10px] text-slate-400 block truncate">
+              SDL {maskSdlNumber(declaration.sdlReferenceNumber, isSandbox)} • UIF {maskUifNumber(declaration.uifReferenceNumber, isSandbox)}
+            </span>
           </div>
 
           <div className="p-3 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-1">
@@ -351,7 +381,7 @@ export const Emp501InterimReconciliation: React.FC<Emp501InterimReconciliationPr
               {formatZAR(overallVariance)}
             </span>
             <span className="text-[10px] text-slate-400 block truncate">
-              {overallVariance === 0 ? 'Zero Variance (Fully Balanced)' : 'Discrepancy Detected'}
+              {overallVariance === 0 ? 'Zero Variance (BALANCED)' : 'Discrepancy Detected'}
             </span>
           </div>
 
@@ -366,20 +396,20 @@ export const Emp501InterimReconciliation: React.FC<Emp501InterimReconciliationPr
 
         {/* Successful Lodgement Confirmation Card */}
         {submissionReceipt && (
-          <div className="p-3.5 rounded-2xl bg-emerald-950/40 border border-emerald-500/40 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
+          <div className="p-3.5 rounded-2xl bg-amber-950/30 border border-amber-500/40 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
             <div className="flex items-center gap-2.5 min-w-0">
-              <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+              <CheckCircle2 className="w-5 h-5 text-amber-400 shrink-0" />
               <div className="min-w-0">
-                <span className="font-semibold text-emerald-200 block truncate">
-                  SARS Electronic eFiling Confirmation Recorded
+                <span className="font-semibold text-amber-200 block truncate">
+                  {SANDBOX_SIMULATION_BADGE} — Simulated EMP501 Reference Recorded
                 </span>
                 <span className="text-[11px] font-mono text-emerald-300 block truncate">
-                  Receipt Number: {submissionReceipt} • Interim Period: 202608
+                  Sandbox Receipt: {submissionReceipt} • Interim Period: 202608
                 </span>
               </div>
             </div>
-            <span className="text-[10px] font-mono text-emerald-400 bg-emerald-900/50 px-2.5 py-1 rounded border border-emerald-700/60 shrink-0">
-              SHA256 CERTIFIED
+            <span className="text-[10px] font-mono text-amber-300 bg-amber-900/40 px-2.5 py-1 rounded border border-amber-700/60 shrink-0">
+              SIMULATED DIGEST - NOT FILED WITH SARS
             </span>
           </div>
         )}
@@ -571,8 +601,8 @@ export const Emp501InterimReconciliation: React.FC<Emp501InterimReconciliationPr
                     <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-purple-500/20 text-purple-300 border border-purple-500/30">
                       {cert.certificateNumber}
                     </span>
-                    <h4 className="font-bold text-white text-sm mt-1 truncate">{cert.employeeName}</h4>
-                    <span className="text-[11px] text-slate-400 font-mono block">ID: {cert.employeeIdNumber}</span>
+                    <h4 className="font-bold text-white text-sm mt-1 truncate">{maskEmployeeExportName(cert.employeeName, isSandbox)}</h4>
+                    <span className="text-[11px] text-slate-400 font-mono block">ID: {maskEmployeeIdNumber(cert.employeeIdNumber, isSandbox)}</span>
                   </div>
                   <span className="px-1.5 py-0.5 rounded text-[9px] font-mono bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 shrink-0">
                     {cert.isValidated ? 'BRS VALID' : 'ACTION'}
@@ -770,7 +800,12 @@ export const Emp501InterimReconciliation: React.FC<Emp501InterimReconciliationPr
                 <Building2 className="w-6 h-6" />
               </div>
               <div>
-                <h3 className="font-bold text-white text-base">Confirm SARS Interim EMP501 Lodgement</h3>
+                <h3 className="font-bold text-white text-base flex flex-wrap items-center gap-2">
+                  <span>Confirm Sandbox EMP501 Simulation</span>
+                  <span className="text-[10px] font-mono bg-amber-500/20 text-amber-300 border border-amber-500/40 px-2 py-0.5 rounded-full">
+                    {SANDBOX_SIMULATION_BADGE}
+                  </span>
+                </h3>
                 <p className="text-xs text-slate-400">Employer Interim Reconciliation (1 March - 31 August 2026)</p>
               </div>
             </div>
@@ -781,8 +816,10 @@ export const Emp501InterimReconciliation: React.FC<Emp501InterimReconciliationPr
                 <span className="text-white font-bold">{profile.name}</span>
               </div>
               <div className="flex justify-between border-b border-white/5 pb-1">
-                <span className="text-slate-400">PAYE Registration:</span>
-                <span className="text-cyan-300 font-bold">{declaration.payeReferenceNumber}</span>
+                <span className="text-slate-400">PAYE / SDL / UIF:</span>
+                <span className="text-cyan-300 font-bold" id="emp501-confirm-modal-refs">
+                  PAYE {maskPayeNumber(declaration.payeReferenceNumber, isSandbox)} • SDL {maskSdlNumber(declaration.sdlReferenceNumber, isSandbox)} • UIF {maskUifNumber(declaration.uifReferenceNumber, isSandbox)}
+                </span>
               </div>
               <div className="flex justify-between border-b border-white/5 pb-1">
                 <span className="text-slate-400">Total PAYE (4102):</span>
@@ -802,17 +839,17 @@ export const Emp501InterimReconciliation: React.FC<Emp501InterimReconciliationPr
               </div>
               <div className="flex justify-between pt-1 text-sm font-bold">
                 <span className="text-slate-300">Variance:</span>
-                <span className="text-emerald-400">R 0.00 (Balanced)</span>
+                <span className="text-emerald-400">R 0.00 (BALANCED)</span>
               </div>
             </div>
 
             <div className="p-3 rounded-xl bg-amber-950/30 border border-amber-500/30 text-xs text-amber-200 space-y-1">
-              <span className="font-semibold block flex items-center gap-1 text-amber-300">
+              <span className="font-bold flex items-center gap-1 text-amber-300" id="emp501-confirm-modal-sandbox-warning">
                 <AlertTriangle className="w-3.5 h-3.5" />
-                <span>Statutory Employer Declaration:</span>
+                <span>{SANDBOX_MODAL_WARNING}</span>
               </span>
               <p className="text-[11px] text-slate-300">
-                You declare as authorized representative ({currentUserRole}) that all employee tax deductions and monthly EMP201 liabilities represent true, complete, and accurate records in accordance with the Fourth Schedule.
+                {SANDBOX_SYSTEM_SIM_DISCLAIMER}. Authorized representative ({currentUserRole}) dry-run simulation only.
               </p>
             </div>
 
@@ -831,11 +868,11 @@ export const Emp501InterimReconciliation: React.FC<Emp501InterimReconciliationPr
                 className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 shadow cursor-pointer"
               >
                 {isSubmitting ? (
-                  <span>Transmitting...</span>
+                  <span>Simulating...</span>
                 ) : (
                   <>
                     <Send className="w-3.5 h-3.5" />
-                    <span>Confirm & Transmit to SARS</span>
+                    <span>Simulate Sandbox Transmission</span>
                   </>
                 )}
               </button>
@@ -855,8 +892,8 @@ export const Emp501InterimReconciliation: React.FC<Emp501InterimReconciliationPr
                 <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-purple-500/20 text-purple-300 border border-purple-500/30">
                   {selectedCert.certificateNumber}
                 </span>
-                <h3 className="font-bold text-white text-base mt-1">{selectedCert.employeeName}</h3>
-                <span className="text-xs text-slate-400 font-mono">Tax Ref: {selectedCert.taxNumber}</span>
+                <h3 className="font-bold text-white text-base mt-1">{maskEmployeeExportName(selectedCert.employeeName, isSandbox)}</h3>
+                <span className="text-xs text-slate-400 font-mono">Tax Ref: {maskCompanyTaxRef(selectedCert.taxNumber, isSandbox)}</span>
               </div>
               <button
                 onClick={() => setSelectedCert(null)}
@@ -869,7 +906,7 @@ export const Emp501InterimReconciliation: React.FC<Emp501InterimReconciliationPr
             <div className="space-y-2.5 text-xs font-mono bg-black/40 p-4 rounded-2xl border border-white/10">
               <div className="flex justify-between border-b border-white/5 pb-1">
                 <span className="text-slate-400">SA ID Number:</span>
-                <span className="text-white">{selectedCert.employeeIdNumber}</span>
+                <span className="text-white">{maskEmployeeIdNumber(selectedCert.employeeIdNumber, isSandbox)}</span>
               </div>
               <div className="flex justify-between border-b border-white/5 pb-1">
                 <span className="text-slate-400">Certificate Type:</span>

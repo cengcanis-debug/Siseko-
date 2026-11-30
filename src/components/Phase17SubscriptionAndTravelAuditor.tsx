@@ -21,6 +21,8 @@ import {
 } from 'lucide-react';
 import { RoleType, UserTaxProfile } from '../types';
 import { downloadBlobFile } from '../utils/systemBridge';
+import { isSandboxEnvironment, SANDBOX_SUPPORT_EMAIL } from '../utils/envConfig';
+import { sanitizeSandboxEmail } from '../utils/popiaMasking';
 
 interface Phase17Props {
   formatZAR: (val: number) => string;
@@ -100,7 +102,10 @@ export const Phase17SubscriptionAndTravelAuditor: React.FC<Phase17Props> = ({
   // Webhook simulator state
   const [webhookEventType, setWebhookEventType] = useState<'customer.subscription.updated' | 'payment.payfast.notify'>('customer.subscription.updated');
   const [webhookTier, setWebhookTier] = useState<'lite' | 'pro' | 'wealth'>('wealth');
-  const [webhookEmail, setWebhookEmail] = useState(profile?.email || 'vzenzile@ilithafintech.co.za');
+  const isSandbox = isSandboxEnvironment();
+  const [webhookEmail, setWebhookEmail] = useState(
+    isSandbox ? SANDBOX_SUPPORT_EMAIL : sanitizeSandboxEmail(profile?.email || SANDBOX_SUPPORT_EMAIL, false)
+  );
   const [webhookResult, setWebhookResult] = useState<any>(null);
   const [webhookLoading, setWebhookLoading] = useState(false);
 
@@ -192,8 +197,12 @@ export const Phase17SubscriptionAndTravelAuditor: React.FC<Phase17Props> = ({
       const res = await fetch(url);
       if (!res.ok) throw new Error('Download failed');
       const blob = await res.blob();
-      downloadBlobFile(`SARS_BRS_Audit_Dossier_${Date.now()}.csv`, blob, 'text/csv;charset=utf-8;');
-      showBanner('📥 Downloaded verified SARS BRS Audit Dossier from live export endpoint.');
+      downloadBlobFile(
+        `${isSandbox ? 'SANDBOX_ONLY_' : ''}SARS_BRS_Audit_Dossier_${Date.now()}.csv`,
+        blob,
+        'text/csv;charset=utf-8;'
+      );
+      showBanner('📥 Downloaded simulated SARS BRS Audit Dossier (Draft).');
     } catch (e: any) {
       showBanner(`Download error: ${e.message}`);
     } finally {
@@ -446,7 +455,7 @@ export const Phase17SubscriptionAndTravelAuditor: React.FC<Phase17Props> = ({
                     className="px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md cursor-pointer disabled:opacity-50"
                   >
                     <Download className="w-3.5 h-3.5" />
-                    <span>{downloadingPdf ? 'Downloading...' : 'Download Certified PDF (<5MB)'}</span>
+                    <span>{downloadingPdf ? 'Downloading...' : 'Download Simulated Rule 7 Pack (Draft)'}</span>
                   </button>
                 )}
               </div>

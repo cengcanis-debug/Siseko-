@@ -121,7 +121,14 @@ import { TransactionPreAuditResult } from './types';
 import { IUserRepository } from './types/user';
 import { TeamMemberUserRepository, mapTeamStatusToUserStatus } from './services/userRepository';
 import { systemBus, downloadBlobFile, generateSubmissionRef } from './utils/systemBridge';
-import { SANDBOX_MASKED_BADGE, isSandboxEnvironment } from './utils/envConfig';
+import {
+  SANDBOX_DRAFT_DISCLAIMER,
+  SANDBOX_EXPORT_FOOTER,
+  SANDBOX_MASKED_BADGE,
+  SANDBOX_SIMULATION_BADGE,
+  SANDBOX_SYSTEM_SIM_DISCLAIMER,
+  isSandboxEnvironment
+} from './utils/envConfig';
 import { maskCipcNumber, maskCompanyTaxRef } from './utils/popiaMasking';
 import { sarsUpdatesFeed } from './data/mockData';
 import {
@@ -674,7 +681,7 @@ export default function App() {
     }
     setEntities(prev => [...prev, newEntity]);
     setActiveEntityId(newEntity.id);
-    addAuditLog('ENTITY_CREATED', `Registered business entity "${newEntity.profile.name}" (${newEntity.code}, Reg: ${newEntity.profile.registrationNumber}).`);
+    addAuditLog('ENTITY_CREATED', `Registered business entity "${newEntity.profile.name}" (${newEntity.code}, Reg: ${maskCipcNumber(newEntity.profile.registrationNumber, isSandboxEnvironment())}).`);
     showBanner(`🏢 Registered & switched to "${newEntity.profile.name}"`);
 
     fetch('/api/workspaces/entities', {
@@ -1232,8 +1239,11 @@ export default function App() {
     const submissionRef = generateSubmissionRef('SARS-LEDGER');
     const isSandbox = isSandboxEnvironment();
     const headers = [
+      `# ${SANDBOX_SIMULATION_BADGE}`,
+      `# ${SANDBOX_DRAFT_DISCLAIMER}`,
+      `# ${SANDBOX_SYSTEM_SIM_DISCLAIMER}`,
       '# =====================================================================',
-      '# ZATAX GENERAL TAX COMPLIANCE LEDGER EXPORT (SARS COMPLIANT)',
+      '# ZATAX GENERAL TAX COMPLIANCE LEDGER EXPORT (SIMULATED / DRAFT)',
       `# SUBMISSION REFERENCE: ${submissionRef}`,
       `# TAXPAYER: ${profile.name} [Tax Ref: ${maskCompanyTaxRef(profile.sarsTaxNumber || '9304318273', isSandbox)}]`,
       `# EXPORT TIMESTAMP: ${timestamp}`,
@@ -1260,8 +1270,8 @@ export default function App() {
       `"${t.status}"`
     ].join(','));
 
-    const csvContent = [...headers, ...rows].join('\n');
-    downloadBlobFile(`ZAtax_General_Ledger_${submissionRef}.csv`, csvContent, 'text/csv;charset=utf-8;');
+    const csvContent = [...headers, ...rows, `# ${SANDBOX_EXPORT_FOOTER}`].join('\n');
+    downloadBlobFile(`SANDBOX_ONLY_ZAtax_General_Ledger_${submissionRef}.csv`, csvContent, 'text/csv;charset=utf-8;');
 
     addAuditLog('LEDGER_CSV_DOWNLOADED', `Exported full general tax ledger CSV (${transactions.length} records) by ${currentUserRole} (${session.userName}). Reference: ${submissionRef}.`, 'info');
     showBanner(`📥 Downloaded General Tax Ledger CSV (${submissionRef})!`);
@@ -1277,13 +1287,27 @@ export default function App() {
 
   const gamificationLeaderboard = [
     { name: `${profile.name || 'Compliance Officer'} (You)`, xp: 1450, level: 'Tax Master', isUser: true },
-    { name: 'Khanyi M. (Accountant)', xp: 1220, level: 'Senior Practitioner', isUser: false },
+    { name: 'Khanyi M. (Accountant)', xp: 1220, level: 'Simulated Tax Analyst', isUser: false },
     { name: 'Zola K. (Bookkeeper)', xp: 890, level: 'Compliance Officer', isUser: false }
   ];
 
   return (
     <div className="min-h-screen bg-[#070b13] text-slate-100 font-sans antialiased flex flex-col" id="app-root">
       
+      {/* GLOBAL SANDBOX SIMULATION COMPLIANCE BAR (EVERY SCREEN) */}
+      {isSandboxEnvironment() && (
+        <div
+          id="global-sandbox-simulation-banner"
+          className="bg-amber-500/15 border-b border-amber-500/40 px-4 py-1.5 text-center text-[11px] font-mono font-bold text-amber-200 flex flex-wrap items-center justify-center gap-3 z-50"
+        >
+          <span className="text-amber-300 tracking-wider">{SANDBOX_SIMULATION_BADGE}</span>
+          <span className="text-white/40">|</span>
+          <span className="text-cyan-200">{SANDBOX_MASKED_BADGE}</span>
+          <span className="text-white/40 hidden md:inline">|</span>
+          <span className="text-slate-300 hidden md:inline">Simulated / Draft • {SANDBOX_SYSTEM_SIM_DISCLAIMER}</span>
+        </div>
+      )}
+
       {/* 1. TOP STATUTORY & SESSION HEADER */}
       <header className="border-b border-white/10 bg-[#0B0F19]/90 backdrop-blur sticky top-0 z-40 px-4 py-3">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">

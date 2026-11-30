@@ -554,7 +554,7 @@ export const MultiEntityAccessHub: React.FC<MultiEntityAccessHubProps> = ({
     const rows = filteredAuditLogs.map(l =>
       `"${l.timestamp}","${l.userName}","${l.userRole}","${l.entityName || 'Account Global'}","${l.action}","${l.details.replace(/"/g, '""')}"`
     );
-    downloadBlobFile(`ZAtax_MultiEntity_Audit_${ref}.csv`, [header, ...rows].join('\n'), 'text/csv;charset=utf-8;');
+    downloadBlobFile(`${isSandbox ? 'SANDBOX_ONLY_' : ''}ZAtax_MultiEntity_Audit_${ref}.csv`, [header, ...rows].join('\n'), 'text/csv;charset=utf-8;');
     addAuditLog('AUDIT_LOG_EXPORTED', `Exported ${filteredAuditLogs.length} audit events (${ref}).`);
     showBanner(`Downloaded Multi-Entity Audit Log CSV (${ref}).`);
   };
@@ -589,7 +589,7 @@ export const MultiEntityAccessHub: React.FC<MultiEntityAccessHubProps> = ({
       ].join(',');
     });
 
-    downloadBlobFile(`ZAtax_Consolidated_Entities_${ref}.csv`, [...headers, ...rows].join('\n'), 'text/csv;charset=utf-8;');
+    downloadBlobFile(`${isSandbox ? 'SANDBOX_ONLY_' : ''}ZAtax_Consolidated_Entities_${ref}.csv`, [...headers, ...rows].join('\n'), 'text/csv;charset=utf-8;');
     addAuditLog('CONSOLIDATED_ENTITIES_EXPORTED', `Exported consolidated tax position across ${authorizedList.length} authorized entities (${ref}).`);
     showBanner(`Downloaded Consolidated Multi-Entity CSV (${authorizedList.length} entities).`);
   };
@@ -1471,7 +1471,7 @@ export const MultiEntityAccessHub: React.FC<MultiEntityAccessHubProps> = ({
                   type="text"
                   value={entityTaxRef}
                   onChange={(e) => setEntityTaxRef(e.target.value)}
-                  placeholder="10 digits (e.g. 9304318273)"
+                  placeholder="10 digits (e.g. ****8273)"
                   maxLength={10}
                   className="w-full bg-slate-950 border border-white/15 rounded-lg px-3 py-2 text-white font-mono"
                 />

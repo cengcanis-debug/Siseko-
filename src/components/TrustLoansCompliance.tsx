@@ -24,6 +24,8 @@ import {
 import { TrustLoanAccount, RoleType, It3tDistributionRecord } from '../types';
 import { formatZAR } from '../utils/taxCalculations';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
+import { maskCompanyTaxRef, maskEmployeeExportName } from '../utils/popiaMasking';
+import { isSandboxEnvironment, SANDBOX_SIMULATION_BADGE, SANDBOX_DRAFT_DISCLAIMER, SANDBOX_SYSTEM_SIM_DISCLAIMER, SANDBOX_EXPORT_FOOTER } from '../utils/envConfig';
 
 interface TrustLoansComplianceProps {
   trustLoans: TrustLoanAccount[];
@@ -343,21 +345,24 @@ TAXPAYER / LENDER PROFILE: ${activeProfileName}
       return;
     }
 
+    const isSandbox = isSandboxEnvironment();
     const csvContent = [
+      ...(isSandbox ? [`# ${SANDBOX_SIMULATION_BADGE}`, `# ${SANDBOX_DRAFT_DISCLAIMER}`] : []),
       'RecordID,BeneficiaryName,TaxReferenceNumber,BeneficiaryType,IncomeCategory,VestedAmountZAR,TaxableAmountZAR,WithholdingTaxZAR,StatutoryConduitSection',
       ...it3tRecords.map(r => 
-        `"${r.id}","${r.beneficiaryName}","${r.beneficiaryIdOrRef}","${r.beneficiaryType}","${r.incomeCategory}",${r.vestedAmountZAR},${r.taxableAmountZAR},${r.withholdingTaxZAR},"${r.conduitSectionApplied}"`
-      )
+        `"${r.id}","${isSandbox && r.beneficiaryType === 'INDIVIDUAL' ? maskEmployeeExportName(r.beneficiaryName, true) : r.beneficiaryName}","${maskCompanyTaxRef(r.beneficiaryIdOrRef, isSandbox)}","${r.beneficiaryType}","${r.incomeCategory}",${r.vestedAmountZAR},${r.taxableAmountZAR},${r.withholdingTaxZAR},"${r.conduitSectionApplied}"`
+      ),
+      ...(isSandbox ? ['', `# ${SANDBOX_EXPORT_FOOTER}`] : [])
     ].join('\n');
 
-    const it3tRef = generateSubmissionRef('SARS-IT3T');
+    const it3tRef = generateSubmissionRef('SIM-IT3T');
     downloadBlobFile(
-      `SARS_IT3t_Trust_Return_${it3tRef}.csv`,
+      `${isSandbox ? 'SANDBOX_ONLY_' : ''}IT3t_Trust_Return_${it3tRef}.csv`,
       csvContent,
       'text/csv;charset=utf-8;'
     );
-    addAuditLog('IT3T_CSV_EXPORTED', `Exported SARS IT3(t) submission bundle containing ${it3tRecords.length} beneficiary distribution records.`);
-    showBanner('📥 Downloaded SARS IT3(t) Electronic Return CSV!');
+    addAuditLog('IT3T_CSV_EXPORTED', `Exported simulated SARS IT3(t) submission bundle containing ${it3tRecords.length} beneficiary distribution records.`);
+    showBanner('📥 Downloaded Simulated IT3(t) Electronic Return CSV!');
   };
 
   const handleExportS7cSchedule = () => {
@@ -366,13 +371,15 @@ TAXPAYER / LENDER PROFILE: ${activeProfileName}
       return;
     }
 
+    const isSandbox = isSandboxEnvironment();
     const timestamp = new Date().toISOString();
-    const submissionRef = generateSubmissionRef('SARS-S7C');
+    const submissionRef = generateSubmissionRef('SIM-S7C');
 
     const headers = [
+      ...(isSandbox ? [`# ${SANDBOX_SIMULATION_BADGE}`, `# ${SANDBOX_DRAFT_DISCLAIMER}`] : []),
       '# =====================================================================',
       '# REPUBLIC OF SOUTH AFRICA - INCOME TAX ACT 58 OF 1962',
-      '# SECTION 7C TRUST LOANS DEEMED DONATION & IT144 COMPLIANCE SCHEDULE',
+      '# SECTION 7C TRUST LOANS DEEMED DONATION & IT144 SCHEDULE (SIMULATED / DRAFT)',
       `# SUBMISSION REFERENCE: ${submissionRef}`,
       `# TAXPAYER ENTITY: ${activeProfileName}`,
       `# EXPORT TIMESTAMP: ${timestamp}`,
@@ -380,6 +387,7 @@ TAXPAYER / LENDER PROFILE: ${activeProfileName}
       `# GROSS DEEMED DONATION: ${totalDeemedDonationBeforeExemption}`,
       `# SECTION 56 EXEMPTIONS APPLIED: ${totalExemptionsApplied}`,
       `# NET SECTION 64 DONATIONS TAX PAYABLE: ${totalDonationsTaxDue}`,
+      `# DISCLAIMER: ${SANDBOX_SYSTEM_SIM_DISCLAIMER}`,
       '# =====================================================================',
       '',
       'LOAN_ID,LENDER_NAME,TRUST_NAME,TRUST_REG_NUMBER,PRINCIPAL_DEBT_ZAR,OUTSTANDING_BALANCE_ZAR,AGREED_INTEREST_RATE,SARS_OFFICIAL_RATE,ANNUAL_INTEREST_SHORTFALL_ZAR,EXEMPTION_APPLIED_ZAR,TAXABLE_DEEMED_DONATION_ZAR,DONATIONS_TAX_DUE_ZAR,STATUTORY_EXCLUSION'
@@ -389,7 +397,7 @@ TAXPAYER / LENDER PROFILE: ${activeProfileName}
       `"${l.id}"`,
       `"${l.lenderName.replace(/"/g, '""')}"`,
       `"${l.trustName.replace(/"/g, '""')}"`,
-      `"${l.trustRegistrationNumber}"`,
+      `"${maskCompanyTaxRef(l.trustRegistrationNumber, isSandbox)}"`,
       l.principalAmount,
       l.outstandingBalance,
       `${l.interestRateCharged}%`,
@@ -401,15 +409,15 @@ TAXPAYER / LENDER PROFILE: ${activeProfileName}
       `"${l.exclusionReason}"`
     ].join(','));
 
-    const csvContent = [...headers, ...rows].join('\n');
+    const csvContent = [...headers, ...rows, ...(isSandbox ? ['', `# ${SANDBOX_EXPORT_FOOTER}`] : [])].join('\n');
     downloadBlobFile(
-      `SARS_Section7C_Trust_Loans_${submissionRef}.csv`,
+      `${isSandbox ? 'SANDBOX_ONLY_' : ''}Section7C_Trust_Loans_${submissionRef}.csv`,
       csvContent,
       'text/csv;charset=utf-8;'
     );
 
-    addAuditLog('SECTION_7C_SCHEDULE_EXPORTED', `Exported Section 7C Trust Loan Schedule (${submissionRef}) containing ${calculatedLoans.length} accounts. Net tax due: ${formatZAR(totalDonationsTaxDue)}.`);
-    showBanner(`📥 Section 7C Schedule (${submissionRef}) downloaded!`);
+    addAuditLog('SECTION_7C_SCHEDULE_EXPORTED', `Exported simulated Section 7C Trust Loan Schedule (${submissionRef}) containing ${calculatedLoans.length} accounts. Net tax due: ${formatZAR(totalDonationsTaxDue)}.`);
+    showBanner(`📥 Simulated Section 7C Schedule (${submissionRef}) downloaded!`);
   };
 
   // IT3(t) Aggregates
@@ -1072,7 +1080,7 @@ TAXPAYER / LENDER PROFILE: ${activeProfileName}
                 type="text"
                 required
                 maxLength={10}
-                placeholder="9304318273"
+                placeholder="e.g. ****8273"
                 value={newBeneficiaryRef}
                 onChange={(e) => setNewBeneficiaryRef(e.target.value)}
                 className="w-full bg-slate-900 border border-white/15 rounded-xl px-3 py-2 font-mono text-white focus:outline-none focus:border-teal-400"

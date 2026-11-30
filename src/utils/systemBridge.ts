@@ -5,6 +5,16 @@
  * cryptographic seals, and cross-module state synchronization across ZAtax.
  */
 
+import {
+  SANDBOX_DRAFT_DISCLAIMER,
+  SANDBOX_EXPORT_FOOTER,
+  SANDBOX_FILE_PREFIX,
+  SANDBOX_SIMULATION_BADGE,
+  SANDBOX_SYSTEM_SIM_DISCLAIMER,
+  isSandboxEnvironment
+} from './envConfig';
+import { maskCompanyTaxRef, redactSandboxTextIdentifiers } from './popiaMasking';
+
 export interface SystemEventPayload {
   sourceModule: string;
   action: string;
@@ -71,18 +81,54 @@ export const systemBus = new SystemEventBus();
 
 /**
  * Universal browser file download utility
- * Eliminates repetitive blob creation, DOM anchor mounting, and memory cleanup across all components
+ * Enforces SANDBOX_ONLY_ prefix and mandatory top/bottom simulation banners on sandbox exports.
  */
 export function downloadBlobFile(
   filename: string,
   content: string | Blob,
   mimeType: string = 'text/plain;charset=utf-8'
 ): void {
-  const blob = content instanceof Blob ? content : new Blob([content], { type: mimeType });
+  const isSandbox = isSandboxEnvironment();
+  let finalFilename = filename;
+  let finalContent: string | Blob = content;
+
+  if (isSandbox) {
+    if (!finalFilename.startsWith(SANDBOX_FILE_PREFIX)) {
+      finalFilename = `${SANDBOX_FILE_PREFIX}${finalFilename}`;
+    }
+
+    if (typeof content === 'string') {
+      const lowerMime = mimeType.toLowerCase();
+      const lowerName = finalFilename.toLowerCase();
+      const isTextOrCsv =
+        (lowerMime.includes('text/plain') || lowerMime.includes('text/csv')) &&
+        !lowerName.endsWith('.json') &&
+        !lowerName.endsWith('.pem');
+
+      if (isTextOrCsv) {
+        let updatedText = redactSandboxTextIdentifiers(content, true);
+        if (!updatedText.includes(SANDBOX_SIMULATION_BADGE)) {
+          const headerLine = lowerMime.includes('csv')
+            ? `# ${SANDBOX_SIMULATION_BADGE}`
+            : SANDBOX_SIMULATION_BADGE;
+          updatedText = `${headerLine}\n${updatedText}`;
+        }
+        if (!updatedText.includes(SANDBOX_EXPORT_FOOTER)) {
+          const footerLine = lowerMime.includes('csv')
+            ? `# ${SANDBOX_EXPORT_FOOTER}`
+            : SANDBOX_EXPORT_FOOTER;
+          updatedText = `${updatedText.trimEnd()}\n${footerLine}\n`;
+        }
+        finalContent = updatedText;
+      }
+    }
+  }
+
+  const blob = finalContent instanceof Blob ? finalContent : new Blob([finalContent], { type: mimeType });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;
-  anchor.download = filename;
+  anchor.download = finalFilename;
   document.body.appendChild(anchor);
   anchor.click();
   document.body.removeChild(anchor);
@@ -110,14 +156,22 @@ export function formatStatutoryDossierHeader(
   taxReference: string,
   extraMetadata: Record<string, string | number> = {}
 ): string[] {
+  const isSandbox = isSandboxEnvironment();
   const lines = [
+    ...(isSandbox
+      ? [
+          SANDBOX_SIMULATION_BADGE,
+          SANDBOX_DRAFT_DISCLAIMER,
+          SANDBOX_SYSTEM_SIM_DISCLAIMER,
+        ]
+      : []),
     '=========================================================================',
     'REPUBLIC OF SOUTH AFRICA - SOUTH AFRICAN REVENUE SERVICE',
     actTitle.toUpperCase(),
     scheduleTitle.toUpperCase(),
     `REFERENCE NUMBER: ${refNumber}`,
     `TAXPAYER ENTITY: ${entityName}`,
-    `SARS TAX NUMBER: ${taxReference}`,
+    `SARS TAX NUMBER: ${maskCompanyTaxRef(taxReference, isSandbox)}`,
     `GENERATED AT: ${new Date().toISOString()}`
   ];
 

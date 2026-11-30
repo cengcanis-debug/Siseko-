@@ -35,6 +35,10 @@ import {
   SANDBOX_SIMULATION_BADGE,
   SANDBOX_MASKED_BADGE,
   SANDBOX_SUPPORT_EMAIL,
+  SANDBOX_DRAFT_DISCLAIMER,
+  SANDBOX_SYSTEM_SIM_DISCLAIMER,
+  ISV_FULL_DETAILS_WARNING,
+  SANDBOX_EXPORT_FOOTER,
   isSandboxEnvironment
 } from '../utils/envConfig';
 import {
@@ -369,9 +373,9 @@ SVNWIFByZzEfMB0GA1UEAxMW${cert.code.replace(/[^A-Za-z0-9]/g, '').padEnd(20, '0')
 DQEBAQUAA4IBDwAwggEKAoIBAQC7rOqW8xV91k9L8P4mQ9A8bC2mD1xY5k8R9a7
 -----END CERTIFICATE-----`;
     
-    downloadBlobFile(`${cert.code.toLowerCase()}_x509_certificate.pem`, pemContent, 'application/x-pem-file;charset=utf-8');
+    downloadBlobFile(`SANDBOX_ONLY_${cert.code.toLowerCase()}_x509_certificate.pem`, pemContent, 'application/x-pem-file;charset=utf-8');
 
-    showBanner(`📥 Downloaded X.509 PEM certificate for ${cert.code}`);
+    showBanner(`📥 Downloaded SANDBOX_ONLY X.509 PEM certificate for ${cert.code}`);
     addAuditLog('CERTIFICATE_PEM_DOWNLOADED', `Downloaded PEM certificate for ${cert.code}.`, 'info');
   };
 
@@ -390,10 +394,13 @@ DQEBAQUAA4IBDwAwggEKAoIBAQC7rOqW8xV91k9L8P4mQ9A8bC2mD1xY5k8R9a7
     const addrVal = maskCompanyAddress(DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.registeredAddress || '6787 Unique Homes, Mangaung, Bloemfontein 9301', maskInExport);
     const emailVal = maskInExport ? SANDBOX_SUPPORT_EMAIL : sanitizeSandboxEmail(SANDBOX_SUPPORT_EMAIL, false);
 
-    const dossierText = `================================================================================
-REPUBLIC OF SOUTH AFRICA • SARS ISV ONBOARDING APPLICATION
-${maskInExport ? `SANDBOX PROTECTION: ${SANDBOX_MASKED_BADGE}` : 'OFFICIAL UNMASKED ISV APPLICATION EXPORT'}
+    const dossierText = `${SANDBOX_SIMULATION_BADGE}
+${SANDBOX_DRAFT_DISCLAIMER}
+${!maskInExport ? ISV_FULL_DETAILS_WARNING : `SANDBOX PROTECTION: ${SANDBOX_MASKED_BADGE}`}
+================================================================================
+REPUBLIC OF SOUTH AFRICA • SARS ISV ONBOARDING APPLICATION (DRAFT)
 CANDIDATE DOSSIER: ISV DIRECT GATEWAY ONBOARDING & TESTING
+Notice: ${SANDBOX_SYSTEM_SIM_DISCLAIMER}
 Candidate Application Ref: ${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.accreditationNumber}
 Statutory Reference: Tax Administration Act No. 28 of 2011 Section 255 (Evaluation)
 Government Gazette Notice: ${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.gazetteNoticeRef}
@@ -414,19 +421,20 @@ Valid Through: ${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.validThrough}
 CANDIDATE STATUTORY SCOPE UNDER TEST:
 ${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.accreditedModules.map(m => `- ${m}`).join('\n')}
 
-CRYPTOGRAPHIC VERIFICATION SEAL:
+SIMULATED VERIFICATION DIGEST:
 ${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.cryptographicVerificationSeal}
 Hardware Signing Key: ${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.digitalSigningKeyId}
 Evaluation Notice: ${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.sarsExcoSignoff}
+${SANDBOX_EXPORT_FOOTER}
 ================================================================================`;
 
     downloadBlobFile(
-      `sars_isv_production_accreditation_dossier_${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.accreditationNumber}.txt`,
+      `SANDBOX_ONLY_ISV_Accreditation_Dossier_${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.accreditationNumber}.txt`,
       dossierText,
-      'text/plain;charset=utf-8'
+      'text/plain;charset=utf-8;'
     );
 
-    showBanner('📥 Exported Official SARS ISV Production Accreditation Dossier.');
+    showBanner('📥 Exported SANDBOX_ONLY SARS ISV Accreditation Dossier.');
     addAuditLog('PROD_ACCREDITATION_DOSSIER_DOWNLOADED', `Exported SARS ISV Accreditation Dossier (${maskInExport ? 'Identifiers Masked' : 'Full Unmasked Details'}).`, 'info');
   };
 

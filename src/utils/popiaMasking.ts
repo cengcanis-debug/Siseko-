@@ -191,3 +191,57 @@ export function maskCompanyAddress(address?: string, isSandbox = true): string {
   }
   return '[ADDRESS MASKED - SANDBOX]';
 }
+
+export function maskSdlNumber(sdl?: string, isSandbox = true): string {
+  if (!sdl || !sdl.trim()) return 'Pending';
+  if (!isSandbox) return sdl;
+  const clean = String(sdl).replace(/[^A-Za-z0-9]/g, '');
+  if (!clean) return 'Pending';
+  if (clean.length <= 4) return '****';
+  return `****${clean.slice(-4)}`;
+}
+
+export function maskUifNumber(uif?: string, isSandbox = true): string {
+  if (!uif || !uif.trim()) return 'Pending';
+  if (!isSandbox) return uif;
+  const clean = String(uif).replace(/[^A-Za-z0-9]/g, '');
+  if (!clean) return 'Pending';
+  if (clean.length <= 4) return '****';
+  return `****${clean.slice(-4)}`;
+}
+
+export function maskSandboxBankAccount(accountNumber?: string, isSandbox = true): string {
+  if (!accountNumber || !accountNumber.trim()) return 'Pending';
+  if (!isSandbox) return accountNumber;
+  const clean = String(accountNumber).replace(/[^A-Za-z0-9]/g, '');
+  if (!clean) return 'Pending';
+  if (clean.length <= 4) return '****';
+  return `****${clean.slice(-4)}`;
+}
+
+export function maskEmployeeIdNumber(idNumber?: string, isSandbox = true): string {
+  if (!idNumber || !idNumber.trim()) return '******0000';
+  if (!isSandbox) return idNumber;
+  const clean = String(idNumber).replace(/[^A-Za-z0-9]/g, '');
+  if (clean.length <= 4) return '******';
+  return `******${clean.slice(-4)}`;
+}
+
+export function maskEmployeeExportName(fullName?: string, isSandbox = true): string {
+  if (!fullName || !fullName.trim()) return '[MASKED]';
+  if (!isSandbox) return fullName;
+  const trimmed = fullName.trim();
+  const parts = trimmed.split(/\s+/);
+  if (parts.length === 1) return parts[0];
+  const firstName = parts[0];
+  const surnameInitial = parts[parts.length - 1].charAt(0).toUpperCase();
+  return `${firstName} ${surnameInitial}.`;
+}
+
+export function redactSandboxTextIdentifiers(text: string, isSandbox = true): string {
+  if (!isSandbox || !text) return text;
+  return text
+    .replace(/\b\d{4}\/(\d{6})\/(\d{2})\b/g, '****/$2')
+    .replace(/\b(9304318273|9482710385|4010294821|4910284910|7910284910|7940182914|L940182914|U940182914)\b/g, (m) => `****${m.slice(-4)}`)
+    .replace(/\b\d{13}\b/g, (m) => `******${m.slice(-4)}`);
+}

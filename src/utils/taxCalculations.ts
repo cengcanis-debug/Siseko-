@@ -358,3 +358,154 @@ export function formatZAR(amount: number): string {
   });
   return amount < 0 ? `-R ${formatted}` : `R ${formatted}`;
 }
+
+/**
+ * SINGLE SOURCE OF TRUTH: Canonical VAT201 Calculation Engine (VAT Act 89 of 1991)
+ * Used across Dashboard, VatFilingCenter, AutomatedIntegratedSystemHub, Server, and Exports.
+ */
+export interface Vat201CalculationInput {
+  standardRatedSupplies: number;
+  zeroRatedSupplies: number;
+  exemptSupplies: number;
+  inputCapitalGoods: number;
+  inputOperationalGoods: number;
+  apportionmentRatio: number; // 0..100
+  badDebtRelief: number;
+  customsVatPaid: number;
+  vatRate?: number; // defaults to DEFAULT_TAX_RULES.vatRate (0.15)
+}
+
+export interface Vat201CalculationResult {
+  standardRatedSupplies: number;
+  zeroRatedSupplies: number;
+  exemptSupplies: number;
+  totalSupplies: number;
+  outputStandardVat: number;
+  totalOutputTax: number;
+  inputCapitalGoods: number;
+  inputOperationalGoods: number;
+  allowableOperationalInput: number;
+  badDebtRelief: number;
+  customsVatPaid: number;
+  totalInputTax: number;
+  netVatPayableOrRefund: number;
+  position: 'PAYABLE_TO_SARS' | 'REFUND_DUE_FROM_SARS';
+  positionLabel: 'PAYABLE' | 'REFUND';
+  vatRate: number;
+}
+
+export const DEFAULT_VAT201_INPUTS: Vat201CalculationInput = {
+  standardRatedSupplies: 850000,
+  zeroRatedSupplies: 120000,
+  exemptSupplies: 45000,
+  inputCapitalGoods: 18500,
+  inputOperationalGoods: 64200,
+  apportionmentRatio: 100,
+  badDebtRelief: 3450,
+  customsVatPaid: 7800,
+  vatRate: DEFAULT_TAX_RULES.vatRate,
+};
+
+export function calculateVat201Totals(input: Partial<Vat201CalculationInput> = {}): Vat201CalculationResult {
+  const merged = { ...DEFAULT_VAT201_INPUTS, ...input };
+  const vatRate = merged.vatRate ?? DEFAULT_TAX_RULES.vatRate;
+  const standardRatedSupplies = Number(merged.standardRatedSupplies) || 0;
+  const zeroRatedSupplies = Number(merged.zeroRatedSupplies) || 0;
+  const exemptSupplies = Number(merged.exemptSupplies) || 0;
+  const inputCapitalGoods = Number(merged.inputCapitalGoods) || 0;
+  const inputOperationalGoods = Number(merged.inputOperationalGoods) || 0;
+  const badDebtRelief = Number(merged.badDebtRelief) || 0;
+  const customsVatPaid = Number(merged.customsVatPaid) || 0;
+  const clampedApportionment = Math.max(0, Math.min(100, Number(merged.apportionmentRatio ?? 100))) / 100;
+
+  const totalSupplies = Math.round((standardRatedSupplies + zeroRatedSupplies + exemptSupplies) * 100) / 100;
+  const outputStandardVat = Math.round(standardRatedSupplies * vatRate * 100) / 100;
+  const totalOutputTax = outputStandardVat;
+  const allowableOperationalInput = Math.round(inputOperationalGoods * clampedApportionment * 100) / 100;
+  const totalInputTax = Math.round((inputCapitalGoods + allowableOperationalInput + badDebtRelief + customsVatPaid) * 100) / 100;
+  const netVatPayableOrRefund = Math.round((totalOutputTax - totalInputTax) * 100) / 100;
+
+  return {
+    standardRatedSupplies,
+    zeroRatedSupplies,
+    exemptSupplies,
+    totalSupplies,
+    outputStandardVat,
+    totalOutputTax,
+    inputCapitalGoods,
+    inputOperationalGoods,
+    allowableOperationalInput,
+    badDebtRelief,
+    customsVatPaid,
+    totalInputTax,
+    netVatPayableOrRefund,
+    position: netVatPayableOrRefund >= 0 ? 'PAYABLE_TO_SARS' : 'REFUND_DUE_FROM_SARS',
+    positionLabel: netVatPayableOrRefund >= 0 ? 'PAYABLE' : 'REFUND',
+    vatRate,
+  };
+}
+
+/**
+ * SINGLE SOURCE OF TRUTH: Canonical EMP501 Interim Reconciliation Engine (Period 202608)
+ */
+export interface Emp501MonthlyRecordInput {
+  payeDeclared: number;
+  sdlDeclared: number;
+  uifDeclared: number;
+  etiClaimed: number;
+  paymentMade: number;
+}
+
+export interface Emp501CertificateInput {
+  grossRemuneration?: number;
+  payeWithheld: number;
+  etiAmount?: number;
+}
+
+export interface Emp501TotalsResult {
+  totalPaye: number;
+  totalSdl: number;
+  totalUif: number;
+  totalEti: number;
+  netLiability: number;
+  totalPayments: number;
+  paymentVariance: number;
+  totalCertTax: number;
+  totalCertGross: number;
+  certVariance: number;
+  isBalanced: boolean;
+  isCertAligned: boolean;
+}
+
+export function calculateEmp501Totals(
+  monthlyRecords: Emp501MonthlyRecordInput[] = [],
+  certificates: Emp501CertificateInput[] = []
+): Emp501TotalsResult {
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+  const totalPaye = round2(monthlyRecords.reduce((acc, m) => acc + (Number(m.payeDeclared) || 0), 0));
+  const totalSdl = round2(monthlyRecords.reduce((acc, m) => acc + (Number(m.sdlDeclared) || 0), 0));
+  const totalUif = round2(monthlyRecords.reduce((acc, m) => acc + (Number(m.uifDeclared) || 0), 0));
+  const totalEti = round2(monthlyRecords.reduce((acc, m) => acc + (Number(m.etiClaimed) || 0), 0));
+  const netLiability = round2(totalPaye + totalSdl + totalUif - totalEti);
+  const totalPayments = round2(monthlyRecords.reduce((acc, m) => acc + (Number(m.paymentMade) || 0), 0));
+  const paymentVariance = round2(netLiability - totalPayments);
+
+  const totalCertTax = round2(certificates.reduce((acc, c) => acc + (Number(c.payeWithheld) || 0), 0));
+  const totalCertGross = round2(certificates.reduce((acc, c) => acc + (Number(c.grossRemuneration) || 0), 0));
+  const certVariance = round2(totalPaye - totalCertTax);
+
+  return {
+    totalPaye,
+    totalSdl,
+    totalUif,
+    totalEti,
+    netLiability,
+    totalPayments,
+    paymentVariance,
+    totalCertTax,
+    totalCertGross,
+    certVariance,
+    isBalanced: Math.abs(paymentVariance) < 0.01,
+    isCertAligned: Math.abs(certVariance) < 0.01,
+  };
+}
