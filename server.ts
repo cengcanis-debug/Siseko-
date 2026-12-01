@@ -178,6 +178,13 @@ const __dirname = __resolvedDirname;
 const app = express();
 const PORT = 3000;
 
+app.use((req, res, next) => {
+  if (req.path === '/api' || req.path.startsWith('/api/')) {
+    return res.status(404).json({ error: 'API access is not available in the public demo.' });
+  }
+  next();
+});
+
 app.use(express.json({ limit: '10mb' }));
 
 // Rate Limiter Middleware Definitions
@@ -263,8 +270,10 @@ app.use((req, res, next) => {
   // Enforce cross-site scripting filtering
   res.setHeader('X-XSS-Protection', '1; mode=block');
 
-  // Strict Transport Security (HSTS)
-  res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  // Vercel applies HSTS at the edge; keep the fallback for standalone deployments.
+  if (!process.env.VERCEL) {
+    res.setHeader('Strict-Transport-Security', 'max-age=63072000');
+  }
 
   // Permissions-Policy (Feature Policy lockdown)
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)');
