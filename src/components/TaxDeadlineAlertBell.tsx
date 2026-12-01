@@ -15,7 +15,9 @@ import { getUpcomingTaxDeadlines, TaxDeadlineItem } from '../utils/taxDeadlines'
 interface TaxDeadlineAlertBellProps {
   activeEntity: BusinessEntityWorkspace;
   pendingApprovalsCount: number;
+  unresolvedErrorsCount: number;
   onNavigateTab: (tab: TaxDeadlineItem['targetTab']) => void;
+  onOpenValidationTracker?: () => void;
   showBanner?: (message: string) => void;
   addAuditLog?: (action: string, details: string, severity?: 'info' | 'warning' | 'critical') => void;
 }
@@ -25,7 +27,9 @@ const DISMISSED_STORAGE_KEY = 'zatax_dismissed_deadlines_v1';
 export const TaxDeadlineAlertBell: React.FC<TaxDeadlineAlertBellProps> = ({
   activeEntity,
   pendingApprovalsCount,
+  unresolvedErrorsCount,
   onNavigateTab,
+  onOpenValidationTracker,
   showBanner,
   addAuditLog
 }) => {
@@ -95,8 +99,8 @@ export const TaxDeadlineAlertBell: React.FC<TaxDeadlineAlertBellProps> = ({
     return base.filter(item => !dismissedIds.includes(item.id));
   }, [allDeadlines, filterMode, dismissedIds]);
 
-  const criticalCount = activeUpcomingDeadlines.filter(d => d.urgency === 'critical').length;
-  const badgeCount = activeUpcomingDeadlines.length;
+  const hasUnresolvedErrors = unresolvedErrorsCount > 0;
+  const badgeCount = unresolvedErrorsCount;
   const entityDismissedCount = allDeadlines.filter(d => dismissedIds.includes(d.id)).length;
 
   const handleSelectDeadline = (item: TaxDeadlineItem) => {
@@ -155,27 +159,25 @@ export const TaxDeadlineAlertBell: React.FC<TaxDeadlineAlertBellProps> = ({
         onClick={() => setIsOpen(prev => !prev)}
         aria-haspopup="true"
         aria-expanded={isOpen}
-        aria-label={`Upcoming tax deadline alerts (${badgeCount})`}
-        title={`Upcoming SARS tax deadlines (${badgeCount} active within 60 days)`}
+        aria-label={`Unresolved validation errors (${badgeCount})`}
+        title={`${badgeCount} unresolved validation error${badgeCount === 1 ? '' : 's'} · ${activeUpcomingDeadlines.length} upcoming deadlines`}
         id="header-tax-alerts-bell-btn"
         className={`relative flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition cursor-pointer ${
           isOpen
             ? 'bg-amber-500/25 border-amber-400/60 text-amber-200 ring-1 ring-amber-400/30'
-            : criticalCount > 0
+            : hasUnresolvedErrors
             ? 'bg-rose-500/15 hover:bg-rose-500/25 border-rose-500/40 text-rose-200'
-            : 'bg-amber-500/10 hover:bg-amber-500/20 border-amber-500/30 text-amber-300'
+            : 'bg-slate-900/90 hover:bg-slate-800 border-white/10 text-slate-300'
         }`}
       >
-        <Bell className={`w-3.5 h-3.5 ${criticalCount > 0 ? 'text-rose-400' : 'text-amber-400'}`} />
+        <Bell className={`w-3.5 h-3.5 ${hasUnresolvedErrors ? 'text-rose-400' : 'text-emerald-400'}`} />
         <span className="hidden sm:inline">Alerts</span>
         <span
           id="header-tax-alerts-count"
           className={`min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-mono font-bold tabular-nums flex items-center justify-center ${
             badgeCount === 0
-              ? 'bg-slate-700 text-slate-300'
-              : criticalCount > 0
-              ? 'bg-rose-500 text-white'
-              : 'bg-amber-400 text-slate-950'
+              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+              : 'bg-rose-500 text-white'
           }`}
         >
           {badgeCount}
@@ -229,6 +231,38 @@ export const TaxDeadlineAlertBell: React.FC<TaxDeadlineAlertBellProps> = ({
               </button>
             </div>
           </div>
+
+          {/* Live Validation Tracker Sync Row */}
+          <button
+            type="button"
+            onClick={() => {
+              setIsOpen(false);
+              onOpenValidationTracker?.();
+            }}
+            id="bell-validation-tracker-link"
+            className="w-full px-4 py-2.5 border-b border-white/10 bg-[#0A1020] hover:bg-white/[0.04] transition flex items-center justify-between gap-2 text-left cursor-pointer"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertCircle className={`w-4 h-4 shrink-0 ${hasUnresolvedErrors ? 'text-rose-400' : 'text-emerald-400'}`} />
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-white">Validation Tracker Queue</div>
+                <div className="text-[10px] text-slate-400">
+                  {hasUnresolvedErrors
+                    ? 'Open Validation Tracker to inspect & retry'
+                    : 'All gateway payloads verified · 0 unresolved'}
+                </div>
+              </div>
+            </div>
+            <span
+              className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full border shrink-0 ${
+                hasUnresolvedErrors
+                  ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                  : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+              }`}
+            >
+              {unresolvedErrorsCount} Unresolved
+            </span>
+          </button>
 
           {/* Deadlines List */}
           <div className="max-h-[360px] overflow-y-auto divide-y divide-white/5">

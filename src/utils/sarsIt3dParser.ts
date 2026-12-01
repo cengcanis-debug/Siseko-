@@ -6,11 +6,13 @@
 
 export interface SarsIt3dFileHeader {
   recordType: 'H';
-  recordId: 'FH';
-  fileVersion: string; // e.g. '4.0'
+  recordId: 'FH' | 'IT3D';
+  fileVersion: string; // e.g. '4.0' or 'BRSv4.0'
   taxYear: string; // e.g. '2026'
   periodStartDate: string; // e.g. '2026-03-01'
   periodEndDate: string; // e.g. '2026-08-31'
+  reportingCode?: string; // e.g. 'ILITHA-FOUNDATION'
+  environment?: string; // e.g. 'SANDBOX'
 }
 
 export interface SarsIt3dSubmittingEntity {
@@ -37,14 +39,17 @@ export interface SarsIt3dDonorEntity {
   recordType: 'H';
   recordId: 'DEI';
   personNature: 'INDIVIDUAL' | 'COMPANY' | 'TRUST';
-  idOrPassport: string; // 13-digit SA ID or passport
-  taxNumber: string; // 10-digit SARS tax reference
+  idType?: 'ID' | 'PASSPORT' | 'REG' | 'TAXREF' | string;
+  idOrPassport: string; // 13-digit SA ID, passport, or POPIA-masked ****2914
+  taxNumber: string; // 10-digit SARS tax reference or masked
   fullName: string;
   address: string;
   email: string;
   phone: string;
+  isPopiaMasked?: boolean;
   idValidation?: {
     isValid: boolean;
+    isMasked?: boolean;
     dateOfBirth?: string;
     gender?: 'Female' | 'Male';
     citizenship?: 'South African' | 'Permanent Resident / Foreign';
@@ -52,18 +57,22 @@ export interface SarsIt3dDonorEntity {
 }
 
 export interface SarsIt3dDonationReceipt {
-  recordType: 'H';
-  recordId: 'DRI';
+  recordType: 'H' | 'DEI';
+  recordId: 'DRI' | 'DR1' | 'DEI';
   receiptNumber: string; // e.g. 'REC-2026-001'
   donationDate: string; // e.g. '2026-04-15'
-  amount: number; // e.g. 5000
+  amount: number; // ZAR e.g. 5000
+  amountCents?: number; // e.g. 500000
   natureOfDonation: 'CASH' | 'PROPERTY_IN_KIND' | 'FINANCIAL_ASSET';
-  certificateReference: string; // e.g. '18A-2026-001'
+  certificateReference: string; // e.g. '18A-2026-001T'
+  sequenceTag?: string; // e.g. '00000006'
 }
 
 export interface SarsIt3dTrailer {
   recordType: 'T';
-  recordCount: number; // e.g. 3
+  recordCount: number; // e.g. 2 or 6
+  receiptCount?: number; // e.g. 1
+  totalAmountCents?: number; // e.g. 500000
 }
 
 export interface SarsIt3dParsedSubmission {
@@ -108,16 +117,40 @@ export function luhnSaId(idNo: string): boolean {
   return total % 10 === 0;
 }
 
+export function isPopiaMaskedId(idValue: string): boolean {
+  const cleaned = (idValue || '').trim();
+  return /^\*{4,6}\d{4}$/.test(cleaned);
+}
+
+export function parseSarsCompactOrIsoDate(dateStr: string): { valid: boolean; year: number; isoDate: string } {
+  const cleaned = (dateStr || '').trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(cleaned) || /^(\d{4})(\d{2})(\d{2})$/.exec(cleaned);
+  if (!match) return { valid: false, year: 0, isoDate: cleaned };
+  const year = parseInt(match[1], 10);
+  const month = parseInt(match[2], 10);
+  const day = parseInt(match[3], 10);
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  if (dt.getUTCFullYear() !== year || dt.getUTCMonth() !== month - 1 || dt.getUTCDate() !== day) {
+    return { valid: false, year: 0, isoDate: cleaned };
+  }
+  return { valid: true, year, isoDate: `${match[1]}-${match[2]}-${match[3]}` };
+}
+
 /**
- * Validate South African 13-digit Identity Number with Luhn algorithm and demographic extraction
+ * Validate South African 13-digit Identity Number with Luhn algorithm and demographic extraction,
+ * or recognize POPIA-masked sandbox IDs (e.g. ****2914).
  */
 export function validateSouthAfricanId(idNumber: string): {
   isValid: boolean;
+  isMasked?: boolean;
   dateOfBirth?: string;
   gender?: 'Female' | 'Male';
   citizenship?: 'South African' | 'Permanent Resident / Foreign';
 } {
   const cleaned = (idNumber || '').trim();
+  if (isPopiaMaskedId(cleaned)) {
+    return { isValid: true, isMasked: true };
+  }
   if (!/^\d{13}$/.test(cleaned)) {
     return { isValid: false };
   }
@@ -290,9 +323,14 @@ export async function validate_it3d_file(
       })
     });
     if (response.ok) {
-      const data = await response.json();
-      if (Array.isArray(data.errors)) {
-        return data.errors;
+      const raw = await response.text().catch(() => '');
+      try {
+        const data = JSON.parse(raw);
+        if (Array.isArray(data.errors)) {
+          return data.errors;
+        }
+      } catch {
+        // Fall through to local TS validator on non-JSON response
       }
     }
   } catch (err) {
@@ -301,59 +339,140 @@ export async function validate_it3d_file(
   return validateIt3dFile(lines, taxYear, options);
 }
 
+function isCompactDeiFields(parts: string[]): boolean {
+  // Unprefixed: DEI|INDIVIDUAL|ID|****2914|TEST DONOR|20260415|500000|CASH|18A-2026-001T|ILITHA-FOUNDATION
+  // Prefixed:   H|DEI|INDIVIDUAL|ID|****2914|TEST DONOR|20260415|500000|CASH|18A-2026-001T|ILITHA-FOUNDATION
+  if (parts[0] === 'DEI') return true;
+  if (
+    parts[0] === 'H' &&
+    parts[1] === 'DEI' &&
+    parts.length >= 11 &&
+    ['ID', 'PASSPORT', 'REG', 'TAXREF'].includes((parts[3] || '').toUpperCase())
+  ) {
+    return true;
+  }
+  return false;
+}
+
 /**
  * Reference Python Validator function transcribed directly into TypeScript
  * Matches validate_it3d_file(lines, tax_year=2026)
+ * Supports both statutory H|FH / H|DRI streams AND compact BRSv4.0 SANDBOX H|IT3D / DEI / H|DR1 / T|count|receipts|cents streams.
  */
 export function validateIt3dFile(lines: string[], taxYear: number = 2026, options: { strict?: boolean } = {}): string[] {
   const errors: string[] = [];
   const seenReceipts = new Set<string>();
+  const seenDeiCerts = new Set<string>();
+  const receiptCentsByCert = new Map<string, number>();
 
   if (!lines || lines.length === 0) {
     return ['Empty file'];
   }
 
-  const header = lines[0].trim().split('|');
-  if (header[0] !== 'H' || header[1] !== 'FH') {
-    errors.push(`Line 1: First record must be H|FH, got ${lines[0].substring(0, 20)}`);
+  const nonEmptyLines = lines.map(l => l.trim()).filter(l => l.length > 0);
+  if (nonEmptyLines.length === 0) {
+    return ['Empty file'];
   }
 
-  const trailer = lines[lines.length - 1].trim().split('|');
-  if (trailer[0] !== 'T') {
-    errors.push('Last line must be T|count (e.g. T|00000015)');
-  } else {
-    try {
-      const expected = parseInt(trailer[1], 10);
-      const totalLines = lines.length; // total lines including H and T
-      const recordsBetween = lines.length - 2; // excl FH and T
-      const substantiveCount = lines.filter(l => {
-        const p = l.trim().split('|');
-        return p[0] === 'H' && (p[1] === 'REI' || p[1] === 'DEI' || p[1] === 'DRI');
-      }).length;
+  const header = nonEmptyLines[0].split('|').map(p => p.trim());
+  const isCompactIt3dHeader = header[0] === 'H' && header[1] === 'IT3D';
+  const isStandardFhHeader = header[0] === 'H' && header[1] === 'FH';
 
-      if (isNaN(expected)) {
-        errors.push('Trailer second field must be numeric (e.g. T|00000015)');
-      } else if (expected === totalLines) {
-        // Valid statutory trailer count: strictly matches total lines including H and T (e.g. T|00000015)
-      } else if (!options.strict && (expected === recordsBetween || expected === substantiveCount)) {
-        // Permitted in non-strict legacy mode
-      } else {
-        const formattedExpected = String(totalLines).padStart(8, '0');
-        errors.push(`Trailer count ${expected} != total lines ${totalLines} (must = total lines including H and T, e.g. T|${formattedExpected})`);
+  if (!isStandardFhHeader && !isCompactIt3dHeader) {
+    errors.push(`Line 1: First record must be H|FH or H|IT3D, got ${nonEmptyLines[0].substring(0, 28)}`);
+  } else if (isCompactIt3dHeader) {
+    if (header.length < 4) {
+      errors.push(`Line 1 IT3D: Expected >=4 fields (H|IT3D|TaxYear|Entity|BRSVersion|Env), got ${header.length}`);
+    } else {
+      const hdrYear = parseInt(header[2], 10);
+      if (isNaN(hdrYear) || hdrYear !== taxYear) {
+        errors.push(`Line 1 IT3D: Tax year '${header[2]}' != expected tax year ${taxYear}`);
       }
-    } catch {
-      errors.push('Trailer second field must be numeric (e.g. T|00000015)');
+      if (!header[3]) {
+        errors.push('Line 1 IT3D: Missing reporting entity identifier');
+      }
     }
   }
 
-  for (let idx = 1; idx < lines.length - 1; idx++) {
-    const raw = lines[idx];
-    const lineNum = idx + 1; // 1-indexed matching enumerate(lines[1:-1], start=2)
-    if (!raw.trim()) continue;
+  // Body lines (between header and trailer, or all non-header/non-trailer if trailer missing)
+  const hasTrailer = nonEmptyLines[nonEmptyLines.length - 1].split('|')[0].trim() === 'T';
+  const bodyEndIndex = hasTrailer ? nonEmptyLines.length - 1 : nonEmptyLines.length;
 
-    const parts = raw.trim().split('|');
+  let driCount = 0;
+  let driTotalCents = 0;
+  let compactDeiReceiptCount = 0;
+  let compactDeiTotalCents = 0;
+
+  for (let idx = 1; idx < bodyEndIndex; idx++) {
+    const raw = nonEmptyLines[idx];
+    const lineNum = idx + 1;
+    const parts = raw.split('|').map(p => p.trim());
+
+    if (isCompactDeiFields(parts)) {
+      const offset = parts[0] === 'H' ? 1 : 0;
+      // [offset+0]='DEI', [offset+1]=nature, [offset+2]=idType, [offset+3]=idNo, [offset+4]=name, [offset+5]=date, [offset+6]=cents, [offset+7]=donationNature, [offset+8]=certNo, [offset+9]=entity
+      if (parts.length < offset + 10) {
+        errors.push(`Line ${lineNum} DEI: Compact BRSv4.0 format requires 10 fields, got ${parts.length - offset}`);
+        continue;
+      }
+      const nature = (parts[offset + 1] || '').toUpperCase();
+      const idType = (parts[offset + 2] || '').toUpperCase();
+      const idNo = parts[offset + 3] || '';
+      const donorName = parts[offset + 4] || '';
+      const ddate = parts[offset + 5] || '';
+      const amountCentsRaw = parts[offset + 6] || '';
+      const donationNature = (parts[offset + 7] || '').toUpperCase();
+      const certNo = parts[offset + 8] || '';
+      const entityCode = parts[offset + 9] || '';
+
+      if (!['INDIVIDUAL', 'COMPANY', 'TRUST'].includes(nature)) {
+        errors.push(`Line ${lineNum} DEI: Invalid donor nature '${nature}'`);
+      }
+      if (!['ID', 'PASSPORT', 'REG', 'TAXREF'].includes(idType)) {
+        errors.push(`Line ${lineNum} DEI: Invalid ID type '${idType}'`);
+      }
+      const masked = isPopiaMaskedId(idNo);
+      if (nature === 'INDIVIDUAL' && idType === 'ID' && !masked && !luhnSaId(idNo)) {
+        errors.push(`Line ${lineNum} DEI: Invalid SA ID ${idNo}`);
+      }
+      if (!donorName) {
+        errors.push(`Line ${lineNum} DEI: Donor name is required`);
+      }
+
+      const parsedDate = parseSarsCompactOrIsoDate(ddate);
+      if (!parsedDate.valid) {
+        errors.push(`Line ${lineNum} DEI: Invalid date ${ddate}, need CCYYMMDD or CCYY-MM-DD`);
+      } else if (parsedDate.year !== taxYear) {
+        errors.push(`Line ${lineNum} DEI: Date year ${parsedDate.year} != tax year ${taxYear}`);
+      }
+
+      const cents = /^\d+$/.test(amountCentsRaw) ? parseInt(amountCentsRaw, 10) : NaN;
+      if (isNaN(cents) || cents <= 0) {
+        errors.push(`Line ${lineNum} DEI: Amount in cents must be positive integer, got ${amountCentsRaw}`);
+      } else {
+        compactDeiReceiptCount += 1;
+        compactDeiTotalCents += cents;
+        if (certNo) receiptCentsByCert.set(certNo, cents);
+      }
+
+      if (!['CASH', 'PROPERTY_IN_KIND', 'FINANCIAL_ASSET'].includes(donationNature)) {
+        errors.push(`Line ${lineNum} DEI: Nature must be CASH or PROPERTY_IN_KIND, got ${donationNature}`);
+      }
+      if (!certNo) {
+        errors.push(`Line ${lineNum} DEI: Missing Section 18A certificate reference`);
+      } else if (seenDeiCerts.has(certNo)) {
+        errors.push(`Line ${lineNum} DEI: Duplicate certificate reference ${certNo}`);
+      } else {
+        seenDeiCerts.add(certNo);
+      }
+      if (!entityCode) {
+        errors.push(`Line ${lineNum} DEI: Missing reporting entity code`);
+      }
+      continue;
+    }
+
     if (parts[0] !== 'H') {
-      errors.push(`Line ${lineNum}: Must start with H`);
+      errors.push(`Line ${lineNum}: Must start with H (or compact DEI)`);
       continue;
     }
 
@@ -363,11 +482,10 @@ export function validateIt3dFile(lines: string[], taxYear: number = 2026, option
       if (parts.length < 10) {
         errors.push(`Line ${lineNum} SE: Too few fields, expected >=10, got ${parts.length}`);
       }
-      // Check email location: handle index 8 or index 9 (when first name and surname are split)
-      const emailField = options.strict 
-        ? (parts[8] || '') 
+      const emailField = options.strict
+        ? (parts[8] || '')
         : (parts.find((p, i) => i >= 7 && p.includes('@')) || parts[9] || parts[8] || '');
-      
+
       if (!emailField.includes('@') || !emailField.includes('.')) {
         errors.push(`Line ${lineNum} SE: Invalid email ${emailField}`);
       }
@@ -381,7 +499,7 @@ export function validateIt3dFile(lines: string[], taxYear: number = 2026, option
         errors.push(`Line ${lineNum} REI: PBO ref must be 930 + 7 digits, got ${pbo}`);
       }
 
-    } else if (hType === 'DEI') { // Donor
+    } else if (hType === 'DEI') { // Standard Donor
       // H|DEI|INDIVIDUAL|ID|TAXREF|Name|Address|Email|Cell
       if (parts.length < 9) {
         errors.push(`Line ${lineNum} DEI: Expected 9 fields, got ${parts.length}`);
@@ -390,15 +508,14 @@ export function validateIt3dFile(lines: string[], taxYear: number = 2026, option
       const nature = parts[2];
       const idNo = parts[3];
       const taxref = parts[4];
-      // name = parts[5], addr = parts[6]
       const email = parts[7];
       const cell = parts[8];
 
-      if (nature === 'INDIVIDUAL' && !luhnSaId(idNo)) {
+      if (nature === 'INDIVIDUAL' && !(!options.strict && isPopiaMaskedId(idNo)) && !luhnSaId(idNo)) {
         errors.push(`Line ${lineNum} DEI: Invalid SA ID ${idNo}`);
       }
 
-      if (taxref && !/^\d{10}$/.test(taxref)) {
+      if (taxref && !/^\d{10}$/.test(taxref) && !(!options.strict && isPopiaMaskedId(taxref))) {
         errors.push(`Line ${lineNum} DEI: Tax ref must be 10 digits, got ${taxref}`);
       }
 
@@ -411,42 +528,91 @@ export function validateIt3dFile(lines: string[], taxYear: number = 2026, option
         errors.push(`Line ${lineNum} DEI: Cell must be 9-15 digits no +/space, got ${cell}`);
       }
 
-    } else if (hType === 'DRI') { // Donation
-      // H|DRI|Receipt|Date|Amount|Nature|CertNo
+    } else if (hType === 'DRI' || hType === 'DR1') { // Donation Receipt (DRI or DR1 alias)
+      // H|DRI|Receipt|Date|Amount|Nature|CertNo[|SequenceTag]
       if (parts.length < 7) {
-        errors.push(`Line ${lineNum} DRI: Expected 7 fields, got ${parts.length}`);
+        errors.push(`Line ${lineNum} ${hType}: Expected >=7 fields, got ${parts.length}`);
         continue;
       }
       const receipt = parts[2];
       const ddate = parts[3];
       const amount = parts[4];
       const nature = parts[5];
+      const certNo = parts[6];
 
       if (seenReceipts.has(receipt)) {
-        errors.push(`Line ${lineNum} DRI: Duplicate receipt ${receipt}`);
+        errors.push(`Line ${lineNum} ${hType}: Duplicate receipt ${receipt}`);
       }
       seenReceipts.add(receipt);
 
-      const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ddate) || /^(\d{4})(\d{2})(\d{2})$/.exec(ddate);
-      if (!dateMatch) {
-        errors.push(`Line ${lineNum} DRI: Invalid date ${ddate}, need CCYY-MM-DD or CCYYMMDD`);
-      } else {
-        const year = parseInt(dateMatch[1], 10);
-        if (year !== taxYear) {
-          errors.push(`Line ${lineNum} DRI: Date year ${year} != tax year ${taxYear}`);
-        }
+      const parsedDate = parseSarsCompactOrIsoDate(ddate);
+      if (!parsedDate.valid) {
+        errors.push(`Line ${lineNum} ${hType}: Invalid date ${ddate}, need CCYY-MM-DD or CCYYMMDD`);
+      } else if (parsedDate.year !== taxYear) {
+        errors.push(`Line ${lineNum} ${hType}: Date year ${parsedDate.year} != tax year ${taxYear}`);
       }
 
       const amt = parseFloat(amount);
       if (isNaN(amt)) {
-        errors.push(`Line ${lineNum} DRI: Amount not numeric ${amount}`);
+        errors.push(`Line ${lineNum} ${hType}: Amount not numeric ${amount}`);
       } else if (amt <= 0) {
-        errors.push(`Line ${lineNum} DRI: Amount must be >0, got ${amount}`);
+        errors.push(`Line ${lineNum} ${hType}: Amount must be >0, got ${amount}`);
+      } else {
+        driCount += 1;
+        driTotalCents += Math.round(amt * 100);
+        if (certNo) receiptCentsByCert.set(certNo, Math.round(amt * 100));
       }
 
-      if (nature !== 'CASH' && nature !== 'PROPERTY_IN_KIND') {
-        errors.push(`Line ${lineNum} DRI: Nature must be CASH or PROPERTY_IN_KIND, got ${nature}`);
+      if (nature !== 'CASH' && nature !== 'PROPERTY_IN_KIND' && nature !== 'FINANCIAL_ASSET') {
+        errors.push(`Line ${lineNum} ${hType}: Nature must be CASH or PROPERTY_IN_KIND, got ${nature}`);
       }
+    }
+  }
+
+  // Trailer validation
+  const trailer = nonEmptyLines[nonEmptyLines.length - 1].split('|').map(p => p.trim());
+  if (trailer[0] !== 'T') {
+    errors.push('Last line must be T|count (e.g. T|00000015 or T|00000002|00000001|0000500000)');
+  } else {
+    const expected = parseInt(trailer[1], 10);
+    const totalLines = nonEmptyLines.length; // total lines including H and T
+    const nonTrailerLines = nonEmptyLines.length - 1; // H + body lines excluding T
+    const recordsBetween = Math.max(0, nonEmptyLines.length - 2); // excl H and T
+    const substantiveCount = nonEmptyLines.filter(l => {
+      const p = l.split('|').map(x => x.trim());
+      return (p[0] === 'H' && (p[1] === 'REI' || p[1] === 'DEI' || p[1] === 'DRI' || p[1] === 'DR1')) || p[0] === 'DEI';
+    }).length;
+
+    const isMultiFieldTrailer = trailer.length >= 4;
+    if (isNaN(expected)) {
+      errors.push('Trailer second field must be numeric (e.g. T|00000015)');
+    } else if (isMultiFieldTrailer || isCompactIt3dHeader) {
+      if (expected !== nonTrailerLines && expected !== totalLines && !(!options.strict && (expected === recordsBetween || expected === substantiveCount))) {
+        errors.push(`Trailer line count ${expected} != ${nonTrailerLines} non-trailer lines (or ${totalLines} total lines)`);
+      }
+      if (trailer.length >= 3) {
+        const expectedReceipts = parseInt(trailer[2], 10);
+        const actualReceipts = driCount > 0 ? Math.max(driCount, receiptCentsByCert.size) : compactDeiReceiptCount;
+        if (isNaN(expectedReceipts) || expectedReceipts !== actualReceipts) {
+          errors.push(`Trailer receipt count ${trailer[2]} != parsed receipt count ${actualReceipts}`);
+        }
+      }
+      if (trailer.length >= 4) {
+        const expectedCents = parseInt(trailer[3], 10);
+        const actualTotalCents = receiptCentsByCert.size > 0
+          ? Array.from(receiptCentsByCert.values()).reduce((sum, v) => sum + v, 0)
+          : (driCount > 0 ? driTotalCents : compactDeiTotalCents);
+        if (isNaN(expectedCents) || expectedCents !== actualTotalCents) {
+          errors.push(`Trailer total amount cents ${trailer[3]} != parsed total cents ${actualTotalCents}`);
+        }
+      }
+    } else if (expected === totalLines) {
+      // Valid statutory trailer count: strictly matches total lines including H and T
+    } else if (!options.strict && (expected === recordsBetween || expected === substantiveCount || expected === nonTrailerLines)) {
+      // Permitted in non-strict legacy mode
+    } else {
+      const formattedExpected = String(totalLines).padStart(8, '0');
+      errors.push(`Trailer count ${expected} != total lines ${totalLines} (must = total lines including H and T, e.g. T|${formattedExpected})`);
     }
   }
 
@@ -468,6 +634,8 @@ export function generateSyntheticPayloadChecksum(input: string): string {
 
 /**
  * Parses SARS IT3(d) Pipe-Delimited Flat-File Submission
+ * Supports H|FH + H|SE + H|REI + H|DEI + H|DRI/DR1 + T|count
+ * as well as Compact BRSv4.0 SANDBOX: H|IT3D + DEI|... + T|lines|receipts|cents
  */
 export function parseSarsIt3dFlatFile(rawContent: string): SarsIt3dParsedSubmission {
   const lines = rawContent
@@ -485,14 +653,89 @@ export function parseSarsIt3dFlatFile(rawContent: string): SarsIt3dParsedSubmiss
   let receipt: SarsIt3dDonationReceipt | undefined;
   let trailer: SarsIt3dTrailer | undefined;
 
+  const parseCompactDeiRow = (parts: string[], lineIndex: number, offset: number) => {
+    if (parts.length < offset + 10) {
+      errors.push(`Line ${lineIndex + 1}: Compact DEI record requires 10 fields (DEI|Nature|IdType|IdNo|DonorName|Date|AmountCents|DonationNature|CertRef|Entity).`);
+      return;
+    }
+    const personNature = ((parts[offset + 1] || 'INDIVIDUAL').toUpperCase() as any);
+    const idType = (parts[offset + 2] || 'ID').toUpperCase();
+    const idNum = parts[offset + 3] || '';
+    const donorName = parts[offset + 4] || '';
+    const dateRaw = parts[offset + 5] || '';
+    const centsRaw = parts[offset + 6] || '0';
+    const donationNature = ((parts[offset + 7] || 'CASH').toUpperCase() as any);
+    const certRef = parts[offset + 8] || '';
+    const entityCode = parts[offset + 9] || header?.reportingCode || 'ILITHA-FOUNDATION';
+
+    const masked = isPopiaMaskedId(idNum);
+    const idVal = validateSouthAfricanId(idNum);
+    const parsedDate = parseSarsCompactOrIsoDate(dateRaw);
+    const amountCents = /^\d+$/.test(centsRaw) ? parseInt(centsRaw, 10) : NaN;
+
+    if (!parsedDate.valid) {
+      errors.push(`Line ${lineIndex + 1}: Invalid DEI donation date '${dateRaw}'. Expected YYYYMMDD or YYYY-MM-DD.`);
+    }
+    if (isNaN(amountCents) || amountCents <= 0) {
+      errors.push(`Line ${lineIndex + 1}: Invalid DEI donation amount in cents '${centsRaw}'.`);
+    }
+
+    donor = {
+      recordType: 'H',
+      recordId: 'DEI',
+      personNature,
+      idType,
+      idOrPassport: idNum,
+      taxNumber: masked ? '****' : '',
+      fullName: donorName,
+      address: entityCode,
+      email: masked ? '[EMAIL MASKED]' : '',
+      phone: masked ? '[PHONE MASKED]' : '',
+      isPopiaMasked: masked,
+      idValidation: idVal
+    };
+
+    if (!masked && !idVal.isValid && personNature === 'INDIVIDUAL' && idType === 'ID') {
+      warnings.push(`Donor ID '${idNum}' failed Luhn check digit validation.`);
+    }
+
+    // Populate Section 18A receipt from compact DEI row unless already overridden by explicit DRI/DR1
+    if (!receipt || receipt.recordId === 'DEI') {
+      receipt = {
+        recordType: 'DEI',
+        recordId: 'DEI',
+        receiptNumber: `REC-${(parsedDate.isoDate || '2026').slice(0, 4)}-001`,
+        donationDate: parsedDate.valid ? parsedDate.isoDate : dateRaw,
+        amount: !isNaN(amountCents) ? amountCents / 100 : 0,
+        amountCents: !isNaN(amountCents) ? amountCents : 0,
+        natureOfDonation: donationNature,
+        certificateReference: certRef
+      };
+    }
+
+    if (!reportingEntity && entityCode) {
+      reportingEntity = {
+        recordType: 'H',
+        recordId: 'REI',
+        pboNumber: entityCode.toUpperCase().includes('ILITHA') ? '9300123456' : '9301234567',
+        pboName: entityCode
+      };
+    }
+  };
+
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index];
     const parts = line.split('|').map(p => p.trim());
     const recordType = parts[0];
 
+    if (recordType === 'DEI') {
+      parseCompactDeiRow(parts, index, 0);
+      continue;
+    }
+
     if (recordType === 'H') {
       const recordId = parts[1];
-      
+
       switch (recordId) {
         case 'FH': // File Header
           if (parts.length < 6) {
@@ -507,8 +750,51 @@ export function parseSarsIt3dFlatFile(rawContent: string): SarsIt3dParsedSubmiss
               periodEndDate: parts[5]
             };
 
-            if (parts[2] !== '4.0' && parts[2] !== '3.0') {
+            if (parts[2] !== '4.0' && parts[2] !== '3.0' && !parts[2].includes('4.0')) {
               warnings.push(`File Version '${parts[2]}' differs from standard 2026 BRS Version 4.0.`);
+            }
+          }
+          break;
+
+        case 'IT3D': // Compact BRSv4.0 SANDBOX Header: H|IT3D|2026|ILITHA-FOUNDATION|BRSv4.0|SANDBOX
+          if (parts.length < 4) {
+            errors.push(`Line ${index + 1}: IT3D header requires at least 4 fields (H|IT3D|TaxYear|Entity|BRSVersion|Env).`);
+          } else {
+            const taxYr = parts[2] || '2026';
+            const repEntity = parts[3] || 'ILITHA-FOUNDATION';
+            const brsVer = parts[4] || 'BRSv4.0';
+            const envTag = parts[5] || 'SANDBOX';
+            header = {
+              recordType: 'H',
+              recordId: 'IT3D',
+              fileVersion: brsVer,
+              taxYear: taxYr,
+              periodStartDate: `${taxYr}-03-01`,
+              periodEndDate: `${taxYr}-08-31`,
+              reportingCode: repEntity,
+              environment: envTag
+            };
+            if (!reportingEntity) {
+              reportingEntity = {
+                recordType: 'H',
+                recordId: 'REI',
+                pboNumber: repEntity.toUpperCase().includes('ILITHA') ? '9300123456' : '9301234567',
+                pboName: repEntity
+              };
+            }
+            if (!submittingEntity) {
+              submittingEntity = {
+                recordType: 'H',
+                recordId: 'SE',
+                taxYear: taxYr,
+                periodStartDate: `${taxYr}-03-01`,
+                periodEndDate: `${taxYr}-08-31`,
+                entityType: 'PBO / ENTITY',
+                entityName: repEntity,
+                contactFirstName: envTag,
+                contactSurname: 'Compliance',
+                contactEmail: 'support@ilithafintech.co.za'
+              };
             }
           }
           break;
@@ -550,12 +836,15 @@ export function parseSarsIt3dFlatFile(rawContent: string): SarsIt3dParsedSubmiss
           }
           break;
 
-        case 'DEI': // Donor Entity Information
-          if (parts.length < 10) {
-            errors.push(`Line ${index + 1}: DEI record requires at least 10 fields.`);
+        case 'DEI': // Donor Entity Information (supports standard 9-10 field and compact prefixed 11-field)
+          if (isCompactDeiFields(parts)) {
+            parseCompactDeiRow(parts, index, 1);
+          } else if (parts.length < 9) {
+            errors.push(`Line ${index + 1}: DEI record requires at least 9 fields.`);
           } else {
             const idNum = parts[3];
             const taxNum = parts[4];
+            const masked = isPopiaMaskedId(idNum);
             const idVal = validateSouthAfricanId(idNum);
 
             donor = {
@@ -568,35 +857,43 @@ export function parseSarsIt3dFlatFile(rawContent: string): SarsIt3dParsedSubmiss
               address: parts[6],
               email: parts[7],
               phone: parts[8],
+              isPopiaMasked: masked,
               idValidation: idVal
             };
 
-            if (!idVal.isValid && parts[2].toUpperCase() === 'INDIVIDUAL') {
+            if (!masked && !idVal.isValid && parts[2].toUpperCase() === 'INDIVIDUAL') {
               warnings.push(`Donor ID '${idNum}' failed Luhn check digit validation.`);
             }
-            if (!/^\d{10}$/.test(taxNum)) {
+            if (!/^\d{10}$/.test(taxNum) && !isPopiaMaskedId(taxNum)) {
               warnings.push(`Donor Tax Reference '${taxNum}' is not standard 10 numeric digits.`);
             }
           }
           break;
 
         case 'DRI': // Donation Receipt Information
+        case 'DR1': // BRS Alias for DRI (supports optional 8th sequenceTag field)
           if (parts.length < 7) {
-            errors.push(`Line ${index + 1}: DRI record requires 7 fields (H|DRI|ReceiptNo|Date|Amount|Nature|CertificateRef).`);
+            errors.push(`Line ${index + 1}: ${recordId} record requires at least 7 fields (H|${recordId}|ReceiptNo|Date|Amount|Nature|CertificateRef).`);
           } else {
             const parsedAmount = parseFloat(parts[4]);
             if (isNaN(parsedAmount) || parsedAmount <= 0) {
               errors.push(`Line ${index + 1}: Invalid donation amount '${parts[4]}'. Must be a positive numeric value.`);
             }
+            const parsedDate = parseSarsCompactOrIsoDate(parts[3]);
+            if (!parsedDate.valid) {
+              errors.push(`Line ${index + 1}: Invalid donation date '${parts[3]}'. Expected YYYY-MM-DD or YYYYMMDD.`);
+            }
 
             receipt = {
               recordType: 'H',
-              recordId: 'DRI',
+              recordId: recordId as 'DRI' | 'DR1',
               receiptNumber: parts[2],
-              donationDate: parts[3],
+              donationDate: parsedDate.valid ? parsedDate.isoDate : parts[3],
               amount: isNaN(parsedAmount) ? 0 : parsedAmount,
+              amountCents: isNaN(parsedAmount) ? 0 : Math.round(parsedAmount * 100),
               natureOfDonation: (parts[5].toUpperCase() as any) || 'CASH',
-              certificateReference: parts[6]
+              certificateReference: parts[6],
+              sequenceTag: parts[7] || undefined
             };
           }
           break;
@@ -606,28 +903,40 @@ export function parseSarsIt3dFlatFile(rawContent: string): SarsIt3dParsedSubmiss
           break;
       }
     } else if (recordType === 'T') {
-      // Trailer Record
+      // Trailer Record: T|RecordCount OR T|LineCount|ReceiptCount|TotalAmountCents
       if (parts.length < 2) {
         errors.push(`Line ${index + 1}: Trailer record requires at least 2 fields (T|RecordCount).`);
       } else {
         const count = parseInt(parts[1], 10);
+        const rCount = parts[2] ? parseInt(parts[2], 10) : undefined;
+        const centsTotal = parts[3] ? parseInt(parts[3], 10) : undefined;
         trailer = {
           recordType: 'T',
-          recordCount: isNaN(count) ? 0 : count
+          recordCount: isNaN(count) ? 0 : count,
+          receiptCount: rCount !== undefined && !isNaN(rCount) ? rCount : undefined,
+          totalAmountCents: centsTotal !== undefined && !isNaN(centsTotal) ? centsTotal : undefined
         };
       }
     }
   }
 
-  // Run user Python reference validation logic
-  const pythonErrors = validateIt3dFile(lines, 2026, { strict: false });
+  // Run reference validation logic
+  const parsedTaxYear = header?.taxYear ? parseInt(header.taxYear, 10) || 2026 : 2026;
+  const pythonErrors = validateIt3dFile(lines, parsedTaxYear, { strict: false });
   const isPythonValid = pythonErrors.length === 0;
 
   // Cross-validation checks
-  if (!header) errors.push('Missing mandatory File Header (H|FH).');
-  if (!reportingEntity) errors.push('Missing mandatory Reporting Entity Information (H|REI).');
-  if (!receipt) errors.push('Missing mandatory Donation Receipt Information (H|DRI).');
+  if (!header) errors.push('Missing mandatory File Header (H|FH or H|IT3D).');
+  if (!reportingEntity) errors.push('Missing mandatory Reporting Entity Information (H|REI or H|IT3D).');
+  if (!receipt) errors.push('Missing mandatory Donation Receipt Information (H|DRI / H|DR1 / compact DEI).');
   if (!trailer) errors.push('Missing mandatory Trailer Record (T).');
+
+  // If python/BRS trailer or field validation flagged errors, include unique issues
+  for (const pyErr of pythonErrors) {
+    if (!errors.includes(pyErr) && (pyErr.includes('Trailer') || pyErr.includes('Line 1'))) {
+      errors.push(pyErr);
+    }
+  }
 
   const checksum = generateSyntheticPayloadChecksum(rawContent);
 
@@ -664,6 +973,24 @@ H|DRI|REC-2026-001|2026-04-15|5000|CASH|18A-2026-001
 T|00000006`;
 
 /**
+ * Compact POPIA-Masked SANDBOX BRSv4.0 IT3(d) Stream:
+ * H|IT3D|2026|ILITHA-FOUNDATION|BRSv4.0|SANDBOX
+ * DEI|INDIVIDUAL|ID|****2914|TEST DONOR|20260415|500000|CASH|18A-2026-001T|ILITHA-FOUNDATION
+ * T|00000002|00000001|0000500000
+ */
+export const SAMPLE_COMPACT_SANDBOX_IT3D_PAYLOAD = `H|IT3D|2026|ILITHA-FOUNDATION|BRSv4.0|SANDBOX
+DEI|INDIVIDUAL|ID|****2914|TEST DONOR|20260415|500000|CASH|18A-2026-001T|ILITHA-FOUNDATION
+T|00000002|00000001|0000500000`;
+
+/**
+ * Combined H|IT3D + Compact Masked DEI + H|DR1 Alias Stream
+ */
+export const SAMPLE_DR1_EXTENDED_IT3D_PAYLOAD = `H|IT3D|2026|ILITHA-FOUNDATION|BRSv4.0|SANDBOX
+DEI|INDIVIDUAL|ID|****2914|TEST DONOR|20260415|500000|CASH|18A-2026-001T|ILITHA-FOUNDATION
+H|DR1|REC-2026-001|2026-04-15|5000|CASH|18A-2026-001T|00000006
+T|00000003|00000001|0000500000`;
+
+/**
  * Statutory 15-Line Batch Payload conforming to:
  * H|FH|...
  * H|SE|PBO Name|Reg No|...
@@ -694,7 +1021,6 @@ from datetime import datetime
 def luhn_sa_id(id_no: str) -> bool:
     if not re.fullmatch(r"\\d{13}", id_no):
         return False
-    # SARS ID Luhn check
     total = 0
     for i, d in enumerate(reversed(id_no)):
         n = int(d)
@@ -704,151 +1030,137 @@ def luhn_sa_id(id_no: str) -> bool:
         total += n
     return total % 10 == 0
 
+def is_popia_masked_id(val: str) -> bool:
+    return bool(re.fullmatch(r"\\*{4,6}\\d{4}", (val or "").strip()))
+
+def parse_sars_date(ddate: str):
+    for fmt in ("%Y-%m-%d", "%Y%m%d"):
+        try:
+            return datetime.strptime((ddate or "").strip(), fmt)
+        except ValueError:
+            pass
+    return None
+
 def validate_it3d_file(lines: list[str], tax_year: int = 2026, strict: bool = False):
     errors = []
     seen_receipts = set()
+    seen_dei_certs = set()
+    receipt_cents_by_cert = {}
+    non_empty = [l.strip() for l in (lines or []) if l and l.strip()]
 
-    if not lines:
+    if not non_empty:
         return ["Empty file"]
 
-    # 1. Header validation
-    header = lines[0].strip().split('|')
-    if header[0] != 'H' or header[1] != 'FH':
-        errors.append(f"Line 1: First record must be H|FH, got {lines[0][:20]}")
+    header = non_empty[0].split('|')
+    is_compact_it3d = len(header) > 1 and header[0] == 'H' and header[1] == 'IT3D'
+    is_fh = len(header) > 1 and header[0] == 'H' and header[1] == 'FH'
+    if not is_fh and not is_compact_it3d:
+        errors.append(f"Line 1: First record must be H|FH or H|IT3D, got {non_empty[0][:28]}")
+    elif is_compact_it3d:
+        if len(header) < 4:
+            errors.append(f"Line 1 IT3D: Expected >=4 fields, got {len(header)}")
+        else:
+            try:
+                if int(header[2]) != tax_year:
+                    errors.append(f"Line 1 IT3D: Tax year {header[2]} != {tax_year}")
+            except Exception:
+                errors.append(f"Line 1 IT3D: Invalid tax year {header[2]}")
 
-    # 2. Trailer validation: T|<count> (must = total lines including H and T, e.g. T|00000015)
-    trailer = lines[-1].strip().split('|')
-    if trailer[0] != 'T':
-        errors.append("Last line must be T|count (e.g. T|00000015)")
-    else:
-        try:
-            expected = int(trailer[1])
-            total_lines = len(lines)  # total lines including H and T
-            records_between = len(lines) - 2
-            substantive_count = len([
-                l for l in lines 
-                if l.strip().startswith('H|REI') or l.strip().startswith('H|DEI') or l.strip().startswith('H|DRI')
-            ])
+    dri_count = 0
+    dri_total_cents = 0
+    compact_dei_count = 0
+    compact_dei_cents = 0
 
-            # Statutory SARS rule: T|count must equal total lines including H and T
-            if expected == total_lines:
-                pass
-            elif not strict and (expected == records_between or expected == substantive_count):
-                pass
+    for idx, raw in enumerate(non_empty[1:-1], start=2):
+        parts = [p.strip() for p in raw.split('|')]
+        is_compact_dei = parts[0] == 'DEI' or (
+            len(parts) >= 11 and parts[0] == 'H' and parts[1] == 'DEI' and parts[3].upper() in ('ID', 'PASSPORT', 'REG', 'TAXREF')
+        )
+        if is_compact_dei:
+            offset = 1 if parts[0] == 'H' else 0
+            if len(parts) < offset + 10:
+                errors.append(f"Line {idx} DEI: Compact format requires 10 fields")
+                continue
+            nature, id_type, id_no, name, ddate, cents_str, d_nature, cert_no, entity = parts[offset+1:offset+10]
+            if nature.upper() == 'INDIVIDUAL' and id_type.upper() == 'ID' and not is_popia_masked_id(id_no) and not luhn_sa_id(id_no):
+                errors.append(f"Line {idx} DEI: Invalid SA ID {id_no}")
+            dt = parse_sars_date(ddate)
+            if not dt:
+                errors.append(f"Line {idx} DEI: Invalid date {ddate}")
+            elif dt.year != tax_year:
+                errors.append(f"Line {idx} DEI: Date year {dt.year} != {tax_year}")
+            if not re.fullmatch(r"\\d+", cents_str) or int(cents_str) <= 0:
+                errors.append(f"Line {idx} DEI: Amount cents must be >0, got {cents_str}")
             else:
-                formatted_expected = str(total_lines).zfill(8)
-                errors.append(f"Trailer count {expected} != total lines {total_lines} (must = total lines including H and T, e.g. T|{formatted_expected})")
-        except:
-            errors.append("Trailer second field must be numeric (e.g. T|00000015)")
-
-    for idx, raw in enumerate(lines[1:-1], start=2):
-        if not raw.strip():
+                compact_dei_count += 1
+                compact_dei_cents += int(cents_str)
+                if cert_no:
+                    receipt_cents_by_cert[cert_no] = int(cents_str)
+            if d_nature.upper() not in ('CASH', 'PROPERTY_IN_KIND', 'FINANCIAL_ASSET'):
+                errors.append(f"Line {idx} DEI: Invalid nature {d_nature}")
+            if cert_no in seen_dei_certs:
+                errors.append(f"Line {idx} DEI: Duplicate certificate {cert_no}")
+            seen_dei_certs.add(cert_no)
             continue
-        parts = raw.strip().split('|')
+
         if parts[0] != 'H':
             errors.append(f"Line {idx}: Must start with H")
             continue
-
         h_type = parts[1] if len(parts) > 1 else ""
-
-        if h_type == 'SE': # Submitting Entity
-            if len(parts) < 10:
-                errors.append(f"Line {idx} SE: Too few fields, expected >=10, got {len(parts)}")
+        if h_type == 'SE':
             email = parts[8] if len(parts) > 8 else ""
             if '@' not in email or '.' not in email:
                 errors.append(f"Line {idx} SE: Invalid email {email}")
-
-        elif h_type == 'REI': # Reporting Entity - PBO
-            if len(parts) < 3:
-                errors.append(f"Line {idx} REI: Too few fields")
+        elif h_type == 'REI':
             pbo = parts[2] if len(parts) > 2 else ""
             if not re.fullmatch(r"930\\d{7}", pbo):
                 errors.append(f"Line {idx} REI: PBO ref must be 930 + 7 digits, got {pbo}")
-
-        elif h_type == 'DEI': # Donor
-            # H|DEI|INDIVIDUAL|ID|TAXREF|Name|Address|Email|Cell
+        elif h_type == 'DEI':
             if len(parts) < 9:
                 errors.append(f"Line {idx} DEI: Expected 9 fields, got {len(parts)}")
                 continue
             _, _, nature, id_no, taxref, name, addr, email, cell = parts[:9]
-
-            if nature == 'INDIVIDUAL' and not luhn_sa_id(id_no):
+            if nature == 'INDIVIDUAL' and not (not strict and is_popia_masked_id(id_no)) and not luhn_sa_id(id_no):
                 errors.append(f"Line {idx} DEI: Invalid SA ID {id_no}")
-
-            if taxref and not re.fullmatch(r"\\d{10}", taxref):
-                errors.append(f"Line {idx} DEI: Tax ref must be 10 digits, got {taxref}")
-
-            if '@' not in email or '.' not in email.split('@')[-1]:
-                errors.append(f"Line {idx} DEI: Invalid email {email}")
-
-            if not re.fullmatch(r"\\d{9,15}", cell):
-                errors.append(f"Line {idx} DEI: Cell must be 9-15 digits no +/space, got {cell}")
-
-        elif h_type == 'DRI': # Donation
-            # H|DRI|Receipt|Date|Amount|Nature|CertNo
+        elif h_type in ('DRI', 'DR1'):
             if len(parts) < 7:
-                errors.append(f"Line {idx} DRI: Expected 7 fields, got {len(parts)}")
+                errors.append(f"Line {idx} {h_type}: Expected >=7 fields, got {len(parts)}")
                 continue
             _, _, receipt, ddate, amount, nature, cert = parts[:7]
-
             if receipt in seen_receipts:
-                errors.append(f"Line {idx} DRI: Duplicate receipt {receipt}")
+                errors.append(f"Line {idx} {h_type}: Duplicate receipt {receipt}")
             seen_receipts.add(receipt)
-
-            try:
-                dt = datetime.strptime(ddate, "%Y-%m-%d")
-                if dt.year != tax_year:
-                    errors.append(f"Line {idx} DRI: Date year {dt.year}!= tax year {tax_year}")
-            except:
-                errors.append(f"Line {idx} DRI: Invalid date {ddate}, need CCYY-MM-DD")
-
+            dt = parse_sars_date(ddate)
+            if not dt or dt.year != tax_year:
+                errors.append(f"Line {idx} {h_type}: Invalid date {ddate}")
             try:
                 amt = float(amount)
                 if amt <= 0:
-                    errors.append(f"Line {idx} DRI: Amount must be >0, got {amount}")
-            except:
-                errors.append(f"Line {idx} DRI: Amount not numeric {amount}")
+                    errors.append(f"Line {idx} {h_type}: Amount must be >0")
+                else:
+                    dri_count += 1
+                    dri_total_cents += round(amt * 100)
+                    if cert:
+                        receipt_cents_by_cert[cert] = round(amt * 100)
+            except Exception:
+                errors.append(f"Line {idx} {h_type}: Amount not numeric {amount}")
 
-            if nature not in ('CASH', 'PROPERTY_IN_KIND'):
-                errors.append(f"Line {idx} DRI: Nature must be CASH or PROPERTY_IN_KIND, got {nature}")
-
+    trailer = [p.strip() for p in non_empty[-1].split('|')]
+    if trailer[0] != 'T':
+        errors.append("Last line must be T|count")
+    else:
+        expected = int(trailer[1])
+        if len(trailer) >= 4 or is_compact_it3d:
+            non_trailer = len(non_empty) - 1
+            if expected not in (non_trailer, len(non_empty)):
+                errors.append(f"Trailer line count {expected} != {non_trailer}")
+            if len(trailer) >= 3:
+                act_receipts = max(dri_count, len(receipt_cents_by_cert)) if dri_count > 0 else compact_dei_count
+                if int(trailer[2]) != act_receipts:
+                    errors.append(f"Trailer receipt count {trailer[2]} != {act_receipts}")
+            if len(trailer) >= 4:
+                act_cents = sum(receipt_cents_by_cert.values()) if receipt_cents_by_cert else (dri_total_cents if dri_count > 0 else compact_dei_cents)
+                if int(trailer[3]) != act_cents:
+                    errors.append(f"Trailer cents {trailer[3]} != {act_cents}")
     return errors
-
-FILENAME_PATTERN = r"^IT3d\.(\d{10})\.(\d{8})\.(\d{6})\.txt$"
-
-def validate_it3d_filename(filename: str, expected_pbo: str = None) -> dict:
-    """
-    Validates the statutory SARS IT3(d) flat file filename:
-    IT3d.<10-digit-PBO>.<YYYYMMDD>.<HHMMSS>.txt
-    Example: IT3d.9301234567.20260516.120000.txt
-    """
-    if not filename:
-        return {"valid": False, "errors": ["Filename cannot be empty"]}
-    match = re.match(FILENAME_PATTERN, filename.strip(), re.IGNORECASE)
-    if not match:
-        return {
-            "valid": False,
-            "errors": [f"Filename '{filename}' does not match SARS standard: IT3d.<10-digit-PBO>.<YYYYMMDD>.<HHMMSS>.txt"]
-        }
-    pbo, date_str, time_str = match.groups()
-    errors = []
-    if not pbo.startswith("930"):
-        errors.append(f"PBO '{pbo}' must start with 930 series")
-    if expected_pbo and expected_pbo.replace("-", "").strip() != pbo:
-        errors.append(f"Filename PBO {pbo} != REI PBO {expected_pbo}")
-    try:
-        datetime.strptime(date_str, "%Y%m%d")
-    except ValueError:
-        errors.append(f"Invalid YYYYMMDD date {date_str}")
-    try:
-        datetime.strptime(time_str, "%H%M%S")
-    except ValueError:
-        errors.append(f"Invalid HHMMSS time {time_str}")
-    return {"valid": len(errors) == 0, "errors": errors, "parsed": {"pbo": pbo, "date": date_str, "time": time_str}}
-
-def generate_it3d_filename(pbo_number: str = "9301234567", dt: datetime = None) -> str:
-    clean_pbo = re.sub(r"\D", "", str(pbo_number)).ljust(10, '0')[:10]
-    if dt is None:
-        dt = datetime(2026, 5, 16, 12, 0, 0)
-    return f"IT3d.{clean_pbo}.{dt.strftime('%Y%m%d')}.{dt.strftime('%H%M%S')}.txt"
 `;

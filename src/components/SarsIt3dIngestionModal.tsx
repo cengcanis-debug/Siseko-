@@ -29,6 +29,8 @@ import {
   parseSarsIt3dFlatFile, 
   SAMPLE_USER_IT3D_PAYLOAD, 
   SAMPLE_PYTHON_COMPLIANT_IT3D_PAYLOAD,
+  SAMPLE_COMPACT_SANDBOX_IT3D_PAYLOAD,
+  SAMPLE_DR1_EXTENDED_IT3D_PAYLOAD,
   SARS_IT3D_PYTHON_VALIDATOR_SCRIPT,
   validateIt3dFile,
   validate_it3d_file,
@@ -41,6 +43,7 @@ import {
 } from '../utils/sarsIt3dParser';
 import { RoleType } from '../types';
 import { downloadBlobFile } from '../utils/systemBridge';
+import { SANDBOX_MODAL_WARNING } from '../utils/envConfig';
 
 interface SarsIt3dIngestionModalProps {
   isOpen: boolean;
@@ -128,7 +131,7 @@ export const SarsIt3dIngestionModal: React.FC<SarsIt3dIngestionModalProps> = ({
     showBanner('🐍 Copied Python reference validator script to clipboard.');
   };
 
-  const handleLoadSample = (type: 'user' | 'python' | 'invalidId') => {
+  const handleLoadSample = (type: 'user' | 'python' | 'compactSandbox' | 'dr1Alias' | 'invalidId') => {
     if (type === 'user') {
       handlePayloadChange(SAMPLE_USER_IT3D_PAYLOAD);
       setFilenameText(SAMPLE_IT3D_FILENAME);
@@ -136,7 +139,15 @@ export const SarsIt3dIngestionModal: React.FC<SarsIt3dIngestionModalProps> = ({
     } else if (type === 'python') {
       handlePayloadChange(SAMPLE_PYTHON_COMPLIANT_IT3D_PAYLOAD);
       setFilenameText('IT3d.9300123456.20260516.120000.txt');
-      showBanner('🐍 Loaded Python-compliant payload (Unified Contact Name & T|4).');
+      showBanner('🐍 Loaded Python-compliant payload (Unified Contact Name & T|6).');
+    } else if (type === 'compactSandbox') {
+      handlePayloadChange(SAMPLE_COMPACT_SANDBOX_IT3D_PAYLOAD);
+      setFilenameText('IT3d.9300123456.20260516.120000.txt');
+      showBanner('🛡️ Loaded Compact BRSv4.0 SANDBOX stream (H|IT3D + POPIA Masked DEI + T|00000002|00000001|0000500000).');
+    } else if (type === 'dr1Alias') {
+      handlePayloadChange(SAMPLE_DR1_EXTENDED_IT3D_PAYLOAD);
+      setFilenameText('IT3d.9300123456.20260516.120000.txt');
+      showBanner('📄 Loaded Combined H|IT3D + Masked DEI + H|DR1 (Seq 00000006) stream.');
     } else if (type === 'invalidId') {
       const invalidPayload = SAMPLE_PYTHON_COMPLIANT_IT3D_PAYLOAD.replace('800101-ENC-9087', '800101-ENC-9088');
       handlePayloadChange(invalidPayload);
@@ -313,17 +324,31 @@ export const SarsIt3dIngestionModal: React.FC<SarsIt3dIngestionModalProps> = ({
           </span>
           <div className="flex flex-wrap items-center gap-2">
             <button
+              onClick={() => handleLoadSample('compactSandbox')}
+              className="px-2.5 py-1 bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-200 rounded-lg font-mono text-[10.5px] transition-all cursor-pointer border border-cyan-500/40 font-bold"
+              id="load-compact-sandbox-it3d-btn"
+            >
+              BRSv4.0 SANDBOX (H|IT3D + ****2914)
+            </button>
+            <button
+              onClick={() => handleLoadSample('dr1Alias')}
+              className="px-2.5 py-1 bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-200 rounded-lg font-mono text-[10.5px] transition-all cursor-pointer border border-indigo-500/30"
+              id="load-dr1-alias-it3d-btn"
+            >
+              H|DR1 + Masked DEI Sample
+            </button>
+            <button
               onClick={() => handleLoadSample('user')}
               className="px-2.5 py-1 bg-white/5 hover:bg-white/15 text-white/90 rounded-lg font-mono text-[10.5px] transition-all cursor-pointer border border-white/10"
             >
-              Standard Sample (T|3)
+              Standard Sample (T|6)
             </button>
             <button
               onClick={() => handleLoadSample('python')}
               className="px-2.5 py-1 bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 rounded-lg font-mono text-[10.5px] transition-all cursor-pointer border border-emerald-500/30 flex items-center gap-1"
             >
               <Terminal className="w-3 h-3" />
-              Python Pass Sample (T|4)
+              Python Pass Sample
             </button>
             <button
               onClick={() => handleLoadSample('invalidId')}
@@ -606,14 +631,18 @@ export const SarsIt3dIngestionModal: React.FC<SarsIt3dIngestionModalProps> = ({
                     <span className="text-white/40">SA Identity No:</span>
                     <span className="text-cyan-300 font-bold flex items-center gap-1">
                       <span>{parsed.donor?.idOrPassport || '—'}</span>
-                      {parsed.donor?.idValidation?.isValid && (
+                      {(parsed.donor?.isPopiaMasked || parsed.donor?.idValidation?.isMasked) ? (
+                        <span className="text-[9px] bg-amber-500/20 text-amber-300 px-1.5 py-0.2 rounded font-sans border border-amber-500/30">
+                          POPIA Masked
+                        </span>
+                      ) : parsed.donor?.idValidation?.isValid ? (
                         <span className="text-[9px] bg-emerald-500/20 text-emerald-300 px-1 rounded font-sans">
                           Luhn Valid
                         </span>
-                      )}
+                      ) : null}
                     </span>
                   </div>
-                  {parsed.donor?.idValidation?.isValid && (
+                  {parsed.donor?.idValidation?.isValid && !parsed.donor?.idValidation?.isMasked && (
                     <div className="flex justify-between text-[10px] text-white/50">
                       <span>DOB: {parsed.donor?.idValidation.dateOfBirth}</span>
                       <span>{parsed.donor?.idValidation.gender} • {parsed.donor?.idValidation.citizenship}</span>
@@ -621,11 +650,11 @@ export const SarsIt3dIngestionModal: React.FC<SarsIt3dIngestionModalProps> = ({
                   )}
                   <div className="flex justify-between">
                     <span className="text-white/40">SARS Tax Reference:</span>
-                    <span className="text-amber-300 font-bold">{parsed.donor?.taxNumber || '—'}</span>
+                    <span className="text-amber-300 font-bold">{parsed.donor?.taxNumber || '****'}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-white/40">Address & Contact:</span>
-                    <span className="text-white/70 truncate max-w-[200px]">{parsed.donor?.address} • {parsed.donor?.phone}</span>
+                    <span className="text-white/40">Entity / Contact:</span>
+                    <span className="text-white/70 truncate max-w-[200px]">{parsed.donor?.address || '—'}{parsed.donor?.phone ? ` • ${parsed.donor.phone}` : ''}</span>
                   </div>
                 </div>
               </div>
@@ -639,8 +668,13 @@ export const SarsIt3dIngestionModal: React.FC<SarsIt3dIngestionModalProps> = ({
 
                 <div className="space-y-1.5 font-mono text-[11px]">
                   <div className="flex justify-between">
-                    <span className="text-white/40">Receipt Number (DRI):</span>
-                    <span className="text-white font-bold">{parsed.receipt?.receiptNumber || '—'}</span>
+                    <span className="text-white/40">Receipt ({parsed.receipt?.recordId || 'DRI'}):</span>
+                    <span className="text-white font-bold">
+                      {parsed.receipt?.receiptNumber || '—'}
+                      {parsed.receipt?.sequenceTag && (
+                        <span className="text-white/40 text-[9.5px] ml-1">(#{parsed.receipt.sequenceTag})</span>
+                      )}
+                    </span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-white/40">Donation Date:</span>
@@ -648,7 +682,14 @@ export const SarsIt3dIngestionModal: React.FC<SarsIt3dIngestionModalProps> = ({
                   </div>
                   <div className="flex justify-between items-center">
                     <span className="text-white/40">Amount:</span>
-                    <span className="text-emerald-400 text-sm font-bold">{formatZAR(parsed.receipt?.amount || 0)}</span>
+                    <span className="text-emerald-400 text-sm font-bold">
+                      {formatZAR(parsed.receipt?.amount || 0)}
+                      {parsed.receipt?.amountCents !== undefined && (
+                        <span className="text-[9.5px] text-white/40 font-normal ml-1.5">
+                          ({parsed.receipt.amountCents.toLocaleString()} cents)
+                        </span>
+                      )}
+                    </span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-white/40">Nature of Donation:</span>
@@ -671,15 +712,26 @@ export const SarsIt3dIngestionModal: React.FC<SarsIt3dIngestionModalProps> = ({
                 <div className="space-y-1.5 font-mono text-[11px]">
                   <div className="flex justify-between">
                     <span className="text-white/40">BRS Version & Tax Year:</span>
-                    <span className="text-white font-bold">Version {parsed.header?.fileVersion} (Tax Year {parsed.header?.taxYear})</span>
+                    <span className="text-white font-bold">
+                      {parsed.header?.fileVersion || '4.0'} (Tax Year {parsed.header?.taxYear || '2026'})
+                      {parsed.header?.environment && (
+                        <span className="ml-1.5 text-[9px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                          {parsed.header.environment}
+                        </span>
+                      )}
+                    </span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-white/40">Reporting Period:</span>
                     <span className="text-white/80">{parsed.header?.periodStartDate} to {parsed.header?.periodEndDate}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-white/40">Substantive Records:</span>
-                    <span className="text-white/80">{parsed.trailer?.recordCount} Records (Verified)</span>
+                    <span className="text-white/40">Trailer Reconciliation:</span>
+                    <span className="text-white/80">
+                      {parsed.trailer?.recordCount ?? 0} Lines
+                      {parsed.trailer?.receiptCount !== undefined && ` • ${parsed.trailer.receiptCount} Receipt`}
+                      {parsed.trailer?.totalAmountCents !== undefined && ` • ${parsed.trailer.totalAmountCents.toLocaleString()}c`}
+                    </span>
                   </div>
                   <div className="border-t border-white/5 pt-1.5 space-y-0.5">
                     <span className="text-[9.5px] text-white/40 block">Vault SHA-256 Digest Seal:</span>
@@ -834,28 +886,33 @@ export const SarsIt3dIngestionModal: React.FC<SarsIt3dIngestionModalProps> = ({
         )}
 
         {/* FOOTER ACTIONS */}
-        <div className="flex flex-col sm:flex-row justify-between items-center gap-3 pt-3 border-t border-white/10">
-          <div className="text-xs text-white/50">
-            Ingestion automatically updates Section 18A 10% taxable income limit calculations and audit ledger.
+        <div className="space-y-2.5 pt-3 border-t border-white/10">
+          <div className="px-3 py-2 bg-amber-500/15 border border-amber-400/40 rounded-xl text-[11px] font-mono font-bold text-amber-300 text-center">
+            {SANDBOX_MODAL_WARNING}
           </div>
+          <div className="flex flex-col sm:flex-row justify-between items-center gap-3">
+            <div className="text-xs text-white/50">
+              Ingestion automatically updates Section 18A 10% taxable income limit calculations and audit ledger.
+            </div>
 
-          <div className="flex items-center gap-2 w-full sm:w-auto">
-            <button
-              onClick={onClose}
-              className="px-4 py-2 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs font-bold transition-all cursor-pointer flex-1 sm:flex-initial"
-            >
-              Cancel
-            </button>
+            <div className="flex items-center gap-2 w-full sm:w-auto">
+              <button
+                onClick={onClose}
+                className="px-4 py-2 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs font-bold transition-all cursor-pointer flex-1 sm:flex-initial"
+              >
+                Cancel
+              </button>
 
-            <button
-              onClick={handleConfirmIngest}
-              disabled={!parsed.isValid || isIngesting}
-              className="px-5 py-2 bg-gradient-to-r from-rose-500 to-indigo-600 hover:from-rose-400 hover:to-indigo-500 text-white font-bold rounded-xl text-xs transition-all flex items-center justify-center gap-2 shadow-lg shadow-rose-500/20 cursor-pointer disabled:opacity-50 flex-1 sm:flex-initial"
-              id="confirm-ingest-it3d-btn"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-              <span>{isIngesting ? 'Sealing into Vault...' : 'Ingest & Seal into Section 18A Ledger'}</span>
-            </button>
+              <button
+                onClick={handleConfirmIngest}
+                disabled={!parsed.isValid || isIngesting}
+                className="px-5 py-2 bg-gradient-to-r from-rose-500 to-indigo-600 hover:from-rose-400 hover:to-indigo-500 text-white font-bold rounded-xl text-xs transition-all flex items-center justify-center gap-2 shadow-lg shadow-rose-500/20 cursor-pointer disabled:opacity-50 flex-1 sm:flex-initial"
+                id="confirm-ingest-it3d-btn"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                <span>{isIngesting ? 'Sealing into Vault...' : 'Ingest & Seal into Section 18A Ledger'}</span>
+              </button>
+            </div>
           </div>
         </div>
 

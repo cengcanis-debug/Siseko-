@@ -143,11 +143,11 @@ export const GlobalAiChatbotWidget: React.FC<GlobalAiChatbotWidgetProps> = ({
   };
 
   return (
-    <div className="fixed bottom-5 right-5 z-40" id="global-ai-chatbot-widget">
+    <div className="fixed bottom-3 right-3 z-40 print:hidden" id="global-ai-chatbot-widget">
       
       {/* 1. EXPANDED CHAT PANEL */}
       {isOpen && (
-        <div className="mb-3 w-[92vw] sm:w-[420px] max-h-[85vh] h-[550px] bg-[#0A0E1A] border border-cyan-500/40 rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-fadeIn">
+        <div className="mb-2 w-[calc(100vw-1.5rem)] sm:w-[400px] max-h-[80vh] h-[520px] bg-[#0A0E1A] border border-cyan-500/40 rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-fadeIn">
           
           {/* Header */}
           <div className="px-4 py-3 bg-[#0E1527] border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
@@ -301,22 +301,21 @@ export const GlobalAiChatbotWidget: React.FC<GlobalAiChatbotWidgetProps> = ({
         </div>
       )}
 
-      {/* 2. FLOATING TRIGGER BUTTON */}
+      {/* 2. FLOATING TRIGGER BUTTON (COMPACT CORNER FAB) */}
       {!isOpen && (
         <button
+          type="button"
           onClick={() => setIsOpen(true)}
-          className="group px-4 py-2.5 rounded-full bg-gradient-to-r from-cyan-600 via-indigo-600 to-purple-600 hover:from-cyan-500 hover:to-indigo-500 text-white font-bold text-xs flex items-center gap-2 shadow-2xl shadow-cyan-900/50 hover:shadow-cyan-500/40 transition-all transform hover:-translate-y-0.5 cursor-pointer border border-cyan-400/40 ring-2 ring-cyan-500/20"
-          title="Open SARS AI Tax Compliance Assistant"
+          id="sars-ai-assistant-fab"
+          aria-label="Open SARS AI Assistant"
+          className="group relative w-11 h-11 rounded-full bg-gradient-to-br from-cyan-600 via-indigo-600 to-purple-600 hover:from-cyan-500 hover:to-indigo-500 text-white flex items-center justify-center shadow-xl shadow-cyan-950/70 hover:shadow-cyan-500/40 transition-all transform hover:-translate-y-0.5 cursor-pointer border border-cyan-400/50 ring-2 ring-cyan-500/20"
+          title="SARS AI Assistant (§Ask Tax Law)"
         >
-          <span className="relative flex h-2.5 w-2.5">
+          <span className="absolute -top-0.5 -right-0.5 flex h-2.5 w-2.5">
             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-300 opacity-75" />
-            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-white" />
+            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-400 border border-slate-950" />
           </span>
-          <Bot className="w-4 h-4 text-cyan-200 group-hover:rotate-12 transition" />
-          <span>SARS AI Assistant</span>
-          <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-black/40 text-cyan-200 border border-white/20">
-            §Ask Tax Law
-          </span>
+          <Bot className="w-5 h-5 text-cyan-100 group-hover:scale-110 transition" />
         </button>
       )}
 

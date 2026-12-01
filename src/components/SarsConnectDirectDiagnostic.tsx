@@ -30,6 +30,7 @@ import {
 import { UserTaxProfile, RoleType } from '../types';
 import { SarsSterlingTradeTestingPanel } from './SarsSterlingTradeTestingPanel';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
+import { safeParseJsonResponse } from '../services/sarsApiService';
 import {
   CANONICAL_SANDBOX_HOST,
   GOVTECH_ISOLATED_TARGET,
@@ -167,7 +168,11 @@ export const SarsConnectDirectDiagnostic: React.FC<SarsConnectDirectDiagnosticPr
         })
       });
 
-      const rawData = await response.json();
+      const parsed = await safeParseJsonResponse<any>(response);
+      if (!parsed.isJson || !parsed.data) {
+        throw new Error(parsed.errorMessage || `Backend returned non-JSON HTTP ${response.status}`);
+      }
+      const rawData = parsed.data;
       const canonicalEndpoint = rawData.endpoint || rawData.host || CANONICAL_SANDBOX_HOST;
       const data: SocketProbeResult = {
         ...rawData,
@@ -231,8 +236,14 @@ export const SarsConnectDirectDiagnostic: React.FC<SarsConnectDirectDiagnosticPr
     setIsSocketProbing(true);
     showBanner(`🔌 Calling GET /api/probe-sars-qa (${CANONICAL_SANDBOX_HOST}:1364)...`);
     try {
-      const res = await fetch(`/api/probe-sars-qa${useSocketSimulation ? '?simulate=true' : ''}`);
-      const data = await res.json();
+      const res = await fetch(`/api/probe-sars-qa${useSocketSimulation ? '?simulate=true' : ''}`, {
+        headers: { 'Accept': 'application/json' },
+      });
+      const parsed = await safeParseJsonResponse<any>(res);
+      if (!parsed.isJson || !parsed.data) {
+        throw new Error(parsed.errorMessage || `Backend returned non-JSON HTTP ${res.status}`);
+      }
+      const data = parsed.data;
       const canonicalEndpoint = data.endpoint || CANONICAL_SANDBOX_HOST;
       const latency = typeof data.latencyMs === 'number' ? data.latencyMs : (data.latency || 0);
       const mappedResult: SocketProbeResult = {
@@ -278,33 +289,55 @@ export const SarsConnectDirectDiagnostic: React.FC<SarsConnectDirectDiagnosticPr
     }
   };
 
-  // Run live HTTP probe against backend /api/sars-gateway/probe-http
+  // Run live HTTP probe against backend /api/sars-gateway/probe-http (Phone Browser -> ZAtax Backend -> Sandbox Mock Gateway)
   const handleExecuteHttpProbe = async (overrideUrl?: string) => {
     const urlToTest = overrideUrl || targetUrl;
     setIsHttpProbing(true);
-    showBanner(`🌐 Probing HTTP endpoint: ${urlToTest}...`);
+    showBanner(`🌐 Routing ${urlToTest} via ZAtax Backend -> Sandbox Mock Gateway...`);
 
     try {
       const response = await fetch('/api/sars-gateway/probe-http', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
         body: JSON.stringify({
           url: urlToTest.trim(),
           simulate: useHttpSimulation
         })
       });
 
-      const data: HttpProbeResult = await response.json();
+      const parsed = await safeParseJsonResponse<HttpProbeResult>(response);
+      if (!parsed.isJson || !parsed.data) {
+        const nonJsonResult: HttpProbeResult = {
+          success: false,
+          reachable: false,
+          url: urlToTest,
+          httpStatus: response.status,
+          statusText: `Non-JSON HTTP ${response.status}`,
+          errorName: 'NonJsonBackendResponse',
+          errorCode: `HTTP_${response.status}`,
+          errorMessage: parsed.errorMessage || 'Backend returned non-JSON payload.',
+          latencyMs: 0,
+          dnsStatus: 'PROXY_RESPONSE_ERROR',
+          diagnosis: parsed.errorMessage || 'Backend endpoint returned non-JSON output.',
+          timestamp: new Date().toISOString()
+        };
+        setHttpResult(nonJsonResult);
+        setHttpHistory(prev => [nonJsonResult, ...prev.slice(0, 9)]);
+        showBanner(`⚠️ ${nonJsonResult.errorMessage}`);
+        return;
+      }
+
+      const data: HttpProbeResult = parsed.data;
       setHttpResult(data);
       setHttpHistory(prev => [data, ...prev.slice(0, 9)]);
 
       if (data.reachable && data.success) {
         addAuditLog(
           'SARS_HTTP_GATEWAY_PROBE_SUCCESS',
-          `HTTP probe to ${data.url} returned status ${data.httpStatus} in ${data.latencyMs}ms.`,
+          `ZAtax Backend routed ${data.url} to Sandbox Mock Gateway (${data.httpStatus} in ${data.latencyMs}ms).`,
           'info'
         );
-        showBanner(`✅ SARS Gateway responded (${data.httpStatus || 200} OK)`);
+        showBanner(`✅ ZAtax Backend -> Sandbox Mock Gateway (${data.httpStatus || 200} OK)`);
       } else {
         addAuditLog(
           'SARS_HTTP_GATEWAY_PROBE_DIAGNOSTIC',
@@ -320,10 +353,10 @@ export const SarsConnectDirectDiagnostic: React.FC<SarsConnectDirectDiagnosticPr
         url: urlToTest,
         errorName: 'ClientFetchError',
         errorCode: 'CLIENT_FETCH_ERROR',
-        errorMessage: err.message || 'Network fetch to local probe failed',
+        errorMessage: err.message || 'Network fetch to ZAtax backend failed',
         latencyMs: 0,
         dnsStatus: 'ERROR',
-        diagnosis: 'Local backend probe request could not complete.',
+        diagnosis: 'Browser request to /api/sars-gateway/probe-http could not complete.',
         timestamp: new Date().toISOString()
       };
       setHttpResult(failResult);
@@ -506,8 +539,18 @@ print("Payload:", response.json())
               </h2>
             </div>
             <p className="text-xs text-white/70 max-w-3xl">
-              Canonical sandbox simulator host: <code className="text-cyan-300 font-mono">{CANONICAL_SANDBOX_HOST}</code> • Isolated GovTech target: <code className="text-amber-300 font-mono">{GOVTECH_ISOLATED_TARGET}</code> (ENOTFOUND is EXPECTED).
+              Canonical sandbox simulator host: <code className="text-cyan-300 font-mono">{CANONICAL_SANDBOX_HOST}</code> • Isolated GovTech target: <code className="text-amber-300 font-mono">{GOVTECH_ISOLATED_TARGET}</code> (ENOTFOUND is EXPECTED on direct DNS).
             </p>
+            <div className="inline-flex flex-wrap items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-[11px] font-mono text-emerald-200">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <span>Phone Browser</span>
+              <ArrowRight className="w-3 h-3 text-emerald-400" />
+              <span className="text-cyan-300 font-bold">ZAtax Backend (/api/*)</span>
+              <ArrowRight className="w-3 h-3 text-emerald-400" />
+              <span className="text-amber-300 font-bold">Sandbox Mock Gateway</span>
+              <ArrowRight className="w-3 h-3 text-emerald-400" />
+              <span>Mock SARS Response (Browser NEVER touches SARS directly)</span>
+            </div>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono text-slate-300 pt-0.5">
               <span>CIPC {maskedCipc}</span>
               <span className="text-white/30">•</span>
@@ -622,14 +665,14 @@ print("Payload:", response.json())
                 /api/sars-gateway/v3/health (Sandbox Health)
               </button>
               <button
-                onClick={() => handleSetHttpPreset('https://efiling.sars.gov.za/api/v3', 'SARS Production Live')}
+                onClick={() => handleSetHttpPreset('https://efiling.sars.gov.za/api/v3', 'SARS eFiling URL (Routed via ZAtax Backend -> Mock Gateway)')}
                 className={`px-2.5 py-1 rounded-lg font-mono text-[11px] transition-all cursor-pointer border ${
                   targetUrl === 'https://efiling.sars.gov.za/api/v3'
-                    ? 'bg-rose-500/30 text-rose-200 border-rose-500/50 font-bold'
+                    ? 'bg-amber-500/30 text-amber-200 border-amber-500/50 font-bold'
                     : 'bg-white/5 hover:bg-white/15 text-white/80 border-white/10'
                 }`}
               >
-                https://efiling.sars.gov.za/api/v3 (SARS Production Live)
+                https://efiling.sars.gov.za/api/v3 (Routed via Backend Mock Gateway)
               </button>
             </div>
           </div>

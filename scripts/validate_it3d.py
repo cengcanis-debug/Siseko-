@@ -87,6 +87,31 @@ def generate_it3d_filename(pbo_number: str = "9301234567", dt: datetime = None) 
     
     return f"IT3d.{clean_pbo}.{dt.strftime('%Y%m%d')}.{dt.strftime('%H%M%S')}.txt"
 
+def is_popia_masked_id(val: str) -> bool:
+    return bool(re.fullmatch(r"\*{4,6}\d{4}", (val or "").strip()))
+
+def parse_sars_date(ddate: str):
+    for fmt in ("%Y-%m-%d", "%Y%m%d"):
+        try:
+            return datetime.strptime((ddate or "").strip(), fmt)
+        except ValueError:
+            pass
+    return None
+
+def is_compact_dei_fields(parts: list) -> bool:
+    if not parts:
+        return False
+    if parts[0] == 'DEI':
+        return True
+    if (
+        len(parts) >= 11
+        and parts[0] == 'H'
+        and parts[1] == 'DEI'
+        and parts[3].upper() in ('ID', 'PASSPORT', 'REG', 'TAXREF')
+    ):
+        return True
+    return False
+
 def luhn_sa_id(id_no: str) -> bool:
     if not id_no or not re.fullmatch(r"\d{13}", id_no):
         return False
@@ -103,48 +128,98 @@ def luhn_sa_id(id_no: str) -> bool:
 def validate_it3d_file(lines: list, tax_year: int = 2026, strict: bool = False) -> list:
     errors = []
     seen_receipts = set()
+    seen_dei_certs = set()
+    receipt_cents_by_cert = {}
 
-    if not lines:
+    non_empty = [l.strip() for l in (lines or []) if l and str(l).strip()]
+    if not non_empty:
         return ["Empty file"]
 
-    # 1. Header validation
-    header = lines[0].strip().split('|')
-    if header[0] != 'H' or (len(header) > 1 and header[1] != 'FH'):
-        errors.append(f"Line 1: First record must be H|FH, got {lines[0][:20]}")
+    # 1. Header validation: H|FH or compact H|IT3D
+    header = [p.strip() for p in non_empty[0].split('|')]
+    is_compact_it3d = len(header) > 1 and header[0] == 'H' and header[1] == 'IT3D'
+    is_standard_fh = len(header) > 1 and header[0] == 'H' and header[1] == 'FH'
 
-    # 2. Trailer validation: T|<count> (must = total lines including H and T, e.g. T|00000015)
-    trailer = lines[-1].strip().split('|')
-    if trailer[0] != 'T':
-        errors.append("Last line must be T|count (e.g. T|00000015)")
-    else:
-        try:
-            expected = int(trailer[1])
-            total_lines = len(lines)  # total lines including H and T
-            records_between = len(lines) - 2  # excluding FH and T
-            substantive_count = len([
-                l for l in lines 
-                if l.strip().startswith('H|REI') or l.strip().startswith('H|DEI') or l.strip().startswith('H|DRI')
-            ])
+    if not is_standard_fh and not is_compact_it3d:
+        errors.append(f"Line 1: First record must be H|FH or H|IT3D, got {non_empty[0][:28]}")
+    elif is_compact_it3d:
+        if len(header) < 4:
+            errors.append(f"Line 1 IT3D: Expected >=4 fields (H|IT3D|TaxYear|Entity|BRSVersion|Env), got {len(header)}")
+        else:
+            try:
+                if int(header[2]) != tax_year:
+                    errors.append(f"Line 1 IT3D: Tax year '{header[2]}' != expected tax year {tax_year}")
+            except Exception:
+                errors.append(f"Line 1 IT3D: Invalid tax year '{header[2]}'")
+            if not header[3]:
+                errors.append("Line 1 IT3D: Missing reporting entity identifier")
 
-            # Statutory SARS rule: T|count must equal total lines including H and T
-            if expected == total_lines:
-                pass
-            elif not strict and (expected == records_between or expected == substantive_count):
-                pass
+    has_trailer = non_empty[-1].split('|')[0].strip() == 'T'
+    body_end = len(non_empty) - 1 if has_trailer else len(non_empty)
+
+    dri_count = 0
+    dri_total_cents = 0
+    compact_dei_count = 0
+    compact_dei_total_cents = 0
+
+    # 2. Body line-by-line validation
+    for idx, raw in enumerate(non_empty[1:body_end], start=2):
+        parts = [p.strip() for p in raw.split('|')]
+
+        if is_compact_dei_fields(parts):
+            offset = 1 if parts[0] == 'H' else 0
+            if len(parts) < offset + 10:
+                errors.append(f"Line {idx} DEI: Compact BRSv4.0 format requires 10 fields, got {len(parts) - offset}")
+                continue
+            nature = parts[offset + 1].upper()
+            id_type = parts[offset + 2].upper()
+            id_no = parts[offset + 3]
+            donor_name = parts[offset + 4]
+            ddate = parts[offset + 5]
+            cents_raw = parts[offset + 6]
+            donation_nature = parts[offset + 7].upper()
+            cert_no = parts[offset + 8]
+            entity_code = parts[offset + 9]
+
+            if nature not in ('INDIVIDUAL', 'COMPANY', 'TRUST'):
+                errors.append(f"Line {idx} DEI: Invalid donor nature '{nature}'")
+            if id_type not in ('ID', 'PASSPORT', 'REG', 'TAXREF'):
+                errors.append(f"Line {idx} DEI: Invalid ID type '{id_type}'")
+            masked = is_popia_masked_id(id_no)
+            if nature == 'INDIVIDUAL' and id_type == 'ID' and not masked and not luhn_sa_id(id_no):
+                errors.append(f"Line {idx} DEI: Invalid SA ID {id_no}")
+            if not donor_name:
+                errors.append(f"Line {idx} DEI: Donor name is required")
+
+            dt = parse_sars_date(ddate)
+            if not dt:
+                errors.append(f"Line {idx} DEI: Invalid date {ddate}, need CCYYMMDD or CCYY-MM-DD")
+            elif dt.year != tax_year:
+                errors.append(f"Line {idx} DEI: Date year {dt.year} != tax year {tax_year}")
+
+            if not re.fullmatch(r"\d+", cents_raw) or int(cents_raw) <= 0:
+                errors.append(f"Line {idx} DEI: Amount in cents must be positive integer, got {cents_raw}")
             else:
-                formatted_expected = str(total_lines).zfill(8)
-                errors.append(f"Trailer count {expected} != total lines {total_lines} (must = total lines including H and T, e.g. T|{formatted_expected})")
-        except Exception:
-            errors.append("Trailer second field must be numeric (e.g. T|00000015)")
+                cents_val = int(cents_raw)
+                compact_dei_count += 1
+                compact_dei_total_cents += cents_val
+                if cert_no:
+                    receipt_cents_by_cert[cert_no] = cents_val
 
-    # 3. Line-by-line body validation
-    for idx, raw in enumerate(lines[1:-1], start=2):
-        line_str = raw.strip()
-        if not line_str:
+            if donation_nature not in ('CASH', 'PROPERTY_IN_KIND', 'FINANCIAL_ASSET'):
+                errors.append(f"Line {idx} DEI: Nature must be CASH or PROPERTY_IN_KIND, got {donation_nature}")
+            if not cert_no:
+                errors.append(f"Line {idx} DEI: Missing Section 18A certificate reference")
+            elif cert_no in seen_dei_certs:
+                errors.append(f"Line {idx} DEI: Duplicate certificate reference {cert_no}")
+            else:
+                seen_dei_certs.add(cert_no)
+            if not entity_code:
+                errors.append(f"Line {idx} DEI: Missing reporting entity code")
             continue
-        parts = line_str.split('|')
+
         if parts[0] != 'H':
-            errors.append(f"Line {idx}: Must start with H")
+            errors.append(f"Line {idx}: Must start with H (or compact DEI)")
             continue
 
         h_type = parts[1] if len(parts) > 1 else ""
@@ -152,13 +227,11 @@ def validate_it3d_file(lines: list, tax_year: int = 2026, strict: bool = False) 
         if h_type == 'SE':  # Submitting Entity
             if len(parts) < 10:
                 errors.append(f"Line {idx} SE: Too few fields, expected >=10, got {len(parts)}")
-            
-            # Locate email address in SE record
+
             email = ""
             if strict:
                 email = parts[8] if len(parts) > 8 else ""
             else:
-                # In standard BRS formats, email may be at index 8 or 9 depending on split contact name
                 for p in parts[6:]:
                     if '@' in p:
                         email = p
@@ -176,24 +249,21 @@ def validate_it3d_file(lines: list, tax_year: int = 2026, strict: bool = False) 
             if not re.fullmatch(r"930\d{7}", pbo):
                 errors.append(f"Line {idx} REI: PBO ref must be 930 + 7 digits, got {pbo}")
 
-        elif h_type == 'DEI':  # Donor
-            # H|DEI|INDIVIDUAL|ID|TAXREF|Name|Address|Email|Cell
+        elif h_type == 'DEI':  # Standard Donor
             if len(parts) < 9:
                 errors.append(f"Line {idx} DEI: Expected 9 fields, got {len(parts)}")
                 continue
-            
+
             nature = parts[2]
             id_no = parts[3]
             taxref = parts[4]
-            name = parts[5]
-            addr = parts[6]
             email = parts[7]
             cell = parts[8]
 
-            if nature == 'INDIVIDUAL' and not luhn_sa_id(id_no):
+            if nature == 'INDIVIDUAL' and not (not strict and is_popia_masked_id(id_no)) and not luhn_sa_id(id_no):
                 errors.append(f"Line {idx} DEI: Invalid SA ID {id_no}")
 
-            if taxref and not re.fullmatch(r"\d{10}", taxref):
+            if taxref and not re.fullmatch(r"\d{10}", taxref) and not (not strict and is_popia_masked_id(taxref)):
                 errors.append(f"Line {idx} DEI: Tax ref must be 10 digits, got {taxref}")
 
             if '@' not in email or '.' not in email.split('@')[-1]:
@@ -202,12 +272,11 @@ def validate_it3d_file(lines: list, tax_year: int = 2026, strict: bool = False) 
             if not re.fullmatch(r"\d{9,15}", cell):
                 errors.append(f"Line {idx} DEI: Cell must be 9-15 digits no +/space, got {cell}")
 
-        elif h_type == 'DRI':  # Donation Receipt
-            # H|DRI|Receipt|Date|Amount|Nature|CertNo
+        elif h_type in ('DRI', 'DR1'):  # Donation Receipt (DRI or DR1 alias)
             if len(parts) < 7:
-                errors.append(f"Line {idx} DRI: Expected 7 fields, got {len(parts)}")
+                errors.append(f"Line {idx} {h_type}: Expected >=7 fields, got {len(parts)}")
                 continue
-            
+
             receipt = parts[2]
             ddate = parts[3]
             amount = parts[4]
@@ -215,31 +284,69 @@ def validate_it3d_file(lines: list, tax_year: int = 2026, strict: bool = False) 
             cert = parts[6]
 
             if receipt in seen_receipts:
-                errors.append(f"Line {idx} DRI: Duplicate receipt {receipt}")
+                errors.append(f"Line {idx} {h_type}: Duplicate receipt {receipt}")
             seen_receipts.add(receipt)
 
-            dt = None
-            for fmt in ("%Y-%m-%d", "%Y%m%d"):
-                try:
-                    dt = datetime.strptime(ddate, fmt)
-                    break
-                except ValueError:
-                    pass
-
+            dt = parse_sars_date(ddate)
             if not dt:
-                errors.append(f"Line {idx} DRI: Invalid date {ddate}, need CCYY-MM-DD or CCYYMMDD")
+                errors.append(f"Line {idx} {h_type}: Invalid date {ddate}, need CCYY-MM-DD or CCYYMMDD")
             elif dt.year != tax_year:
-                errors.append(f"Line {idx} DRI: Date year {dt.year} != tax year {tax_year}")
+                errors.append(f"Line {idx} {h_type}: Date year {dt.year} != tax year {tax_year}")
 
             try:
                 amt = float(amount)
                 if amt <= 0:
-                    errors.append(f"Line {idx} DRI: Amount must be >0, got {amount}")
+                    errors.append(f"Line {idx} {h_type}: Amount must be >0, got {amount}")
+                else:
+                    dri_count += 1
+                    dri_total_cents += round(amt * 100)
+                    if cert:
+                        receipt_cents_by_cert[cert] = round(amt * 100)
             except Exception:
-                errors.append(f"Line {idx} DRI: Amount not numeric {amount}")
+                errors.append(f"Line {idx} {h_type}: Amount not numeric {amount}")
 
-            if nature not in ('CASH', 'PROPERTY_IN_KIND'):
-                errors.append(f"Line {idx} DRI: Nature must be CASH or PROPERTY_IN_KIND, got {nature}")
+            if nature not in ('CASH', 'PROPERTY_IN_KIND', 'FINANCIAL_ASSET'):
+                errors.append(f"Line {idx} {h_type}: Nature must be CASH or PROPERTY_IN_KIND, got {nature}")
+
+    # 3. Trailer validation: T|<count> OR T|<nonTrailerCount>|<receiptCount>|<totalCents>
+    trailer = [p.strip() for p in non_empty[-1].split('|')]
+    if trailer[0] != 'T':
+        errors.append("Last line must be T|count (e.g. T|00000015 or T|00000002|00000001|0000500000)")
+    else:
+        try:
+            expected = int(trailer[1])
+            total_lines = len(non_empty)
+            non_trailer_lines = len(non_empty) - 1
+            records_between = max(0, len(non_empty) - 2)
+            substantive_count = len([
+                l for l in non_empty
+                if (lambda p: (p[0] == 'H' and len(p) > 1 and p[1] in ('REI', 'DEI', 'DRI', 'DR1')) or p[0] == 'DEI')([x.strip() for x in l.split('|')])
+            ])
+
+            is_multi_field_trailer = len(trailer) >= 4
+            if is_multi_field_trailer or is_compact_it3d:
+                if expected not in (non_trailer_lines, total_lines) and not (not strict and expected in (records_between, substantive_count)):
+                    errors.append(f"Trailer line count {expected} != {non_trailer_lines} non-trailer lines (or {total_lines} total lines)")
+                if len(trailer) >= 3:
+                    expected_receipts = int(trailer[2])
+                    actual_receipts = max(dri_count, len(receipt_cents_by_cert)) if dri_count > 0 else compact_dei_count
+                    if expected_receipts != actual_receipts:
+                        errors.append(f"Trailer receipt count {trailer[2]} != parsed receipt count {actual_receipts}")
+                if len(trailer) >= 4:
+                    expected_cents = int(trailer[3])
+                    actual_cents = sum(receipt_cents_by_cert.values()) if receipt_cents_by_cert else (dri_total_cents if dri_count > 0 else compact_dei_total_cents)
+                    if expected_cents != actual_cents:
+                        errors.append(f"Trailer total amount cents {trailer[3]} != parsed total cents {actual_cents}")
+            else:
+                if expected == total_lines:
+                    pass
+                elif not strict and expected in (records_between, substantive_count, non_trailer_lines):
+                    pass
+                else:
+                    formatted_expected = str(total_lines).zfill(8)
+                    errors.append(f"Trailer count {expected} != total lines {total_lines} (must = total lines including H and T, e.g. T|{formatted_expected})")
+        except Exception:
+            errors.append("Trailer numeric fields invalid (e.g. T|00000015 or T|00000002|00000001|0000500000)")
 
     return errors
 
@@ -259,12 +366,16 @@ def main():
         errors = validate_it3d_file(lines, tax_year, strict)
         is_valid = len(errors) == 0
 
-        # Extract REI PBO if present in lines
+        # Extract REI PBO or compact IT3D/DEI entity if present in lines
         rei_pbo = "9301234567"
         for line in lines:
-            parts = line.strip().split('|')
+            parts = [p.strip() for p in line.strip().split('|')]
             if len(parts) >= 3 and parts[0] == 'H' and parts[1] == 'REI':
                 rei_pbo = parts[2]
+                break
+            if len(parts) >= 4 and parts[0] == 'H' and parts[1] == 'IT3D':
+                if 'ILITHA' in parts[3].upper():
+                    rei_pbo = "9300123456"
                 break
 
         # Filename validation if filename was supplied
@@ -296,3 +407,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

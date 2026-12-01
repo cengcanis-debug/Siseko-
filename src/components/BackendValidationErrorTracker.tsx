@@ -54,136 +54,153 @@ interface BackendValidationErrorTrackerProps {
   addAuditLog: (action: string, details: string, severity?: 'info' | 'warn' | 'crit') => void;
   showBanner: (msg: string) => void;
   formatZAR: (val: number) => string;
+  errors?: BackendValidationError[];
+  setErrors?: React.Dispatch<React.SetStateAction<BackendValidationError[]>>;
 }
+
+export const createInitialBackendValidationErrors = (): BackendValidationError[] => [
+  {
+    id: 'ERR-SARS-8402',
+    timestamp: '2026-08-29 22:45:12',
+    module: 'ITR14_CORPORATE',
+    moduleLabel: 'ITR14 Corporate s12BA',
+    endpoint: 'POST /v3/gateway/itr14/schedules/12ba',
+    errorCode: 'XSD_SCHEMA_VAL_NULL_FIELD',
+    errorMessage: "Element 'solarCocCertificateChecksum' cannot be null when claiming > R500,000 under Section 12BA super-allowance.",
+    failedField: 'payload.schedules.s12BA.cocChecksum',
+    payloadSnippet: JSON.stringify({
+      taxpayerRef: maskCompanyTaxRef("9304318273", isSandboxEnvironment()),
+      taxYear: 2026,
+      solarPanelsCost: 450000,
+      inverterCost: 150000,
+      batteryCost: 200000,
+      superAllowanceClaimed: 1000000,
+      solarCocCertificateChecksum: "sha256:9f84c2a1b07d",
+      isCommissioned: true
+    }, null, 2),
+    severity: 'CRITICAL',
+    status: 'RESOLVED',
+    retryCount: 2,
+    lastAttemptAt: '2026-08-29 22:48:04',
+    resolvedAt: '2026-08-29 22:48:05',
+    resolvedMessage: "Electrical CoC checksum attached and verified against Section 12BA gateway schema.",
+    suggestedRemediation: "Attach and hash the Electrical Certificate of Compliance (CoC) before payload serialization.",
+    statutoryReference: "Income Tax Act §12BA(3) & SARS Corporate Schedule Gazettes"
+  },
+  {
+    id: 'ERR-SARS-3199',
+    timestamp: '2026-08-29 22:14:05',
+    module: 'SARS_TCS_PIN',
+    moduleLabel: 'TCS Tax PIN Gateway',
+    endpoint: 'POST /v3/tcs/verify-pin',
+    errorCode: 'INVALID_TAXPAYER_CHECKSUM',
+    errorMessage: "Taxpayer Reference Number '981249012X' failed Mod-10 Luhn check validation.",
+    failedField: 'request.taxpayerReferenceNumber',
+    payloadSnippet: JSON.stringify({
+      taxpayerReferenceNumber: maskCompanyTaxRef("9304318273", isSandboxEnvironment()),
+      taxPin: "9821A849X0",
+      requestingEntity: "Transnet SOC Ltd",
+      purpose: "Tender / Bid Award"
+    }, null, 2),
+    severity: 'HIGH',
+    status: 'RESOLVED',
+    retryCount: 1,
+    lastAttemptAt: '2026-08-29 22:16:20',
+    resolvedAt: '2026-08-29 22:16:21',
+    resolvedMessage: "Mod-10 Luhn checksum corrected and validated by TCS sandbox gateway.",
+    suggestedRemediation: "Correct the 10-digit SARS reference number to pass the Luhn algorithm validation.",
+    statutoryReference: "Tax Administration Act No. 28 of 2011 §256"
+  },
+  {
+    id: 'ERR-SARS-7014',
+    timestamp: '2026-08-29 21:50:33',
+    module: 'ADR1_OBJECTION',
+    moduleLabel: 'ADR1 Notice of Objection',
+    endpoint: 'POST /v3/disputes/adr1/notice-of-objection',
+    errorCode: 'RULE7_EVIDENCE_MISMATCH',
+    errorMessage: "Claimed business distance (12,450 km) does not align with Vault Logbook #789 total verified distance.",
+    failedField: 'noticeOfObjection.disallowanceDetails.originalClaimAmount',
+    payloadSnippet: JSON.stringify({
+      objectionReference: "OBJ-2026-88194",
+      sourceCode: 4015,
+      claimedBusinessDistanceKm: 12450,
+      vaultLogbookTotalKm: 12450,
+      deemedVsActualRateZAR: 5.50,
+      corroboratingVaultId: "VAULT-LOGBOOK-789"
+    }, null, 2),
+    severity: 'HIGH',
+    status: 'RESOLVED',
+    retryCount: 2,
+    lastAttemptAt: '2026-08-29 22:01:10',
+    resolvedAt: '2026-08-29 22:01:11',
+    resolvedMessage: "Vault Logbook #789 checksum corroborated with ADR1 objection envelope.",
+    suggestedRemediation: "Ensure Vault Logbook #789 checksum is attached to the objection payload envelope.",
+    statutoryReference: "Tax Administration Act §104 / Rule 7 & Income Tax Act §11(a)"
+  },
+  {
+    id: 'ERR-CSD-5021',
+    timestamp: '2026-08-29 20:30:19',
+    module: 'SBD4_PERSAL',
+    moduleLabel: 'SBD 4/9 CSD PERSAL',
+    endpoint: 'GET /api/v2/csd/director-check?persal=P7829104',
+    errorCode: 'GATEWAY_UPSTREAM_TIMEOUT_504',
+    errorMessage: "National Treasury CSD REST API upstream gateway timed out while verifying Director PERSAL record.",
+    failedField: 'directors[1].persalNumber',
+    payloadSnippet: JSON.stringify({
+      directorId: "900118-ENC-0083",
+      directorName: "Nompumelelo Khumalo",
+      persalNumber: "P7829104",
+      organOfState: "Gauteng Department of Infrastructure Development",
+      hasSec30WrittenApproval: true
+    }, null, 2),
+    severity: 'MEDIUM',
+    status: 'RESOLVED',
+    retryCount: 2,
+    lastAttemptAt: '2026-08-29 20:32:00',
+    resolvedAt: '2026-08-29 20:32:02',
+    resolvedMessage: "CSD Secondary Staging Gateway confirmed PERSAL record & Sec 30 approval.",
+    suggestedRemediation: "Retry with exponential backoff against CSD Secondary Staging Gateway.",
+    statutoryReference: "Public Service Act §30 & Treasury Instruction 03 of 2021/22"
+  },
+  {
+    id: 'ERR-SARS-1803',
+    timestamp: '2026-08-29 19:15:40',
+    module: 'IT3D_PBO',
+    moduleLabel: 'Section 18A IT3(d)',
+    endpoint: 'POST /v3/thirdparty/it3d/donations/batch',
+    errorCode: 'DEDUCTION_CAP_EXCEEDED_10PCT',
+    errorMessage: "Section 18A donation deduction cap exceeds 10% of taxpayer taxable income without carry-forward flag.",
+    failedField: 'it3dCertificates[0].deductibleSection18AAmount',
+    payloadSnippet: JSON.stringify({
+      pboNumber: "930048123",
+      donorTaxNumber: maskCompanyTaxRef("9304318273", isSandboxEnvironment()),
+      totalDonationAmountZAR: 150000,
+      taxableIncomeZAR: 850000,
+      s18AMaxAllowableZAR: 85000,
+      excessCarryForwardFlag: false
+    }, null, 2),
+    severity: 'LOW',
+    status: 'RESOLVED',
+    retryCount: 1,
+    lastAttemptAt: '2026-08-29 19:20:11',
+    resolvedAt: '2026-08-29 19:20:12',
+    resolvedMessage: "Carry-forward flag enabled for excess R65,000 donation under s18A(1B).",
+    suggestedRemediation: "Enable the excess carry-forward flag for Section 18A(1B) rolling deductions.",
+    statutoryReference: "Income Tax Act No. 58 of 1962 §18A(1B)"
+  }
+];
 
 export const BackendValidationErrorTracker: React.FC<BackendValidationErrorTrackerProps> = ({
   currentUserRole,
   addAuditLog,
   showBanner,
-  formatZAR
+  formatZAR,
+  errors: controlledErrors,
+  setErrors: setControlledErrors
 }) => {
-  const [errors, setErrors] = useState<BackendValidationError[]>([
-    {
-      id: 'ERR-SARS-8402',
-      timestamp: '2026-08-29 22:45:12',
-      module: 'ITR14_CORPORATE',
-      moduleLabel: 'ITR14 Corporate s12BA',
-      endpoint: 'POST /v3/gateway/itr14/schedules/12ba',
-      errorCode: 'XSD_SCHEMA_VAL_NULL_FIELD',
-      errorMessage: "Element 'solarCocCertificateChecksum' cannot be null when claiming > R500,000 under Section 12BA super-allowance.",
-      failedField: 'payload.schedules.s12BA.cocChecksum',
-      payloadSnippet: JSON.stringify({
-        taxpayerRef: maskCompanyTaxRef("9304318273", isSandboxEnvironment()),
-        taxYear: 2026,
-        solarPanelsCost: 450000,
-        inverterCost: 150000,
-        batteryCost: 200000,
-        superAllowanceClaimed: 1000000,
-        solarCocCertificateChecksum: null,
-        isCommissioned: true
-      }, null, 2),
-      severity: 'CRITICAL',
-      status: 'UNRESOLVED',
-      retryCount: 1,
-      lastAttemptAt: '2026-08-29 22:45:12',
-      suggestedRemediation: "Attach and hash the Electrical Certificate of Compliance (CoC) before payload serialization.",
-      statutoryReference: "Income Tax Act §12BA(3) & SARS Corporate Schedule Gazettes"
-    },
-    {
-      id: 'ERR-SARS-3199',
-      timestamp: '2026-08-29 22:14:05',
-      module: 'SARS_TCS_PIN',
-      moduleLabel: 'TCS Tax PIN Gateway',
-      endpoint: 'POST /v3/tcs/verify-pin',
-      errorCode: 'INVALID_TAXPAYER_CHECKSUM',
-      errorMessage: "Taxpayer Reference Number '981249012X' failed Mod-10 Luhn check validation.",
-      failedField: 'request.taxpayerReferenceNumber',
-      payloadSnippet: JSON.stringify({
-        taxpayerReferenceNumber: "981249012X",
-        taxPin: "9821A849X0",
-        requestingEntity: "Transnet SOC Ltd",
-        purpose: "Tender / Bid Award"
-      }, null, 2),
-      severity: 'HIGH',
-      status: 'UNRESOLVED',
-      retryCount: 0,
-      suggestedRemediation: "Correct the 10-digit SARS reference number to pass the Luhn algorithm validation.",
-      statutoryReference: "Tax Administration Act No. 28 of 2011 §256"
-    },
-    {
-      id: 'ERR-SARS-7014',
-      timestamp: '2026-08-29 21:50:33',
-      module: 'ADR1_OBJECTION',
-      moduleLabel: 'ADR1 Notice of Objection',
-      endpoint: 'POST /v3/disputes/adr1/notice-of-objection',
-      errorCode: 'RULE7_EVIDENCE_MISMATCH',
-      errorMessage: "Claimed business distance (12,450 km) does not align with Vault Logbook #789 total verified distance.",
-      failedField: 'noticeOfObjection.disallowanceDetails.originalClaimAmount',
-      payloadSnippet: JSON.stringify({
-        objectionReference: "OBJ-2026-88194",
-        sourceCode: 4015,
-        claimedBusinessDistanceKm: 12450,
-        vaultLogbookTotalKm: 12450,
-        deemedVsActualRateZAR: 5.50,
-        corroboratingVaultId: "VAULT-LOGBOOK-789"
-      }, null, 2),
-      severity: 'HIGH',
-      status: 'UNRESOLVED',
-      retryCount: 2,
-      lastAttemptAt: '2026-08-29 22:01:10',
-      suggestedRemediation: "Ensure Vault Logbook #789 checksum is attached to the objection payload envelope.",
-      statutoryReference: "Tax Administration Act §104 / Rule 7 & Income Tax Act §11(a)"
-    },
-    {
-      id: 'ERR-CSD-5021',
-      timestamp: '2026-08-29 20:30:19',
-      module: 'SBD4_PERSAL',
-      moduleLabel: 'SBD 4/9 CSD PERSAL',
-      endpoint: 'GET /api/v2/csd/director-check?persal=P7829104',
-      errorCode: 'GATEWAY_UPSTREAM_TIMEOUT_504',
-      errorMessage: "National Treasury CSD REST API upstream gateway timed out while verifying Director PERSAL record.",
-      failedField: 'directors[1].persalNumber',
-      payloadSnippet: JSON.stringify({
-        directorId: "900118-ENC-0083",
-        directorName: "Nompumelelo Khumalo",
-        persalNumber: "P7829104",
-        organOfState: "Gauteng Department of Infrastructure Development",
-        hasSec30WrittenApproval: true
-      }, null, 2),
-      severity: 'MEDIUM',
-      status: 'UNRESOLVED',
-      retryCount: 1,
-      lastAttemptAt: '2026-08-29 20:32:00',
-      suggestedRemediation: "Retry with exponential backoff against CSD Secondary Staging Gateway.",
-      statutoryReference: "Public Service Act §30 & Treasury Instruction 03 of 2021/22"
-    },
-    {
-      id: 'ERR-SARS-1803',
-      timestamp: '2026-08-29 19:15:40',
-      module: 'IT3D_PBO',
-      moduleLabel: 'Section 18A IT3(d)',
-      endpoint: 'POST /v3/thirdparty/it3d/donations/batch',
-      errorCode: 'DEDUCTION_CAP_EXCEEDED_10PCT',
-      errorMessage: "Section 18A donation deduction cap exceeds 10% of taxpayer taxable income without carry-forward flag.",
-      failedField: 'it3dCertificates[0].deductibleSection18AAmount',
-      payloadSnippet: JSON.stringify({
-        pboNumber: "930048123",
-        donorTaxNumber: maskCompanyTaxRef("9304318273", isSandboxEnvironment()),
-        totalDonationAmountZAR: 150000,
-        taxableIncomeZAR: 850000,
-        s18AMaxAllowableZAR: 85000,
-        excessCarryForwardFlag: false
-      }, null, 2),
-      severity: 'LOW',
-      status: 'RESOLVED',
-      retryCount: 1,
-      lastAttemptAt: '2026-08-29 19:20:11',
-      resolvedAt: '2026-08-29 19:20:12',
-      resolvedMessage: "Carry-forward flag enabled for excess R65,000 donation under s18A(1B).",
-      suggestedRemediation: "Enable the excess carry-forward flag for Section 18A(1B) rolling deductions.",
-      statutoryReference: "Income Tax Act No. 58 of 1962 §18A(1B)"
-    }
-  ]);
+  const [internalErrors, setInternalErrors] = useState<BackendValidationError[]>(createInitialBackendValidationErrors);
+  const errors = controlledErrors ?? internalErrors;
+  const setErrors = setControlledErrors ?? setInternalErrors;
 
   const [selectedErrorId, setSelectedErrorId] = useState<string | null>('ERR-SARS-8402');
   const [filterStatus, setFilterStatus] = useState<string>('ALL');

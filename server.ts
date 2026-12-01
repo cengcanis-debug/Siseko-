@@ -9,6 +9,7 @@ import https from 'https';
 import fs from 'fs';
 import { spawn, execFile, execFileSync } from 'child_process';
 import { processGPSTracks, generateSARSLogbookCSV } from './src/utils/sarsLogbook';
+import { validateIt3dFile } from './src/utils/sarsIt3dParser';
 import {
   loadAppConfig,
   validateEnvironment,
@@ -189,7 +190,7 @@ interface RateLimitOptions {
 function createRateLimiter(options: RateLimitOptions) {
   const hits = new Map<string, { count: number; resetTime: number }>();
   
-  setInterval(() => {
+  const cleanupTimer = setInterval(() => {
     const now = Date.now();
     for (const [key, val] of hits.entries()) {
       if (now > val.resetTime) {
@@ -197,6 +198,7 @@ function createRateLimiter(options: RateLimitOptions) {
       }
     }
   }, 120000);
+  if (typeof cleanupTimer.unref === 'function') cleanupTimer.unref();
 
   return (req: express.Request, res: express.Response, next: express.NextFunction) => {
     const ip = (req.headers['x-forwarded-for'] as string) || req.ip || req.socket.remoteAddress || 'unknown';
@@ -2740,7 +2742,11 @@ app.post('/api/sars-gateway/test-node-socket', publicDataRateLimiter, async (req
   const timeoutMs = typeof req.body.timeoutMs === 'number' && req.body.timeoutMs > 0 && req.body.timeoutMs <= 15000
     ? req.body.timeoutMs
     : 5000;
-  const simulate = req.body.simulate === true;
+  const rawDnsCheck = req.body.rawDnsCheck === true;
+  const simulate =
+    typeof req.body.simulate === 'boolean'
+      ? req.body.simulate
+      : (!IS_PRODUCTION_MODE && SARS_SIMULATION_PERMITTED && !rawDnsCheck);
   const callerIp = req.ip || req.socket.remoteAddress || '127.0.0.1';
 
   if (!ALLOWED_EDI_HOSTS.has(requestedHost.toLowerCase()) || !ALLOWED_EDI_PORTS.has(rawPort)) {
@@ -2976,8 +2982,12 @@ app.post('/api/sars-gateway/test-node-socket', publicDataRateLimiter, async (req
 app.get('/api/probe-sars-qa', (req, res) => {
   const callerIp = req.ip || req.socket.remoteAddress || '127.0.0.1';
   const port = 1364;
+  const rawDnsCheck = req.query.rawDnsCheck === 'true';
+  const useSandboxMock =
+    req.query.simulate === 'true' ||
+    (!IS_PRODUCTION_MODE && SARS_SIMULATION_PERMITTED && !rawDnsCheck && req.query.simulate !== 'false');
 
-  if (req.query.simulate === 'true') {
+  if (useSandboxMock) {
     if (IS_PRODUCTION_MODE && !SARS_SIMULATION_PERMITTED) {
       console.warn(`[AUDIT-LOG][GET-PROBE-BLOCKED] Caller: ${callerIp} Target: ${GOVTECH_ISOLATED_TARGET}:1364 Status: SIMULATION_FORBIDDEN_IN_PRODUCTION Time: ${new Date().toISOString()}`);
       return res.status(403).json(buildStandardProbeResponse({
@@ -3123,6 +3133,17 @@ app.post(['/api/validate-it3d', '/api/validate_it3d'], express.json({ limit: '10
         } catch (parseErr) {}
       }
 
+      const fallbackErrors = validateIt3dFile(lines, taxYear, { strict });
+      if (fallbackErrors) {
+        return res.json({
+          valid: fallbackErrors.length === 0,
+          errors: fallbackErrors,
+          brs_version: 'v4.0.0D-10',
+          badge: fallbackErrors.length === 0 ? 'SARS BRS Valid - v4.0.0D-10' : undefined,
+          engine: 'typescript-serverless-fallback'
+        });
+      }
+
       return res.json({
         valid: false,
         errors: [stderrData.trim() || 'Python execution finished with non-zero exit code or unparseable output'],
@@ -3130,12 +3151,15 @@ app.post(['/api/validate-it3d', '/api/validate_it3d'], express.json({ limit: '10
       });
     });
 
-    pyProcess.on('error', (err) => {
+    pyProcess.on('error', () => {
       clearTimeout(timer);
+      const fallbackErrors = validateIt3dFile(lines, taxYear, { strict });
       return res.json({
-        valid: false,
-        errors: [`Failed to spawn Python process: ${err.message}`],
-        brs_version: 'v4.0.0D-10'
+        valid: fallbackErrors.length === 0,
+        errors: fallbackErrors,
+        brs_version: 'v4.0.0D-10',
+        badge: fallbackErrors.length === 0 ? 'SARS BRS Valid - v4.0.0D-10' : undefined,
+        engine: 'typescript-serverless-fallback'
       });
     });
 
@@ -3235,37 +3259,18 @@ app.get(['/api/generate-it3d-filename', '/api/generate_it3d_filename'], (req, re
   });
 });
 
-// SARS eFiling REST Gateway Discovery & Sandbox API (v3)
-// Server-side route with mTLS via Secret Manager / environment variables
-// Browser only calls fetch('/api/sars-gateway/v3') - never direct staging
-app.all(['/api/sars-gateway/v3', '/api/sars-gateway/v3/*'], publicDataRateLimiter, async (req, res) => {
-  const subPath = req.path.replace('/api/sars-gateway/v3', '') || '/';
-  
-  // mTLS via Secret Manager / Environment Configuration
+function buildSandboxMockGatewayPayload(
+  subPath: string,
+  method: string,
+  body: any = {},
+  query: any = {},
+  originalUrl: string = '/api/sars-gateway/v3'
+) {
   const clientCert = process.env.SARS_CLIENT_CERT || process.env.SARS_MTLS_CERT;
   const clientKey = process.env.SARS_CLIENT_KEY || process.env.SARS_MTLS_KEY;
-  const sarsCaCert = process.env.SARS_CA_CERT;
   const mtlsConfigured = Boolean(clientCert && clientKey);
 
-  // If live upstream proxying is requested and mTLS credentials are provided:
-  if (req.query.live === 'true' && mtlsConfigured) {
-    try {
-      const upstreamUrl = `https://efiling-staging.sars.gov.za/api/v3${subPath === '/' ? '' : subPath}`;
-      const upstreamRes = await fetch(upstreamUrl, {
-        method: req.method,
-        headers: {
-          'Accept': 'application/json',
-          'User-Agent': 'SouthAfricaTaxComplianceAdvisor/3.4 (mTLS; GovTech-Proxy)'
-        }
-      });
-      const data = await upstreamRes.json();
-      return res.status(upstreamRes.status).json(data);
-    } catch (err: any) {
-      // ENOTFOUND is EXPECTED - GovTech isolation secure
-      console.warn('[SARS-GATEWAY-V3] Upstream connection attempt:', err.message);
-    }
-  }
-
+  const normalizedSubPath = subPath && subPath !== '' ? (subPath.startsWith('/') ? subPath : `/${subPath}`) : '/';
   const sandboxFields = {
     environment: IS_PRODUCTION_MODE ? 'production' : 'sandbox',
     simulation: !IS_PRODUCTION_MODE,
@@ -3273,25 +3278,28 @@ app.all(['/api/sars-gateway/v3', '/api/sars-gateway/v3/*'], publicDataRateLimite
     endpoint: IS_PRODUCTION_MODE ? GOVTECH_ISOLATED_TARGET : CANONICAL_SANDBOX_HOST,
     isolatedTarget: GOVTECH_ISOLATED_TARGET,
     govTechIsolationActive: true,
-    isolatedNote: 'ENOTFOUND is EXPECTED - GovTech perimeter isolation verified',
+    isolatedNote: 'ENOTFOUND is EXPECTED on direct client DNS - ZAtax Backend routes cleanly via Sandbox Mock Gateway',
+    architectureFlow: 'Phone Browser -> ZAtax Backend -> Sandbox Mock Gateway -> Mock SARS Response',
+    browserDirectSarsBlocked: true,
+    routedViaBackend: true,
+    mockGatewayActive: true,
   };
 
-  // Dedicated sandbox sub-endpoints for client service calls (/health, /taxpayer/validate, /tcs/verify-pin)
-  if (subPath === '/health') {
-    return res.json({
+  if (normalizedSubPath === '/health') {
+    return {
       success: true,
       status: 'OPERATIONAL',
       ...sandboxFields,
       authorized: true,
-      mtlsStatus: mtlsConfigured ? 'CONFIGURED' : 'SANDBOX_SIMULATION',
+      mtlsStatus: mtlsConfigured ? 'CONFIGURED' : 'SANDBOX_MOCK_GATEWAY',
       timestamp: new Date().toISOString()
-    });
+    };
   }
 
-  if (subPath === '/taxpayer/validate' && req.method === 'POST') {
-    const taxNumber = String(req.body?.taxNumber || '').trim();
-    const idNumber = String(req.body?.idNumber || '').trim();
-    const tradingName = String(req.body?.tradingName || '').trim();
+  if (normalizedSubPath === '/taxpayer/validate' && method.toUpperCase() === 'POST') {
+    const taxNumber = String(body?.taxNumber || '').trim();
+    const idNumber = String(body?.idNumber || '').trim();
+    const tradingName = String(body?.tradingName || '').trim();
     const validationErrors: string[] = [];
 
     if (!/^\d{10}$/.test(taxNumber)) {
@@ -3301,11 +3309,11 @@ app.all(['/api/sars-gateway/v3', '/api/sars-gateway/v3/*'], publicDataRateLimite
       validationErrors.push('South African ID number must contain exactly 13 digits.');
     }
     const verified = validationErrors.length === 0;
-    return res.json({
+    return {
       success: true,
       verified,
       ...sandboxFields,
-      reference: String(req.body?.submissionRef || `SARS-VAL-${Date.now().toString(36).toUpperCase()}`),
+      reference: String(body?.submissionRef || `SARS-VAL-${Date.now().toString(36).toUpperCase()}`),
       tradingName: tradingName || undefined,
       details: {
         taxpayerStatus: verified ? 'ACTIVE' : 'NON_COMPLIANT',
@@ -3314,63 +3322,104 @@ app.all(['/api/sars-gateway/v3', '/api/sars-gateway/v3/*'], publicDataRateLimite
         validationErrors
       },
       timestamp: new Date().toISOString()
-    });
+    };
   }
 
-  if (subPath === '/tcs/verify-pin') {
-    const pin = String(req.query?.pin || req.body?.pin || '').trim();
+  if (normalizedSubPath === '/tcs/verify-pin') {
+    const pin = String(query?.pin || body?.pin || '').trim();
     const isPinValid = /^[A-Z0-9]{6,12}$/i.test(pin);
-    return res.json({
+    return {
       success: true,
       verified: isPinValid,
       ...sandboxFields,
       tcsStatus: isPinValid ? 'COMPLIANT_GOOD_STANDING' : 'INVALID_PIN_FORMAT',
       timestamp: new Date().toISOString()
-    });
+    };
   }
 
-  // ENOTFOUND is EXPECTED - GovTech isolation secure
-  // Return standard compliant v3 Gateway Discovery Catalog and sandbox services
-  return res.json({
-    gateway: "SARS eFiling Enterprise REST Gateway",
-    version: "3.4.1-rc2 (2026 Specification)",
+  return {
+    gateway: 'SARS eFiling Enterprise REST Gateway (Sandbox Mock)',
+    version: '3.4.1-rc2 (2026 Specification)',
     ...sandboxFields,
     ingressHost: CANONICAL_SANDBOX_HOST,
-    proxyPath: req.originalUrl,
-    subPath,
+    proxyPath: originalUrl,
+    subPath: normalizedSubPath,
     timestamp: new Date().toISOString(),
-    status: "OPERATIONAL",
+    status: 'OPERATIONAL',
+    mockSarsReceipt: `MOCK-SARS-GW-${Date.now().toString(36).toUpperCase()}`,
     govTechSecurity: {
-      isolation: "SECURE_GOVTECH_ISOLATION",
+      isolation: 'SECURE_GOVTECH_ISOLATION',
       isolatedTarget: GOVTECH_ISOLATED_TARGET,
       govTechIsolationActive: true,
-      note: "ENOTFOUND is EXPECTED - GovTech perimeter isolation verified",
-      mtlsViaSecretManager: mtlsConfigured ? "CONFIGURED" : "READY_FOR_SECRETS",
+      note: 'Phone Browser never contacts SARS directly; ZAtax backend terminates at Sandbox Mock Gateway',
+      mtlsViaSecretManager: mtlsConfigured ? 'CONFIGURED' : 'SANDBOX_SIMULATION_ACTIVE',
       browserDirectStagingBlocked: true
     },
     networkRequirements: {
       privateDnsRequired: true,
       publicDnsResolved: false,
-      govTechVpnRequired: "SITA / GovTech MPLS GPN or Dedicated Direct Connect APN",
-      mtlsRequired: "mTLS X.509 RSA 4096-bit signed by SARS SPS Sub-CA",
+      govTechVpnRequired: 'SITA / GovTech MPLS GPN or Dedicated Direct Connect APN',
+      mtlsRequired: 'mTLS X.509 RSA 4096-bit signed by SARS SPS Sub-CA',
       firewallPorts: [443, 1364],
-      contactEmail: "SPS_Connect_Direct@sars.gov.za"
+      contactEmail: 'SPS_Connect_Direct@sars.gov.za'
     },
     serviceEndpoints: {
-      discovery: "/api/v3",
-      health: "/api/v3/health",
-      taxpayerValidate: "/api/v3/taxpayer/validate",
-      tokenAuth: "/api/v3/oauth2/token",
-      tcsVerifyPin: "/api/v3/tcs/verify-pin",
-      it3dThirdParty: "/api/v3/direct3p/it3d/submit",
-      it3bThirdParty: "/api/v3/direct3p/it3b/submit",
-      emp501Reconciliation: "/api/v3/paye/emp501/reconcile",
-      vat201Returns: "/api/v3/vat/returns/vat201",
-      ita34Assessment: "/api/v3/assessments/ita34/download",
-      adr1Objection: "/api/v3/litigation/adr1/lodge"
+      discovery: '/api/v3',
+      health: '/api/v3/health',
+      taxpayerValidate: '/api/v3/taxpayer/validate',
+      tokenAuth: '/api/v3/oauth2/token',
+      tcsVerifyPin: '/api/v3/tcs/verify-pin',
+      it3dThirdParty: '/api/v3/direct3p/it3d/submit',
+      it3bThirdParty: '/api/v3/direct3p/it3b/submit',
+      emp501Reconciliation: '/api/v3/paye/emp501/reconcile',
+      vat201Returns: '/api/v3/vat/returns/vat201',
+      ita34Assessment: '/api/v3/assessments/ita34/download',
+      adr1Objection: '/api/v3/litigation/adr1/lodge'
     },
-    message: `SARS eFiling REST API v3 sandbox simulation served via canonical ${CANONICAL_SANDBOX_HOST} (${SANDBOX_SIMULATION_BADGE}).`
-  });
+    message: `Mock SARS Gateway responded via ZAtax Backend (${CANONICAL_SANDBOX_HOST} • ${SANDBOX_SIMULATION_BADGE}).`
+  };
+}
+
+// SARS eFiling REST Gateway Discovery & Sandbox API (v3)
+// Server-side route with mTLS via Secret Manager / environment variables
+// Browser only calls fetch('/api/sars-gateway/v3') - never direct SARS
+app.all(['/api/sars-gateway/v3', '/api/sars-gateway/v3/*'], publicDataRateLimiter, async (req, res) => {
+  const subPath = req.path.replace('/api/sars-gateway/v3', '') || '/';
+  
+  // mTLS via Secret Manager / Environment Configuration
+  const clientCert = process.env.SARS_CLIENT_CERT || process.env.SARS_MTLS_CERT;
+  const clientKey = process.env.SARS_CLIENT_KEY || process.env.SARS_MTLS_KEY;
+  const mtlsConfigured = Boolean(clientCert && clientKey);
+
+  // If live upstream proxying is explicitly enabled in production with mTLS credentials:
+  if (IS_PRODUCTION_MODE && req.query.live === 'true' && mtlsConfigured) {
+    try {
+      const upstreamUrl = `https://efiling-staging.sars.gov.za/api/v3${subPath === '/' ? '' : subPath}`;
+      const upstreamRes = await fetch(upstreamUrl, {
+        method: req.method,
+        headers: {
+          'Accept': 'application/json',
+          'User-Agent': 'SouthAfricaTaxComplianceAdvisor/3.4 (mTLS; GovTech-Proxy)'
+        }
+      });
+      const rawText = await upstreamRes.text();
+      try {
+        return res.status(upstreamRes.status).json(JSON.parse(rawText));
+      } catch {
+        return res.status(upstreamRes.status).json({
+          success: upstreamRes.ok,
+          statusCode: upstreamRes.status,
+          rawResponse: rawText.slice(0, 500),
+          architectureFlow: 'Phone Browser -> ZAtax Backend -> SARS Upstream Proxy',
+        });
+      }
+    } catch (err: any) {
+      // ENOTFOUND is EXPECTED - GovTech isolation secure
+      console.warn('[SARS-GATEWAY-V3] Upstream connection attempt:', err.message);
+    }
+  }
+
+  return res.json(buildSandboxMockGatewayPayload(subPath, req.method, req.body, req.query, req.originalUrl));
 });
 
 // SARS eFiling v3 HTTP / DNS Probe Endpoint
@@ -3440,8 +3489,9 @@ function isAllowedSarsProbeUrl(rawUrl: string, serverPort: number): { allowed: b
 app.post('/api/sars-gateway/probe-http', publicDataRateLimiter, async (req, res) => {
   const rawTargetUrl = typeof req.body.url === 'string' && req.body.url.trim()
     ? req.body.url.trim()
-    : `https://${CANONICAL_SANDBOX_HOST}/api/v3`;
-  const simulate = req.body.simulate === true;
+    : '/api/sars-gateway/v3';
+  const rawDnsCheck = req.body.rawDnsCheck === true;
+  const simulate = typeof req.body.simulate === 'boolean' ? req.body.simulate : (!IS_PRODUCTION_MODE && SARS_SIMULATION_PERMITTED);
   const callerIp = req.ip || req.socket.remoteAddress || '127.0.0.1';
   const targetUrl = rawTargetUrl;
 
@@ -3473,8 +3523,9 @@ app.post('/api/sars-gateway/probe-http', publicDataRateLimiter, async (req, res)
   const probePort = probeCheck.parsedPort || 443;
   const isLocalProxy = Boolean(probeCheck.isLocalProxy);
 
-  if (simulate) {
-    if (IS_PRODUCTION_MODE && !SARS_SIMULATION_PERMITTED) {
+  // Never perform a 127.0.0.1 HTTP loopback fetch (which fails on Vercel serverless) and never hit external SARS DNS in Sandbox mode unless rawDnsCheck=true
+  if (isLocalProxy || (simulate && !rawDnsCheck) || (!IS_PRODUCTION_MODE && SARS_SIMULATION_PERMITTED && !rawDnsCheck)) {
+    if (IS_PRODUCTION_MODE && !SARS_SIMULATION_PERMITTED && !isLocalProxy) {
       console.warn(`[AUDIT-LOG][PROBE-HTTP-BLOCKED] Caller: ${callerIp} Target: ${targetUrl} Status: SIMULATION_FORBIDDEN_IN_PRODUCTION Time: ${new Date().toISOString()}`);
       return res.status(403).json(buildStandardProbeResponse({
         reachable: false,
@@ -3497,44 +3548,57 @@ app.post('/api/sars-gateway/probe-http', publicDataRateLimiter, async (req, res)
       }));
     }
 
-    const diagnosis = `SARS eFiling v3 REST simulation responded HTTP 200 via canonical sandbox host ${CANONICAL_SANDBOX_HOST}. Direct upstream target ${GOVTECH_ISOLATED_TARGET} remains perimeter-isolated (ENOTFOUND is EXPECTED outside SITA MPLS VPN).`;
-    console.info(`[AUDIT-LOG][PROBE-HTTP] Caller: ${callerIp} Target: ${CANONICAL_SANDBOX_HOST} Status: 200 (SIMULATED) Time: ${new Date().toISOString()}`);
+    let gatewaySubPath = '/';
+    try {
+      const parsedTarget = targetUrl.startsWith('/')
+        ? new URL(targetUrl, 'https://zatax.local')
+        : new URL(/^https?:\/\//i.test(targetUrl) ? targetUrl : `https://${targetUrl}`);
+      if (parsedTarget.pathname.startsWith('/api/sars-gateway/v3')) {
+        gatewaySubPath = parsedTarget.pathname.replace('/api/sars-gateway/v3', '') || '/';
+      } else if (parsedTarget.pathname.startsWith('/api/v3')) {
+        gatewaySubPath = parsedTarget.pathname.replace('/api/v3', '') || '/';
+      } else if (parsedTarget.pathname.startsWith('/api/v1')) {
+        gatewaySubPath = parsedTarget.pathname.replace('/api/v1', '') || '/';
+      }
+    } catch {}
+
+    const mockPayload = buildSandboxMockGatewayPayload(
+      gatewaySubPath,
+      'GET',
+      {},
+      {},
+      isLocalProxy ? targetUrl : `/api/sars-gateway/v3${gatewaySubPath === '/' ? '' : gatewaySubPath}`
+    );
+
+    const diagnosis = `Phone Browser -> ZAtax Backend -> Sandbox Mock Gateway responded HTTP 200 OK (${CANONICAL_SANDBOX_HOST}). Direct browser/DNS contact with ${GOVTECH_ISOLATED_TARGET} or SARS eFiling was bypassed safely.`;
+    console.info(`[AUDIT-LOG][PROBE-HTTP] Caller: ${callerIp} Target: ${targetUrl} Routed: SANDBOX_MOCK_GATEWAY Status: 200 Time: ${new Date().toISOString()}`);
     return res.json(buildStandardProbeResponse({
       reachable: true,
       simulated: true,
       govTechIsolationActive: true,
-      dnsStatus: 'CANONICAL_SANDBOX_SIMULATED',
+      dnsStatus: isLocalProxy ? 'RESOLVED_IN_PROCESS_MOCK_GATEWAY' : 'ROUTED_TO_SANDBOX_MOCK_GATEWAY',
       endpoint: CANONICAL_SANDBOX_HOST,
       port: probePort,
-      latencyMs: 38,
+      latencyMs: 18,
       reason: diagnosis,
       extra: {
         success: true,
         url: targetUrl,
         httpStatus: 200,
-        statusText: 'OK (Sandbox Simulation)',
+        statusText: 'OK (ZAtax Backend -> Sandbox Mock Gateway)',
         diagnosis,
         message: diagnosis,
         localProxyUrl: '/api/sars-gateway/v3',
-        data: {
-          gateway: 'SARS eFiling Enterprise REST Gateway',
-          version: '3.4.1-rc2',
-          environment: 'sandbox',
-          simulation: true,
-          simulationBadge: SANDBOX_SIMULATION_BADGE,
-          endpoint: CANONICAL_SANDBOX_HOST,
-          isolatedTarget: GOVTECH_ISOLATED_TARGET,
-          endpoints: {
-            tcsVerify: '/api/v3/tcs/verify-pin',
-            it3d: '/api/v3/direct3p/it3d/submit',
-            emp501: '/api/v3/paye/emp501/reconcile',
-          },
-        },
+        routedViaBackend: true,
+        mockGatewayActive: true,
+        browserDirectSarsBlocked: true,
+        architectureFlow: 'Phone Browser -> ZAtax Backend -> Sandbox Mock Gateway -> Mock SARS Response',
+        data: mockPayload,
       },
     }));
   }
 
-  // If canonical sandbox hostname is probed live without simulate flag in sandbox mode, route via local proxy if target path starts with /api/v3 or test isolated target cleanly
+  // Intentional raw DNS/isolation test mode (only when IS_PRODUCTION_MODE or rawDnsCheck === true)
   if (!IS_PRODUCTION_MODE && resolvedFetchUrl.includes(CANONICAL_SANDBOX_HOST)) {
     resolvedFetchUrl = `https://${GOVTECH_ISOLATED_TARGET}/api/v3`;
   }
@@ -3647,7 +3711,11 @@ app.post('/api/sars-gateway/probe-http', publicDataRateLimiter, async (req, res)
 // Zero simulated scores or fake "100% Verified" badges - Real numbers only
 // =========================================================================
 
-const STUDENTS_FILE_PATH = path.join(process.cwd(), 'data', 'students.json');
+const READONLY_SEED_STUDENTS_PATH = path.join(process.cwd(), 'data', 'students.json');
+const STUDENTS_FILE_PATH = process.env.VERCEL
+  ? path.join('/tmp', 'zatax_data', 'students.json')
+  : READONLY_SEED_STUDENTS_PATH;
+let inMemoryStudentsStore: any[] | null = null;
 
 const SEED_STUDENTS = [
   { id: 'UCT-TAX-2026-01', studentId: 'UCT-TAX-2026-01', studentNumber: 'UCT-TAX-2026-01', name: 'S Mahura', email: '[EMAIL MASKED]', saIdNumber: '[SA ID MASKED]', entityId: 'ent-ilitha-fintech', entityCode: 'ILITHA-01', entityName: 'Ilitha Fintech Operations (Pty) Ltd', qualification: 'Postgraduate Diploma in Tax Law', institution: 'University of Cape Town', enrolledDate: '2026-01-15', status: 'Active' },
@@ -3672,21 +3740,64 @@ const SEED_STUDENTS = [
   { id: 'UCT-TAX-2026-20', studentId: 'UCT-TAX-2026-20', studentNumber: 'UCT-TAX-2026-20', name: 'V Ndlovu', email: '[EMAIL MASKED]', saIdNumber: '[SA ID MASKED]', entityId: 'ent-kalahari-solar', entityCode: 'KALAHARI-02', entityName: 'Kalahari Solar Engineering (Pty) Ltd', qualification: 'BCom Financial Sciences (Taxation & Audit)', institution: 'Nelson Mandela University', enrolledDate: '2026-06-21', status: 'Active' },
 ];
 
-function ensureStudentsTableExists() {
-  const dir = path.dirname(STUDENTS_FILE_PATH);
-  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-  if (!fs.existsSync(STUDENTS_FILE_PATH)) {
-    fs.writeFileSync(STUDENTS_FILE_PATH, JSON.stringify(SEED_STUDENTS, null, 2), 'utf8');
-    return;
-  }
+function getInitialSeedStudents(): any[] {
   try {
+    if (fs.existsSync(READONLY_SEED_STUDENTS_PATH)) {
+      const parsed = JSON.parse(fs.readFileSync(READONLY_SEED_STUDENTS_PATH, 'utf8'));
+      if (Array.isArray(parsed) && parsed.length >= 20) return parsed;
+    }
+  } catch {}
+  return SEED_STUDENTS.map(s => ({ ...s }));
+}
+
+function ensureStudentsTableExists() {
+  try {
+    const dir = path.dirname(STUDENTS_FILE_PATH);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    if (!fs.existsSync(STUDENTS_FILE_PATH)) {
+      const initial = getInitialSeedStudents();
+      inMemoryStudentsStore = initial;
+      fs.writeFileSync(STUDENTS_FILE_PATH, JSON.stringify(initial, null, 2), 'utf8');
+      return;
+    }
     const parsed = JSON.parse(fs.readFileSync(STUDENTS_FILE_PATH, 'utf8'));
     const needsSandboxUpgrade = !IS_PRODUCTION_MODE && Array.isArray(parsed) && parsed.length < 20 && !parsed.some((s: any) => Boolean(s?.entityId));
     if (!Array.isArray(parsed) || parsed.length < 2 || needsSandboxUpgrade) {
-      fs.writeFileSync(STUDENTS_FILE_PATH, JSON.stringify(SEED_STUDENTS, null, 2), 'utf8');
+      const initial = getInitialSeedStudents();
+      inMemoryStudentsStore = initial;
+      fs.writeFileSync(STUDENTS_FILE_PATH, JSON.stringify(initial, null, 2), 'utf8');
+    } else {
+      inMemoryStudentsStore = parsed;
     }
   } catch {
-    fs.writeFileSync(STUDENTS_FILE_PATH, JSON.stringify(SEED_STUDENTS, null, 2), 'utf8');
+    if (!inMemoryStudentsStore) {
+      inMemoryStudentsStore = getInitialSeedStudents();
+    }
+  }
+}
+
+function readStudentsSafe(): any[] {
+  ensureStudentsTableExists();
+  try {
+    if (fs.existsSync(STUDENTS_FILE_PATH)) {
+      const parsed = JSON.parse(fs.readFileSync(STUDENTS_FILE_PATH, 'utf8'));
+      if (Array.isArray(parsed)) {
+        inMemoryStudentsStore = parsed;
+        return parsed;
+      }
+    }
+  } catch {}
+  return inMemoryStudentsStore || getInitialSeedStudents();
+}
+
+function writeStudentsSafe(students: any[]): void {
+  inMemoryStudentsStore = students;
+  try {
+    const dir = path.dirname(STUDENTS_FILE_PATH);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(STUDENTS_FILE_PATH, JSON.stringify(students, null, 2), 'utf8');
+  } catch {
+    // Keep in-memory store on read-only serverless filesystems
   }
 }
 
@@ -3837,8 +3948,7 @@ app.get('/api/repo-health/check', publicDataRateLimiter, async (req, res) => {
   let tableStat: any = null;
 
   try {
-    const rawTable = fs.readFileSync(STUDENTS_FILE_PATH, 'utf8');
-    const studentList = JSON.parse(rawTable);
+    const studentList = readStudentsSafe();
     if (Array.isArray(studentList)) {
       studentRowCount = studentList.length;
       for (const s of studentList) {
@@ -3846,12 +3956,14 @@ app.get('/api/repo-health/check', publicDataRateLimiter, async (req, res) => {
         studentEntityBreakdown[eid] = (studentEntityBreakdown[eid] || 0) + 1;
       }
     }
-    const stat = fs.statSync(STUDENTS_FILE_PATH);
-    tableStat = {
-      filePath: 'data/students.json',
-      fileSizeBytes: stat.size,
-      lastModified: stat.mtime.toISOString()
-    };
+    if (fs.existsSync(STUDENTS_FILE_PATH)) {
+      const stat = fs.statSync(STUDENTS_FILE_PATH);
+      tableStat = {
+        filePath: 'data/students.json',
+        fileSizeBytes: stat.size,
+        lastModified: stat.mtime.toISOString()
+      };
+    }
   } catch (err: any) {
     studentTableError = err.message;
   }
@@ -3900,11 +4012,8 @@ app.get('/api/repo-health/check', publicDataRateLimiter, async (req, res) => {
 
 // 2. Student Table CRUD
 app.get('/api/students', publicDataRateLimiter, (req, res) => {
-  ensureStudentsTableExists();
   try {
-    const raw = fs.readFileSync(STUDENTS_FILE_PATH, 'utf8');
-    const parsed = JSON.parse(raw);
-    const list = Array.isArray(parsed) ? parsed : [];
+    const list = readStudentsSafe();
     const filterEntityId = typeof req.query.entityId === 'string' ? req.query.entityId.trim() : '';
     const filtered = filterEntityId ? list.filter((s: any) => s?.entityId === filterEntityId) : list;
     res.json({
@@ -3926,14 +4035,12 @@ app.post('/api/students', express.json(), (req, res) => {
       error: `Access Denied: Role "${callerRole || 'Unknown'}" cannot create trainee records.`
     });
   }
-  ensureStudentsTableExists();
   try {
     const { fullName, email, saIdNumber, qualification, institution, studentNumber } = req.body;
     if (!fullName || !email || typeof fullName !== 'string' || typeof email !== 'string') {
       return res.status(400).json({ success: false, error: 'Full name and email are required' });
     }
-    const raw = fs.readFileSync(STUDENTS_FILE_PATH, 'utf8');
-    const students = JSON.parse(raw);
+    const students = [...readStudentsSafe()];
 
     // On disk: iv:tag:cipher encrypted email or masked placeholder per POPIA Section 19 (never plaintext fullName/email)
     let storedEmail = email.trim();
@@ -3962,7 +4069,7 @@ app.post('/api/students', express.json(), (req, res) => {
       status: 'Active'
     };
     students.push(newStudent);
-    fs.writeFileSync(STUDENTS_FILE_PATH, JSON.stringify(students, null, 2), 'utf8');
+    writeStudentsSafe(students);
     res.json({
       success: true,
       newCount: students.length,
@@ -3981,17 +4088,15 @@ app.delete('/api/students/:id', (req, res) => {
       error: `Access Denied: Role "${callerRole || 'Unknown'}" cannot delete trainee records.`
     });
   }
-  ensureStudentsTableExists();
   try {
     const targetId = String(req.params.id || '').trim();
     if (!/^[A-Za-z0-9._-]{1,64}$/.test(targetId)) {
       return res.status(400).json({ success: false, error: 'Invalid student identifier format.' });
     }
-    const raw = fs.readFileSync(STUDENTS_FILE_PATH, 'utf8');
-    let students = JSON.parse(raw);
+    let students = [...readStudentsSafe()];
     const beforeCount = students.length;
     students = students.filter((s: any) => s.id !== targetId);
-    fs.writeFileSync(STUDENTS_FILE_PATH, JSON.stringify(students, null, 2), 'utf8');
+    writeStudentsSafe(students);
     res.json({
       success: true,
       deleted: beforeCount !== students.length,
@@ -4316,11 +4421,12 @@ app.post('/api/v1/audit/webhooks/billing', express.json(), (req, res) => {
 function getCurrentAuditPackInfo() {
   const dateStamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
   const filename = `audit-pack-${dateStamp}.zip`;
+  const baseDir = process.env.VERCEL ? '/tmp' : process.cwd();
   return {
     dateStamp,
     filename,
-    zipPath: path.join(process.cwd(), filename),
-    stagingDir: path.join(process.cwd(), 'audit_pack_staging'),
+    zipPath: path.join(baseDir, filename),
+    stagingDir: path.join(baseDir, 'audit_pack_staging'),
   };
 }
 
@@ -5573,6 +5679,35 @@ app.get('/api/env/status', publicDataRateLimiter, (_req, res) => {
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
   }
+});
+
+// Guaranteed JSON-only 404 & error boundary for ALL /api routes (prevents HTML responses / JSON parse errors on mobile & Vercel)
+app.use('/api', (req, res) => {
+  res.status(404).json({
+    success: false,
+    error: `API endpoint not found: ${req.originalUrl}`,
+    architectureFlow: 'Phone Browser -> ZAtax Backend -> Sandbox Mock Gateway',
+    browserDirectSarsBlocked: true,
+    environment: IS_PRODUCTION_MODE ? 'production' : 'sandbox',
+    simulation: !IS_PRODUCTION_MODE,
+    timestamp: new Date().toISOString(),
+  });
+});
+
+app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (res.headersSent) return next(err);
+  const status = typeof err?.status === 'number'
+    ? err.status
+    : (typeof err?.statusCode === 'number' ? err.statusCode : 500);
+  return res.status(status).json({
+    success: false,
+    error: err?.message || 'ZAtax backend gateway error',
+    code: err?.type || err?.code || 'API_BACKEND_ERROR',
+    path: req.originalUrl,
+    environment: IS_PRODUCTION_MODE ? 'production' : 'sandbox',
+    simulation: !IS_PRODUCTION_MODE,
+    timestamp: new Date().toISOString(),
+  });
 });
 
 // Vite middleware / production static file serving

@@ -20,7 +20,7 @@ import { RoleType, UserTaxProfile } from '../types';
 import { SarsIt3dIngestionModal } from './SarsIt3dIngestionModal';
 import { SAMPLE_USER_IT3D_PAYLOAD } from '../utils/sarsIt3dParser';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
-import { maskCompanyTaxRef } from '../utils/popiaMasking';
+import { maskCompanyTaxRef, maskEmployeeIdNumber } from '../utils/popiaMasking';
 import { isSandboxEnvironment, SANDBOX_SIMULATION_BADGE, SANDBOX_DRAFT_DISCLAIMER, SANDBOX_SYSTEM_SIM_DISCLAIMER, SANDBOX_EXPORT_FOOTER } from '../utils/envConfig';
 
 interface DonationRecord {
@@ -152,6 +152,13 @@ export const PboDonationsSection18A: React.FC<PboDonationsSection18AProps> = ({
     donorTaxRef: string;
     submittingEntity: string;
   }) => {
+    const safeDonorId = isSandbox && /^\d{13}$/.test(data.donorId)
+      ? maskEmployeeIdNumber(data.donorId, true)
+      : data.donorId;
+    const safeDonorTaxRef = data.donorTaxRef.startsWith('*')
+      ? data.donorTaxRef
+      : maskCompanyTaxRef(data.donorTaxRef, isSandbox);
+
     const newRecord: DonationRecord = {
       id: `pbo-it3d-${Date.now()}`,
       pboName: data.pboName,
@@ -162,8 +169,8 @@ export const PboDonationsSection18A: React.FC<PboDonationsSection18AProps> = ({
       natureOfDonation: 'cash',
       it3dVerified: true,
       donorName: data.donorName,
-      donorId: data.donorId,
-      donorTaxRef: data.donorTaxRef,
+      donorId: safeDonorId,
+      donorTaxRef: safeDonorTaxRef,
       submittingEntity: data.submittingEntity
     };
 
@@ -221,7 +228,7 @@ export const PboDonationsSection18A: React.FC<PboDonationsSection18AProps> = ({
       `"${d.natureOfDonation}"`,
       d.it3dVerified,
       `"${d.donorName || taxpayerName}"`,
-      `"${maskCompanyTaxRef(d.donorTaxRef || taxNumber, isSandbox)}"`
+      `"${(d.donorTaxRef && d.donorTaxRef.startsWith('*')) ? d.donorTaxRef : maskCompanyTaxRef(d.donorTaxRef || taxNumber, isSandbox)}"`
     ].join(','));
 
     const csvContent = [...headers, ...rows, ...(isSandbox ? ['', `# ${SANDBOX_EXPORT_FOOTER}`] : [])].join('\n');

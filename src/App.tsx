@@ -92,7 +92,11 @@ import { Phase18DevOpsInfrastructure } from './components/Phase18DevOpsInfrastru
 import { SarsSandboxReadinessHub } from './components/SarsSandboxReadinessHub';
 import { SarsConnectDirectDiagnostic } from './components/SarsConnectDirectDiagnostic';
 import { RealRepoHealthCheck } from './components/RealRepoHealthCheck';
-import { BackendValidationErrorTracker } from './components/BackendValidationErrorTracker';
+import {
+  BackendValidationError,
+  BackendValidationErrorTracker,
+  createInitialBackendValidationErrors
+} from './components/BackendValidationErrorTracker';
 import TaxVisuals from './components/TaxVisuals';
 import { TaxGamificationPanel } from './components/TaxGamificationPanel';
 import { TaxLiteracyHub } from './components/TaxLiteracyHub';
@@ -380,6 +384,15 @@ export default function App() {
   const [ocrVatAdjustmentsByEntity, setOcrVatAdjustmentsByEntity] = useState<
     Record<string, { capitalVatAdded: number; operationalVatAdded: number }>
   >({});
+
+  // Shared Backend Validation Tracker State (synced live with header Bell badge)
+  const [backendValidationErrors, setBackendValidationErrors] = useState<BackendValidationError[]>(
+    createInitialBackendValidationErrors
+  );
+  const unresolvedValidationErrorsCount = useMemo(
+    () => backendValidationErrors.filter(e => e.status === 'UNRESOLVED').length,
+    [backendValidationErrors]
+  );
 
   // Live South African Tax Law & Regime Sync State
   const [activeTaxRegime, setActiveTaxRegime] = useState<SaTaxRegimeSnapshot>(() =>
@@ -1376,14 +1389,15 @@ export default function App() {
               </select>
             </div>
 
-            {/* Live Provisional Tax Status */}
-            <div className="bg-slate-900/80 border border-white/10 rounded-xl px-3 py-1.5 flex items-center gap-2">
-              <div className="text-right">
-                <div className="text-[10px] text-slate-400 uppercase font-semibold">Net SARS Position</div>
-                <div className={`text-xs font-bold font-mono tabular-nums ${liveSnapshot.netTaxLiabilityOrRefund > 0 ? 'text-amber-400' : 'text-emerald-400'}`}>
-                  {formatZAR(liveSnapshot.netTaxLiabilityOrRefund)}
-                </div>
-              </div>
+            {/* Test Donation Amount (Sandbox Section 18A Reference) */}
+            <div
+              id="header-test-donation-amount"
+              className="bg-slate-900/80 border border-white/10 rounded-xl px-3 py-1.5 flex items-center gap-1.5"
+            >
+              <span className="text-[11px] text-slate-300 font-semibold">Test Donation Amount:</span>
+              <span className="text-xs font-bold font-mono tabular-nums text-emerald-400">
+                R5,000
+              </span>
             </div>
 
             {/* Active User & Role Switcher */}
@@ -1450,11 +1464,13 @@ export default function App() {
               <span>SA Law {activeTaxRegime.fiscalYear} · VAT {Number(((activeTaxRegime.rules.vatRate ?? 0.15) * 100).toFixed(2))}%</span>
             </button>
 
-            {/* Persistent Upcoming Tax Deadlines Alert Bell */}
+            {/* Persistent Validation Tracker & Upcoming Tax Deadlines Alert Bell */}
             <TaxDeadlineAlertBell
               activeEntity={activeEntity}
               pendingApprovalsCount={pendingApprovalsCount}
+              unresolvedErrorsCount={unresolvedValidationErrorsCount}
               onNavigateTab={(tab) => handleTabChange(tab)}
+              onOpenValidationTracker={() => handleTabChange('backend_errors')}
               showBanner={showBanner}
               addAuditLog={addAuditLog}
             />
@@ -1916,7 +1932,7 @@ export default function App() {
       </nav>
 
       {/* 3. MAIN WORKSPACE CONTENT */}
-      <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 space-y-6">
+      <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 pb-20 sm:pb-24 space-y-6">
 
         {/* 0. PRODUCTION LAUNCH COCKPIT */}
         {activeTab === 'launch' && (
@@ -2603,6 +2619,8 @@ export default function App() {
               addAuditLog={addAuditLog}
               showBanner={showBanner}
               formatZAR={formatZAR}
+              errors={backendValidationErrors}
+              setErrors={setBackendValidationErrors}
             />
           </div>
         )}

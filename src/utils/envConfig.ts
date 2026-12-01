@@ -110,14 +110,12 @@ function getDefaultEnvSource(): Record<string, string | undefined> {
  */
 export function loadAppConfig(envSource: Record<string, string | undefined> = getDefaultEnvSource()): AppEnvConfig {
   // 1. Resolve TAX_ENV ('production' | 'sandbox' | 'development')
-  const fallbackNodeEnv =
-    envSource.NODE_ENV && envSource.NODE_ENV.toLowerCase().trim() === 'production'
-      ? 'production'
-      : 'sandbox';
-  const rawTaxEnv = (envSource.TAX_ENV || envSource.VITE_TAX_ENV || envSource.VITE_SARS_MODE || fallbackNodeEnv).toLowerCase().trim();
+  // Always default to 'sandbox' unless TAX_ENV / VITE_TAX_ENV / VITE_SARS_MODE explicitly selects production.
+  // Never promote NODE_ENV=production (Vite build / Vercel runtime default) to live SARS eFiling traffic.
+  const rawTaxEnv = (envSource.TAX_ENV || envSource.VITE_TAX_ENV || envSource.VITE_SARS_MODE || 'sandbox').toLowerCase().trim();
   const taxEnv: 'production' | 'sandbox' | 'development' = 
     rawTaxEnv === 'production' ? 'production' :
-    rawTaxEnv === 'sandbox' ? 'sandbox' : 'development';
+    rawTaxEnv === 'development' ? 'development' : 'sandbox';
 
   // 2. Resolve SARS_SIMULATION vs SARS_API_KEY
   // If SARS_SIMULATION was duplicated with a key or token string instead of boolean:
@@ -136,7 +134,7 @@ export function loadAppConfig(envSource: Record<string, string | undefined> = ge
       : undefined
   );
 
-  const sarsSimulation = taxEnv === 'sandbox' ? true : isSimulationBoolean;
+  const sarsSimulation = taxEnv === 'production' ? isSimulationBoolean : true;
 
   // 3. SARS Integration Endpoints (One canonical sandbox hostname: sandbox-sim.ilithafintech.local)
   const sarsApiEndpoint = (envSource.SARS_API_ENDPOINT || (
