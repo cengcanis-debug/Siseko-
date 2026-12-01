@@ -8,6 +8,7 @@
 import {
   SANDBOX_DRAFT_DISCLAIMER,
   SANDBOX_EXPORT_FOOTER,
+  SANDBOX_EXPORT_HEADER_LINES,
   SANDBOX_FILE_PREFIX,
   SANDBOX_SIMULATION_BADGE,
   SANDBOX_SYSTEM_SIM_DISCLAIMER,
@@ -100,19 +101,30 @@ export function downloadBlobFile(
     if (typeof content === 'string') {
       const lowerMime = mimeType.toLowerCase();
       const lowerName = finalFilename.toLowerCase();
-      const isTextOrCsv =
-        (lowerMime.includes('text/plain') || lowerMime.includes('text/csv')) &&
-        !lowerName.endsWith('.json') &&
-        !lowerName.endsWith('.pem');
+      const isExcludedBinaryOrKey =
+        lowerName.endsWith('.pem') ||
+        lowerName.endsWith('.ts') ||
+        lowerName.endsWith('.tsx');
+      const isTextCsvOrJson =
+        !isExcludedBinaryOrKey &&
+        (lowerMime.includes('text/plain') ||
+          lowerMime.includes('text/csv') ||
+          lowerMime.includes('application/json') ||
+          /\.(csv|txt|json|ics)$/i.test(lowerName));
 
-      if (isTextOrCsv) {
+      if (isTextCsvOrJson) {
         let updatedText = redactSandboxTextIdentifiers(content, true);
-        if (!updatedText.includes(SANDBOX_SIMULATION_BADGE)) {
-          const headerLine = lowerMime.includes('csv')
-            ? `# ${SANDBOX_SIMULATION_BADGE}`
-            : SANDBOX_SIMULATION_BADGE;
-          updatedText = `${headerLine}\n${updatedText}`;
+        const exactHeaderBlock = SANDBOX_EXPORT_HEADER_LINES.join('\n');
+        const normalizedStart = updatedText.replace(/\r\n/g, '\n');
+
+        if (!normalizedStart.startsWith(exactHeaderBlock)) {
+          const strippedFirstLine = normalizedStart.replace(
+            /^#?\s*SANDBOX SIMULATION - NOT LODGED WITH SARS\n?/,
+            ''
+          );
+          updatedText = `${exactHeaderBlock}\n${strippedFirstLine}`;
         }
+
         if (!updatedText.includes(SANDBOX_EXPORT_FOOTER)) {
           const footerLine = lowerMime.includes('csv')
             ? `# ${SANDBOX_EXPORT_FOOTER}`

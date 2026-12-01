@@ -86,6 +86,17 @@ export const ProductionLaunchCockpit: React.FC<ProductionLaunchCockpitProps> = (
 
   const launchPillars = [
     {
+      id: 'unified_8_views',
+      title: '6-Tx → 8 Statutory Views Engine',
+      category: 'Single Source Lens',
+      description: 'Derive VAT201, EMP201/501, IRP6, IT14, Trial Balance, SARS Audit Letter, Fintech Rails, and POPIA Masking from the same 6 transactions.',
+      icon: Activity,
+      color: 'cyan',
+      actionLabel: 'Open 8-View Matrix',
+      stat: 'Anglo · Dell · Allan Gray · Vodacom · Uber · Woolworths',
+      badge: 'Unified Ledger'
+    },
+    {
       id: 'overview',
       title: 'General Tax Ledger & Internal Register',
       category: 'Core Compliance',

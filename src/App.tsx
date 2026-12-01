@@ -125,6 +125,8 @@ import {
   SANDBOX_DRAFT_DISCLAIMER,
   SANDBOX_EXPORT_FOOTER,
   SANDBOX_MASKED_BADGE,
+  SANDBOX_PDF_PAGE_FOOTER,
+  SANDBOX_PERMANENT_TOP_BANNER,
   SANDBOX_SIMULATION_BADGE,
   SANDBOX_SYSTEM_SIM_DISCLAIMER,
   isSandboxEnvironment
@@ -138,10 +140,13 @@ import {
   TaxRegimeFieldDiff,
 } from './utils/taxRegimeSync';
 import { fetchCurrentTaxRegime } from './services/api';
+import { UnifiedEightViewsHub } from './components/UnifiedEightViewsHub';
+import { EightViewKey } from './utils/unifiedEightViews';
 
 type NavTab =
   | 'launch'
   | 'overview'
+  | 'unified_8_views'
   | 'multi_entity_access'
   | 'ai_assistant'
   | 'emp501_reconciliation'
@@ -494,6 +499,12 @@ export default function App() {
   };
 
   const [activeTab, setActiveTab] = useState<NavTab>(getInitialTab);
+  const [eightViewFocus, setEightViewFocus] = useState<EightViewKey | 'matrix'>('vat');
+
+  const openEightView = (view: EightViewKey | 'matrix') => {
+    setEightViewFocus(view);
+    handleTabChange('unified_8_views');
+  };
 
   const handleTabChange = (tab: NavTab) => {
     setActiveTab(tab);
@@ -1294,22 +1305,24 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#070b13] text-slate-100 font-sans antialiased flex flex-col" id="app-root">
       
-      {/* GLOBAL SANDBOX SIMULATION COMPLIANCE BAR (EVERY SCREEN) */}
-      {isSandboxEnvironment() && (
-        <div
-          id="global-sandbox-simulation-banner"
-          className="bg-amber-500/15 border-b border-amber-500/40 px-4 py-1.5 text-center text-[11px] font-mono font-bold text-amber-200 flex flex-wrap items-center justify-center gap-3 z-50"
-        >
-          <span className="text-amber-300 tracking-wider">{SANDBOX_SIMULATION_BADGE}</span>
-          <span className="text-white/40">|</span>
-          <span className="text-cyan-200">{SANDBOX_MASKED_BADGE}</span>
-          <span className="text-white/40 hidden md:inline">|</span>
-          <span className="text-slate-300 hidden md:inline">Simulated / Draft • {SANDBOX_SYSTEM_SIM_DISCLAIMER}</span>
-        </div>
-      )}
+      {/* PERMANENT GLOBAL SANDBOX SIMULATION BANNER (EVERY SCREEN, MOBILE & OVER ALL MODALS) */}
+      <div
+        id="global-sandbox-simulation-banner"
+        role="status"
+        aria-live="polite"
+        className="fixed top-0 left-0 right-0 z-[100] w-full bg-yellow-400 text-black border-b-2 border-black/30 px-2 sm:px-4 py-1.5 text-center text-[10px] sm:text-xs font-mono font-extrabold tracking-wide shadow-md leading-tight"
+      >
+        {SANDBOX_PERMANENT_TOP_BANNER}
+      </div>
+      <div
+        aria-hidden="true"
+        className="w-full px-2 sm:px-4 py-1.5 text-center text-[10px] sm:text-xs font-mono font-extrabold tracking-wide leading-tight opacity-0 pointer-events-none select-none print:hidden"
+      >
+        {SANDBOX_PERMANENT_TOP_BANNER}
+      </div>
 
       {/* 1. TOP STATUTORY & SESSION HEADER */}
-      <header className="border-b border-white/10 bg-[#0B0F19]/90 backdrop-blur sticky top-0 z-40 px-4 py-3">
+      <header className="border-b border-white/10 bg-[#0B0F19]/90 backdrop-blur sticky top-10 md:top-7 z-40 px-4 py-3 print:hidden">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
           
           {/* Brand Identity & Internal Compliance Tracker */}
@@ -1486,6 +1499,19 @@ export default function App() {
           >
             <TrendingUp className="w-3.5 h-3.5" />
             <span>Cockpit</span>
+          </button>
+
+          <button
+            onClick={() => handleTabChange('unified_8_views')}
+            className={`px-3 py-1.5 rounded-lg font-medium transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              activeTab === 'unified_8_views'
+                ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/50 shadow-sm font-bold'
+                : 'text-slate-400 hover:text-white hover:bg-white/5'
+            }`}
+            id="nav-unified-8-views-btn"
+          >
+            <Layers className="w-3.5 h-3.5 text-cyan-400" />
+            <span>6-Tx → 8 Views</span>
           </button>
 
           <button
@@ -2058,6 +2084,51 @@ export default function App() {
               </button>
             </div>
 
+            {/* Unified 6 Transactions -> 8 Statutory Views Strip */}
+            <div className="bg-[#0D1527] border border-white/10 rounded-xl p-5 space-y-3" id="overview-eight-views-hub">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-white">
+                    Same 6 Transactions (Anglo, Dell, Allan Gray, Vodacom, Uber, Woolworths) → 8 Statutory Views
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    Inspect how the single transaction ledger feeds every South African tax, accounting, fintech, and POPIA view.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => openEightView('matrix')}
+                  className="px-3 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-200 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                  id="overview-open-all-8-matrix-btn"
+                >
+                  Open All 8 Views Matrix →
+                </button>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {[
+                  { key: 'vat' as const, label: 'VAT View (VAT201)', hint: 'Output 15% & Input S17' },
+                  { key: 'payroll' as const, label: 'Payroll View (EMP201 / EMP501)', hint: 'PAYE, ETI & S11F RA' },
+                  { key: 'provisional' as const, label: 'Provisional Tax View (IRP6)', hint: 'Taxable Income & Estimates' },
+                  { key: 'company_tax' as const, label: 'Company Tax View (IT14)', hint: '27% Corp / S12E Bridge' },
+                  { key: 'bookkeeping' as const, label: 'Bookkeeping View (Trial Balance)', hint: 'Balanced Debits = Credits' },
+                  { key: 'audit' as const, label: 'Audit View (SARS Letter)', hint: 'Rule 7 & S23 Shield' },
+                  { key: 'fintech' as const, label: 'Fintech View (Crypto / Platform)', hint: 'Bank Rails & CARF' },
+                  { key: 'popia' as const, label: 'POPIA View (Masking)', hint: 'POPIA S19 Redaction' },
+                ].map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => openEightView(item.key)}
+                    className="text-left p-3 rounded-lg bg-[#070b13] hover:bg-slate-900 border border-white/10 hover:border-cyan-400/40 transition-colors cursor-pointer"
+                    id={`overview-8v-card-${item.key}`}
+                  >
+                    <div className="text-xs font-semibold text-white">{item.label}</div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">{item.hint}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
             {/* Visuals & Interactive Graphs */}
             <div className="bg-[#0D1527] border border-white/10 rounded-3xl p-5">
               <TaxVisuals
@@ -2112,6 +2183,23 @@ export default function App() {
             </div>
 
           </div>
+        )}
+
+        {/* UNIFIED 6 TRANSACTIONS -> 8 STATUTORY VIEWS HUB */}
+        {activeTab === 'unified_8_views' && (
+          <UnifiedEightViewsHub
+            key={`${activeEntity.id}-${eightViewFocus}`}
+            transactions={transactions}
+            profile={profile}
+            taxRules={activeTaxRegime.rules}
+            currentUserRole={currentUserRole}
+            checkPermission={checkPermission}
+            addAuditLog={addAuditLog}
+            showBanner={showBanner}
+            onNavigateTab={(tabKey) => handleTabChange(tabKey as NavTab)}
+            onOpenPopiaModal={() => setIsPopiaModalOpen(true)}
+            initialView={eightViewFocus}
+          />
         )}
 
         {/* AI-POWERED SOUTH AFRICAN TAX COMPLIANCE CHATBOT ASSISTANT */}
@@ -2722,6 +2810,14 @@ export default function App() {
           liveNetLiability={liveSnapshot.netTaxLiabilityOrRefund}
         />
       )}
+
+      {/* 8. PERMANENT SANDBOX PDF FOOTER ON EVERY PRINTED PAGE */}
+      <div
+        id="global-sandbox-pdf-footer"
+        className="hidden print:flex fixed bottom-0 left-0 right-0 z-[100] w-full bg-yellow-400 text-black border-t-2 border-black px-4 py-1.5 justify-center text-center text-[10px] font-mono font-extrabold"
+      >
+        {SANDBOX_PDF_PAGE_FOOTER}
+      </div>
 
     </div>
   );

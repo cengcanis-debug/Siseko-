@@ -4,6 +4,7 @@ import { TaxTransaction, InvoiceRecord, UserTaxProfile, TaxCycleSnapshot } from 
 import { formatZAR, generateLiveTaxSnapshot } from '../utils/taxCalculations';
 import {
   SANDBOX_DRAFT_DISCLAIMER,
+  SANDBOX_PDF_PAGE_FOOTER,
   SANDBOX_SIMULATION_BADGE,
   SANDBOX_SYSTEM_SIM_DISCLAIMER,
   isSandboxEnvironment
@@ -533,9 +534,9 @@ export default function TaxReportPDF({ transactions, invoices, profile, snapshot
           <p className="text-[8px] text-white/60 leading-relaxed">
             {SANDBOX_DRAFT_DISCLAIMER}. Statutory references (Income Tax Act No. 58 of 1962 Section 11(a), 12BA, 11F) reflect simulated estimates only for sandbox review.
           </p>
-          <div className="flex justify-between items-center text-[7.5px] text-white/40 pt-1 border-t border-white/5">
-            <span>{SANDBOX_SIMULATION_BADGE}</span>
-            <span>File Name Prefix: SANDBOX_ONLY_</span>
+          <div className="flex justify-between items-center text-[8px] text-amber-300 font-bold pt-1 border-t border-white/10">
+            <span>{SANDBOX_PDF_PAGE_FOOTER}</span>
+            <span className="text-white/50">File Name Prefix: SANDBOX_ONLY_</span>
           </div>
         </div>
 

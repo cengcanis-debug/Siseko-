@@ -17,6 +17,7 @@ import {
   SANDBOX_SIMULATION_BADGE,
   SANDBOX_DRAFT_DISCLAIMER,
   SANDBOX_SYSTEM_SIM_DISCLAIMER,
+  SANDBOX_EXPORT_HEADER_LINES,
   SANDBOX_EXPORT_FOOTER,
   SANDBOX_SUPPORT_EMAIL,
 } from './src/utils/envConfig';
@@ -2067,9 +2068,14 @@ app.post('/api/sars/export-csv', publicDataRateLimiter, (req, res) => {
     if (!trips || !Array.isArray(trips) || !summary) {
       return res.status(400).json({ error: 'Valid trips array and summary are required' });
     }
-    const csvContent = generateSARSLogbookCSV(trips, summary);
-    res.setHeader('Content-Type', 'text/csv');
-    res.setHeader('Content-Disposition', 'attachment; filename="SARS_Travel_Logbook_2026_2027.csv"');
+    const rawCsv = generateSARSLogbookCSV(trips, summary);
+    const isSandbox = !IS_PRODUCTION_MODE;
+    const csvContent = isSandbox
+      ? `${SANDBOX_EXPORT_HEADER_LINES.join('\n')}\n${rawCsv.trimEnd()}\n# ${SANDBOX_EXPORT_FOOTER}\n`
+      : rawCsv;
+    const downloadFilename = `${isSandbox ? 'SANDBOX_ONLY_' : ''}SARS_Travel_Logbook_2026_2027.csv`;
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${downloadFilename}"`);
     res.send(csvContent);
   } catch (err: any) {
     console.error('CSV export failed:', err);
@@ -4244,7 +4250,7 @@ app.get('/api/v1/audit/export/download', (req, res) => {
   const sha256Digest = crypto.createHash('sha256').update(`${token}-${timestamp}`).digest('hex');
 
   const auditDossierContent = [
-    ...(isSandbox ? [`# ${SANDBOX_SIMULATION_BADGE}`, `# ${SANDBOX_DRAFT_DISCLAIMER}`] : []),
+    ...(isSandbox ? [...SANDBOX_EXPORT_HEADER_LINES, `# ${SANDBOX_DRAFT_DISCLAIMER}`] : []),
     '# =====================================================================',
     '# REPUBLIC OF SOUTH AFRICA - TAX ADMINISTRATION ACT NO. 28 OF 2011',
     '# TAA RULE 7 ADR1 OBJECTION & BRS AUDIT DOSSIER EXPORT (SIMULATED / DRAFT)',

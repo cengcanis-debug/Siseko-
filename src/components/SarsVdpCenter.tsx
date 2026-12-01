@@ -35,7 +35,7 @@ import {
 import { formatZAR } from '../utils/taxCalculations';
 import { downloadBlobFile } from '../utils/systemBridge';
 import { maskCompanyTaxRef } from '../utils/popiaMasking';
-import { isSandboxEnvironment, SANDBOX_SIMULATION_BADGE, SANDBOX_DRAFT_DISCLAIMER, SANDBOX_SYSTEM_SIM_DISCLAIMER, SANDBOX_EXPORT_FOOTER } from '../utils/envConfig';
+import { isSandboxEnvironment, SANDBOX_SIMULATION_BADGE, SANDBOX_DRAFT_DISCLAIMER, SANDBOX_SYSTEM_SIM_DISCLAIMER, SANDBOX_EXPORT_FOOTER, SANDBOX_MODAL_WARNING } from '../utils/envConfig';
 
 interface SarsVdpCenterProps {
   profile: UserTaxProfile;
@@ -786,6 +786,11 @@ export const SarsVdpCenter: React.FC<SarsVdpCenterProps> = ({
                   </div>
                 </div>
               </div>
+            </div>
+
+            <div className="bg-amber-950/40 border border-amber-500/40 rounded-xl p-2.5 text-xs font-bold text-amber-300 flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>{SANDBOX_MODAL_WARNING}</span>
             </div>
 
             <div className="flex items-center justify-between pt-3 border-t border-white/10">

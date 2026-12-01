@@ -81,3 +81,14 @@
   background: rgba(255, 255, 255, 0.25);
 }
 
+@page {
+  margin: 14mm 12mm 18mm 12mm;
+}
+
+@media print {
+  body {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+}
+
