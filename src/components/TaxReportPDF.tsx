@@ -9,7 +9,7 @@ import {
   SANDBOX_SYSTEM_SIM_DISCLAIMER,
   isSandboxEnvironment
 } from '../utils/envConfig';
-import { maskVatNumber } from '../utils/popiaMasking';
+import { maskVatNumber, maskName } from '../lib/poipaMask';
 
 interface TaxReportPDFProps {
   transactions: TaxTransaction[];
@@ -334,7 +334,7 @@ export default function TaxReportPDF({ transactions, invoices, profile, snapshot
             <span className="text-[9px] uppercase tracking-wider text-white/40 block font-bold">Registered Taxpayer</span>
             <div className="flex items-center gap-1.5 text-xs font-bold text-white">
               <User className="w-3.5 h-3.5 text-emerald-400" />
-              <span>{profile.name}</span>
+              <span>{maskName(profile.name)}</span>
             </div>
           </div>
           <div className="space-y-1">
@@ -348,7 +348,7 @@ export default function TaxReportPDF({ transactions, invoices, profile, snapshot
             <span className="text-[9px] uppercase tracking-wider text-white/40 block font-bold">VAT Status</span>
             <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-400">
               <ShieldCheck className="w-3.5 h-3.5" />
-              <span>{profile.vatRegistered ? `Registered (VAT ${maskVatNumber(profile.vatNumber, isSandboxEnvironment())})` : 'Not Registered'}</span>
+              <span>{profile.vatRegistered ? `Registered (VAT ${maskVatNumber(profile.vatNumber, false)})` : 'Not Registered'}</span>
             </div>
           </div>
           <div className="space-y-1">

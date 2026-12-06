@@ -5,6 +5,7 @@ import {
   UserTaxProfile,
   TaxTransaction
 } from '../types';
+import { maskSarsTaxNumber } from '../../lib/poipaMask';
 
 /**
  * SARS Auto-Assessment Engine
@@ -37,8 +38,8 @@ export function buildSimulatedAutoAssessment(
     {
       id: 'FEED-IT3B-002',
       sourceType: 'IT3B_INTEREST',
-      providerName: 'First National Bank (FNB Business & Wealth)',
-      referenceNumber: 'IT3B-FNB-992140',
+      providerName: 'Capitec Bank (****5013)',
+      referenceNumber: 'IT3B-CAP-5013',
       grossAmountZAR: 34500.00,
       taxDeductedZAR: 0.00,
       sarsCaptured: true,
@@ -166,7 +167,7 @@ export function buildSimulatedAutoAssessment(
     statutoryDeadlineDate: '2026-10-23',
     businessDaysRemaining: 38, // 38 business days left to edit return
     taxpayerName: profile.name || 'Ilitha Fintech Operations (Pty) Ltd',
-    taxReferenceNumber: profile.sarsTaxNumber || '9304318273',
+    taxReferenceNumber: maskSarsTaxNumber(profile.sarsTaxNumber || 'TAX-TOK-8273', false),
     status: 'PENDING_TAXPAYER_REVIEW',
     thirdPartyFeeds,
     sarsGrossIncomeZAR: sarsGross,

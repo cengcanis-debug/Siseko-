@@ -32,7 +32,7 @@ import {
 import { UserTaxProfile, RoleType } from '../types';
 import { formatZAR } from '../utils/taxCalculations';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
-import { maskCompanyTaxRef } from '../utils/popiaMasking';
+import { maskName, maskSarsTaxNumber, redactPiiInText } from '../lib/poipaMask';
 import { isSandboxEnvironment, SANDBOX_SIMULATION_BADGE, SANDBOX_DRAFT_DISCLAIMER, SANDBOX_SYSTEM_SIM_DISCLAIMER, SANDBOX_EXPORT_FOOTER } from '../utils/envConfig';
 import { PenaltyCalculator } from './PenaltyCalculator';
 
@@ -252,8 +252,8 @@ export const StatutoryEnhancementsHub: React.FC<StatutoryEnhancementsHubProps> =
     const isSandbox = isSandboxEnvironment();
     const timestamp = new Date().toISOString();
     const submissionRef = generateSubmissionRef('SIM-STATUTORY');
-    const companyName = profile?.name || 'Ilitha Fintech Operations (Pty) Ltd';
-    const taxNumber = maskCompanyTaxRef(profile?.sarsTaxNumber || '9304318273', isSandbox);
+    const companyName = maskName(profile?.name || 'Entity Profile');
+    const taxNumber = maskSarsTaxNumber(profile?.sarsTaxNumber || 'TAX-TOK-8273', false);
 
     const headers = [
       ...(isSandbox ? [`# ${SANDBOX_SIMULATION_BADGE}`, `# ${SANDBOX_DRAFT_DISCLAIMER}`] : []),
@@ -284,7 +284,7 @@ export const StatutoryEnhancementsHub: React.FC<StatutoryEnhancementsHubProps> =
       `"Section 19 & Par 12A (Debt Compromise)",${isDebtReductionActive ? '"SIMULATED"' : '"INACTIVE"'},${debtReductionAmount},${baseCostReduction},${taxableRecoupmentOrGain},"${hasDebtAgreement ? 'Simulated Compromise Model (Requires Signed Agreement)' : 'Agreement Pending'}"`
     ];
 
-    const csvContent = [...headers, ...rows, ...(isSandbox ? ['', `# ${SANDBOX_EXPORT_FOOTER}`] : [])].join('\n');
+    const csvContent = redactPiiInText([...headers, ...rows, ...(isSandbox ? ['', `# ${SANDBOX_EXPORT_FOOTER}`] : [])].join('\n'));
     downloadBlobFile(
       `${isSandbox ? 'SANDBOX_ONLY_' : ''}Statutory_Incentives_Draft_${submissionRef}.csv`,
       csvContent,

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { TransactionPreAuditResult, TaxTransaction, RoleType } from '../types';
 import { formatZAR } from '../utils/taxCalculations';
+import { calculatePreAuditDefenseMetrics } from '../utils/sarsPreAuditEngine';
 
 interface ImmediatePreAuditModalProps {
   auditResult: TransactionPreAuditResult | null;
@@ -25,6 +26,7 @@ interface ImmediatePreAuditModalProps {
   onConfirmAddToLedger: (adjustedTx?: Partial<TaxTransaction>) => void;
   currentUserRole: RoleType;
   showBanner: (msg: string) => void;
+  taxableIncomeZAR?: number;
   onInitiateVdp?: (tx: Partial<TaxTransaction>, auditResult: TransactionPreAuditResult) => void;
 }
 
@@ -36,46 +38,38 @@ export const ImmediatePreAuditModal: React.FC<ImmediatePreAuditModalProps> = ({
   onConfirmAddToLedger,
   currentUserRole,
   showBanner,
+  taxableIncomeZAR = 0,
   onInitiateVdp
 }) => {
   if (!isOpen || !auditResult || !transaction) return null;
 
-  const getRiskBadge = (risk: string) => {
-    switch (risk) {
-      case 'CRITICAL_DISALLOWANCE':
-        return {
-          bg: 'bg-rose-500/20 text-rose-300 border-rose-500/40',
-          label: 'CRITICAL SARS DISALLOWANCE RISK',
-          icon: ShieldAlert
-        };
-      case 'HIGH_EXPOSURE':
-        return {
-          bg: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
-          label: 'HIGH AUDIT EXPOSURE',
-          icon: AlertTriangle
-        };
-      case 'MEDIUM_RISK':
-        return {
-          bg: 'bg-yellow-500/20 text-yellow-300 border-yellow-500/40',
-          label: 'MEDIUM AUDIT SCRUTINY',
-          icon: AlertTriangle
-        };
-      case 'LOW_RISK':
-        return {
-          bg: 'bg-blue-500/20 text-blue-300 border-blue-500/40',
-          label: 'LOW AUDIT RISK',
-          icon: CheckCircle2
-        };
-      default:
-        return {
-          bg: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
-          label: 'AUDIT-DEFENSIBLE & COMPLIANT',
-          icon: ShieldCheck
-        };
-    }
-  };
+  const defenseMetrics = calculatePreAuditDefenseMetrics(
+    auditResult.totalPotentialSarsExposureZAR,
+    taxableIncomeZAR,
+    auditResult.defenseScore
+  );
 
-  const badge = getRiskBadge(auditResult.overallRisk);
+  const badge = !defenseMetrics.canCommitToLedger
+    ? {
+        bg: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
+        label: defenseMetrics.label,
+        icon: AlertTriangle
+      }
+    : defenseMetrics.label === 'AT RISK'
+    ? {
+        bg:
+          auditResult.overallRisk === 'CRITICAL_DISALLOWANCE' || auditResult.overallRisk === 'HIGH_EXPOSURE'
+            ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+            : 'bg-amber-500/20 text-amber-300 border-amber-500/40',
+        label: 'AT RISK',
+        icon: auditResult.overallRisk === 'CRITICAL_DISALLOWANCE' ? ShieldAlert : AlertTriangle
+      }
+    : {
+        bg: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
+        label: 'DEFENSIBLE & COMPLIANT',
+        icon: ShieldCheck
+      };
+
   const BadgeIcon = badge.icon;
 
   const handleApplyApportionment = () => {
@@ -112,11 +106,22 @@ export const ImmediatePreAuditModal: React.FC<ImmediatePreAuditModalProps> = ({
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className={`text-[10px] font-mono uppercase px-2.5 py-0.5 rounded-full font-bold border ${badge.bg}`}>
+                <span className={`text-[10px] font-mono uppercase px-2.5 py-0.5 rounded-full font-bold border ${badge.bg}`} id="preaudit-defense-status-label">
                   {badge.label}
                 </span>
-                <span className="text-[10px] font-mono text-slate-400">
-                  Risk Score: <strong className={auditResult.riskScore > 50 ? 'text-rose-400' : 'text-emerald-400'}>{auditResult.riskScore}/100</strong>
+                <span className="text-[10px] font-mono text-slate-400" id="preaudit-defense-score">
+                  Score:{' '}
+                  <strong
+                    className={
+                      defenseMetrics.label === 'DEFENSIBLE & COMPLIANT'
+                        ? 'text-emerald-400'
+                        : defenseMetrics.score === 0
+                        ? 'text-rose-400'
+                        : 'text-amber-400'
+                    }
+                  >
+                    {defenseMetrics.score}/100
+                  </strong>
                 </span>
               </div>
               <h3 className="text-base font-bold text-white leading-tight mt-1">
@@ -211,10 +216,12 @@ export const ImmediatePreAuditModal: React.FC<ImmediatePreAuditModalProps> = ({
 
               <div className="p-3 bg-rose-500/10 rounded-xl border border-rose-500/30">
                 <span className="text-[10px] text-rose-300 block font-mono font-bold">Total Worst-Case Exposure</span>
-                <span className="text-base font-mono font-black text-rose-300">
+                <span className="text-base font-mono font-black text-rose-300" id="preaudit-worst-case-exposure">
                   {formatZAR(auditResult.totalPotentialSarsExposureZAR)}
                 </span>
-                <span className="text-[9.5px] text-rose-400/80 block mt-0.5">Tax + Penalties + Interest</span>
+                <span className="text-[9.5px] text-rose-400/80 block mt-0.5">
+                  Tax + §222 + §89quat ({formatZAR(auditResult.estimated89quatInterestZAR)})
+                </span>
               </div>
             </div>
           </div>
@@ -338,55 +345,81 @@ export const ImmediatePreAuditModal: React.FC<ImmediatePreAuditModalProps> = ({
         </div>
 
         {/* MODAL FOOTER & ACTION BUTTONS */}
-        <div className="p-5 border-t border-white/10 bg-slate-900/95 sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] text-slate-400">Acting as:</span>
-            <span className="text-[11px] font-mono font-bold text-amber-300 bg-white/5 px-2 py-0.5 rounded border border-white/10">
-              {currentUserRole}
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Quick Mitigation 1: Apportion 80/20 */}
-            {auditResult.projectedDisallowedAmountZAR > 0 && (
-              <button
-                onClick={handleApplyApportionment}
-                className="px-3 py-2 rounded-xl bg-cyan-600/20 hover:bg-cyan-600/30 text-cyan-300 border border-cyan-500/30 text-xs font-semibold transition cursor-pointer"
-              >
-                Apply 80/20 Safe Split
-              </button>
-            )}
-
-            {/* Quick Mitigation 2: Mark Non-Deductible */}
-            {auditResult.overallRisk === 'CRITICAL_DISALLOWANCE' && (
-              <button
-                onClick={handleApplyNonDeductible}
-                className="px-3 py-2 rounded-xl bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border border-amber-500/30 text-xs font-semibold transition cursor-pointer"
-              >
-                Mark Non-Deductible (Zero Penalty)
-              </button>
-            )}
-
-            {/* Quick Mitigation 3: Proactive Voluntary Disclosure (VDP §227 - 0% Penalty & Criminal Immunity) */}
-            {auditResult.understatementPenaltyAmountZAR > 0 && onInitiateVdp && (
-              <button
-                onClick={() => onInitiateVdp(transaction, auditResult)}
-                className="px-3.5 py-2 rounded-xl bg-teal-600/20 hover:bg-teal-600/30 text-teal-300 border border-teal-500/40 text-xs font-bold transition cursor-pointer flex items-center gap-1.5 shadow-sm"
-                title="Proactively disclose oversight under TAA Chapter 16 Part B to eliminate understatement penalties and secure criminal immunity."
-              >
-                <ShieldCheck className="w-3.5 h-3.5 text-teal-400" />
-                <span>Proactive Disclosure (VDP §227 - 0% Penalty)</span>
-              </button>
-            )}
-
-            {/* Commit to ledger as is */}
-            <button
-              onClick={() => onConfirmAddToLedger()}
-              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-lg shadow-emerald-600/20 transition cursor-pointer flex items-center gap-1.5"
+        <div className="p-5 border-t border-white/10 bg-slate-900/95 sticky bottom-0 z-10 space-y-3">
+          {!defenseMetrics.canCommitToLedger && defenseMetrics.warningMessage && (
+            <div
+              id="preaudit-score-not-calculated-warning"
+              role="alert"
+              className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-200 text-xs font-semibold flex items-center gap-2"
             >
-              <CheckCircle2 className="w-4 h-4" />
-              <span>Confirm & Commit to Ledger</span>
-            </button>
+              <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+              <span>{defenseMetrics.warningMessage}</span>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] text-slate-400">Acting as:</span>
+              <span className="text-[11px] font-mono font-bold text-amber-300 bg-white/5 px-2 py-0.5 rounded border border-white/10">
+                {currentUserRole}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Quick Mitigation 1: Apportion 80/20 */}
+              {auditResult.projectedDisallowedAmountZAR > 0 && (
+                <button
+                  onClick={handleApplyApportionment}
+                  className="px-3 py-2 rounded-xl bg-cyan-600/20 hover:bg-cyan-600/30 text-cyan-300 border border-cyan-500/30 text-xs font-semibold transition cursor-pointer"
+                >
+                  Apply 80/20 Safe Split
+                </button>
+              )}
+
+              {/* Quick Mitigation 2: Mark Non-Deductible */}
+              {auditResult.overallRisk === 'CRITICAL_DISALLOWANCE' && (
+                <button
+                  onClick={handleApplyNonDeductible}
+                  className="px-3 py-2 rounded-xl bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border border-amber-500/30 text-xs font-semibold transition cursor-pointer"
+                >
+                  Mark Non-Deductible (Zero Penalty)
+                </button>
+              )}
+
+              {/* Quick Mitigation 3: Proactive Voluntary Disclosure (VDP §227 - 0% Penalty & Criminal Immunity) */}
+              {auditResult.understatementPenaltyAmountZAR > 0 && onInitiateVdp && (
+                <button
+                  onClick={() => onInitiateVdp(transaction, auditResult)}
+                  className="px-3.5 py-2 rounded-xl bg-teal-600/20 hover:bg-teal-600/30 text-teal-300 border border-teal-500/40 text-xs font-bold transition cursor-pointer flex items-center gap-1.5 shadow-sm"
+                  title="Proactively disclose oversight under TAA Chapter 16 Part B to eliminate understatement penalties and secure criminal immunity."
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 text-teal-400" />
+                  <span>Proactive Disclosure (VDP §227 - 0% Penalty)</span>
+                </button>
+              )}
+
+              {/* Commit to ledger as is */}
+              <button
+                type="button"
+                id="confirm-commit-ledger-btn"
+                disabled={!defenseMetrics.canCommitToLedger}
+                onClick={() => {
+                  if (!defenseMetrics.canCommitToLedger) {
+                    showBanner(defenseMetrics.warningMessage || 'Score not calculated — cannot commit');
+                    return;
+                  }
+                  onConfirmAddToLedger();
+                }}
+                className={`px-4 py-2 rounded-xl font-bold text-xs flex items-center gap-1.5 transition ${
+                  defenseMetrics.canCommitToLedger
+                    ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/20 cursor-pointer'
+                    : 'bg-slate-800 text-slate-500 border border-white/10 cursor-not-allowed opacity-60'
+                }`}
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>Confirm & Commit to Ledger</span>
+              </button>
+            </div>
           </div>
         </div>
 

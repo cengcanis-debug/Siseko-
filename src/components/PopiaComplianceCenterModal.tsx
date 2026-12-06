@@ -30,6 +30,11 @@ import {
   sanitizeSandboxEmail,
   maskCompanyAddress
 } from '../utils/popiaMasking';
+import {
+  formatSafeLog,
+  redactPiiInText,
+  verifyUnmaskedAccess
+} from '../lib/poipaMask';
 import { SANDBOX_MASKED_BADGE, SANDBOX_SUPPORT_EMAIL, isSandboxEnvironment } from '../utils/envConfig';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
 
@@ -57,6 +62,9 @@ export const PopiaComplianceCenterModal: React.FC<PopiaComplianceCenterModalProp
   const [consentDate, setConsentDate] = useState<string>('2026-08-15 08:30:00 SAST');
   const [consentHash, setConsentHash] = useState<string>('sha256_9b84a1e901f4c398910bca7821940a019d45e0fa8892110cba48991209ff821a');
   const [isRevealed, setIsRevealed] = useState<boolean>(false);
+  const [legalPaywallAccepted, setLegalPaywallAccepted] = useState<boolean>(false);
+  const [unlockReason, setUnlockReason] = useState<string>('');
+  const [unlockError, setUnlockError] = useState<string | null>(null);
   const [isScrubbing, setIsScrubbing] = useState<boolean>(false);
   const [scrubReport, setScrubReport] = useState<{ scrubbedCount: number; timestamp: string } | null>(null);
 
@@ -69,18 +77,15 @@ export const PopiaComplianceCenterModal: React.FC<PopiaComplianceCenterModalProp
   const handleExecuteStorageScrub = async () => {
     setIsScrubbing(true);
     try {
-      // 1. Client-side storage scrub
       const clientReport = scrubClientStorage();
-      
-      // 2. Server-side storage scrub call
       try {
         await fetch('/api/popia/scrub', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-user-role': currentUserRole },
-          body: JSON.stringify({ initiatedBy: `${currentUserRole} (${profile.name})` })
+          body: JSON.stringify({ initiatedBy: `${currentUserRole} (${maskName(profile.name)})` })
         });
       } catch (err) {
-        console.warn('Server scrub API offline, client scrub succeeded:', err);
+        console.warn(formatSafeLog('POPIA_SCRUB_API_OFFLINE', err instanceof Error ? err.message : 'offline').formatted);
       }
 
       setScrubReport(clientReport);
@@ -104,16 +109,16 @@ export const PopiaComplianceCenterModal: React.FC<PopiaComplianceCenterModalProp
       generatedAt: new Date().toISOString(),
       responsibleParty: {
         legalName: 'Ilitha Fintech Operations (Pty) Ltd',
-        cipcRegistration: maskCipcNumber(profile.registrationNumber || '2026/707498/07', isSandbox),
-        taxReferenceNumber: maskCompanyTaxRef(profile.sarsTaxNumber || '9304318273', isSandbox),
-        supportEmail: isSandbox ? SANDBOX_SUPPORT_EMAIL : sanitizeSandboxEmail(profile.email, false),
-        informationOfficer: 'V Zenzile (Regulator Ref: IR-POPIA-ZA-2026-98124)'
+        cipcRegistration: maskCipcNumber(profile.registrationNumber || '••••/••••••/07', isSandbox),
+        taxReferenceNumber: maskCompanyTaxRef(profile.sarsTaxNumber || 'TAX-TOK-8273', isSandbox),
+        supportEmail: maskEmail(profile.email || SANDBOX_SUPPORT_EMAIL),
+        informationOfficer: `${maskName('V. Zenzile')} (Regulator Ref: IR-POPIA-ZA-2026-98124)`
       },
       dataSubject: {
-        accountHolder: profile.name,
-        maskedEmail: maskEmail(sanitizeSandboxEmail(profile.email || SANDBOX_SUPPORT_EMAIL, isSandbox)),
-        maskedIdNumber: maskSAId(profile.idNumber || '9001015000085'),
-        maskedTaxReference: maskSarsTaxNumber(profile.sarsTaxNumber || '9304318273'),
+        dataSubjectRepresentative: maskName(profile.name),
+        maskedEmail: maskEmail(profile.email || SANDBOX_SUPPORT_EMAIL),
+        maskedIdNumber: maskSAId(profile.idNumber || 'TOK_RSA_ID_XXXXXX_XXX_085'),
+        maskedTaxReference: maskSarsTaxNumber(profile.sarsTaxNumber || 'TAX-TOK-8273'),
         entityType: profile.entityType,
         vatVendor: profile.vatRegistered ? 'Yes (15%)' : 'No'
       },
@@ -131,11 +136,11 @@ export const PopiaComplianceCenterModal: React.FC<PopiaComplianceCenterModalProp
 
     downloadBlobFile(
       `${isSandbox ? 'SANDBOX_ONLY_' : ''}POPIA_Section23_DSAR_Export_${dsarReference}.json`,
-      JSON.stringify(dsarData, null, 2),
+      redactPiiInText(JSON.stringify(dsarData, null, 2)),
       'application/json'
     );
     showBanner(`📥 Downloaded POPIA Section 23 Data Subject Access Request Dossier (${dsarReference})`);
-    addAuditLog('POPIA_DSAR_EXPORTED', `Exported full DSAR dossier under Section 23 by ${currentUserRole}. Ref: ${dsarReference}.`, 'info');
+    addAuditLog('POPIA_DSAR_EXPORTED', `Exported masked DSAR dossier under Section 23 by ${currentUserRole}. Ref: ${dsarReference}.`, 'info');
   };
 
   return (
@@ -240,7 +245,7 @@ export const PopiaComplianceCenterModal: React.FC<PopiaComplianceCenterModalProp
                   <span>Mandatory Statutory Notification under Section 18 of POPIA</span>
                 </div>
                 <p className="text-xs text-white/80 leading-relaxed">
-                  You are hereby informed that your personal information is collected and processed by <strong>Ilitha Fintech Operations (Pty) Ltd</strong> (CIPC: {maskCipcNumber(profile.registrationNumber || '2026/707498/07', isSandbox)}) strictly for lawful South African tax compliance calculations, SARS eFiling lodgements, and statutory audit readiness.
+                  You are hereby informed that your personal information is collected and processed by <strong>Ilitha Fintech Operations (Pty) Ltd</strong> (CIPC: {maskCipcNumber(profile.registrationNumber || '••••/••••••/07', isSandbox)}) strictly for lawful South African tax compliance calculations, SARS eFiling lodgements, and statutory audit readiness.
                 </p>
               </div>
 
@@ -249,8 +254,8 @@ export const PopiaComplianceCenterModal: React.FC<PopiaComplianceCenterModalProp
                   <span className="text-[10px] font-mono text-cyan-400 font-bold uppercase">1. Responsible Party & Information Officer</span>
                   <p className="text-slate-300">
                     <strong>Ilitha Fintech Operations (Pty) Ltd</strong><br />
-                    Information Officer: V Zenzile (Registered with Information Regulator Ref: IR-POPIA-ZA-2026-98124)<br />
-                    Office: {maskCompanyAddress('6787 Unique Homes, Mangaung, Bloemfontein 9301', isSandbox)} • Contact: {isSandbox ? SANDBOX_SUPPORT_EMAIL : sanitizeSandboxEmail(profile.email, false)}
+                    Information Officer: {maskName('V. Zenzile')} (Registered with Information Regulator Ref: IR-POPIA-ZA-2026-98124)<br />
+                    Office: {maskCompanyAddress(profile.address || 'Mangaung, Bloemfontein', isSandbox)} • Contact: {maskEmail(profile.email || SANDBOX_SUPPORT_EMAIL)}
                   </p>
                 </div>
 
@@ -271,7 +276,7 @@ export const PopiaComplianceCenterModal: React.FC<PopiaComplianceCenterModalProp
                 <div className="bg-black/30 p-4 rounded-xl border border-white/5 space-y-1.5">
                   <span className="text-[10px] font-mono text-purple-400 font-bold uppercase">4. Data Subject Rights & Regulator</span>
                   <p className="text-slate-300">
-                    You have the right to request access to and rectification of your personal data under Sections 23 and 24 of POPIA, or lodge a complaint with the Information Regulator at <em>complaints.IR@justice.gov.za</em>.
+                    You have the right to request access to and rectification of your personal data under Sections 23 and 24 of POPIA, or lodge a complaint with the Information Regulator ({maskEmail('c***@*****.gov.za')}).
                   </p>
                 </div>
               </div>
@@ -295,7 +300,7 @@ export const PopiaComplianceCenterModal: React.FC<PopiaComplianceCenterModalProp
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
                     <span className="text-slate-400 text-[11px] block">Data Subject</span>
-                    <span className="font-bold text-white">{profile.name}</span>
+                    <span className="font-bold text-white">{maskName(profile.name)}</span>
                   </div>
                   <div>
                     <span className="text-slate-400 text-[11px] block">Consent Timestamp</span>
@@ -320,7 +325,7 @@ export const PopiaComplianceCenterModal: React.FC<PopiaComplianceCenterModalProp
                       const now = new Date().toISOString();
                       setConsentDate(now);
                       showBanner('✅ Refreshed POPIA explicit consent timestamp!');
-                      addAuditLog('POPIA_CONSENT_RENEWED', `Consent reaffirmed by ${profile.name} (${currentUserRole}).`, 'info');
+                      addAuditLog('POPIA_CONSENT_RENEWED', `Consent reaffirmed by ${maskName(profile.name)} (${currentUserRole}).`, 'info');
                     }}
                     className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold text-xs transition cursor-pointer"
                   >
@@ -335,28 +340,42 @@ export const PopiaComplianceCenterModal: React.FC<PopiaComplianceCenterModalProp
           {activeTab === 'masking_inspector' && (
             <div className="space-y-4">
               <div className="bg-slate-900 border border-white/10 p-5 rounded-2xl space-y-4 text-xs">
-                <div className="flex justify-between items-center border-b border-white/10 pb-3">
+                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-white/10 pb-3">
                   <div>
                     <h4 className="font-bold text-white text-sm">POPIA Section 19 Data Minimization Inspector</h4>
                     <p className="text-slate-400 text-xs">
-                      Enforces non-disclosure of unencrypted PII across non-executive roles.
+                      Locked detail view: requires executive auth, LegalPaywall confirmation, and mandatory audit reason.
                     </p>
                   </div>
 
                   {canRevealPII ? (
                     <button
                       onClick={() => {
-                        setIsRevealed(!isRevealed);
-                        addAuditLog(
-                          isRevealed ? 'PII_MASKED' : 'PII_UNMASKED_TEMPORARY',
-                          `Temporary unmask toggle by ${currentUserRole}.`,
-                          'warn'
-                        );
+                        if (isRevealed) {
+                          setIsRevealed(false);
+                          setUnlockError(null);
+                          addAuditLog('PII_MASKED', `Locked detail view re-masked by ${currentUserRole}.`, 'info');
+                          return;
+                        }
+                        const gate = verifyUnmaskedAccess({
+                          isAuthenticated: true,
+                          legalPaywallAccepted,
+                          reason: unlockReason,
+                          actorRole: currentUserRole
+                        });
+                        if (!gate.authorized) {
+                          setUnlockError(gate.error || 'Access denied');
+                          return;
+                        }
+                        setUnlockError(null);
+                        setIsRevealed(true);
+                        const safe = formatSafeLog('LOCKED_DETAIL_VIEW_UNLOCKED', `${currentUserRole}:${unlockReason}`, maskName(profile.name));
+                        addAuditLog('PII_AUDIT_LAST4_UNLOCKED', safe.formatted, 'warn');
                       }}
                       className="px-3 py-1.5 bg-white/10 hover:bg-white/20 text-white rounded-xl font-bold flex items-center gap-1.5 cursor-pointer"
                     >
                       {isRevealed ? <EyeOff className="w-4 h-4 text-amber-400" /> : <Eye className="w-4 h-4 text-cyan-400" />}
-                      <span>{isRevealed ? 'Mask Records' : 'Reveal (Executive Audit)'}</span>
+                      <span>{isRevealed ? 'Lock & Mask Records' : 'Unlock Audit View (LegalPaywall)'}</span>
                     </button>
                   ) : (
                     <span className="text-[10px] font-mono text-rose-400 bg-rose-500/20 px-2 py-1 rounded">
@@ -365,25 +384,47 @@ export const PopiaComplianceCenterModal: React.FC<PopiaComplianceCenterModalProp
                   )}
                 </div>
 
+                {canRevealPII && !isRevealed && (
+                  <div className="p-3 rounded-xl bg-black/40 border border-amber-500/30 space-y-2">
+                    <label className="flex items-center gap-2 text-[11px] text-amber-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={legalPaywallAccepted}
+                        onChange={(e) => setLegalPaywallAccepted(e.target.checked)}
+                        className="accent-amber-500"
+                      />
+                      <span>I accept POPIA Section 19 LegalPaywall accountability & audit logging before unlocking last-4 audit fields.</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={unlockReason}
+                      onChange={(e) => setUnlockReason(e.target.value)}
+                      placeholder="Mandatory statutory audit reason (min 8 characters)..."
+                      className="w-full bg-slate-950 border border-white/15 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400"
+                    />
+                    {unlockError && <p className="text-[11px] text-rose-400 font-semibold">{unlockError}</p>}
+                  </div>
+                )}
+
                 <div className="space-y-2">
                   <div className="grid grid-cols-3 p-2.5 bg-white/5 rounded-xl font-mono text-[11px] text-slate-400">
                     <span>Field Name</span>
                     <span>Standard Masked (POPIA Safe)</span>
-                    <span>Role-Authorized Value</span>
+                    <span>Locked Audit Detail (Last-4 Audit)</span>
                   </div>
 
                   {[
-                    { field: 'Full Legal Name', masked: maskName(profile.name), raw: profile.name },
-                    { field: 'National ID Number', masked: maskSAId('9001015000085'), raw: isSandbox ? maskSAId('9001015000085') : '9001015000085' },
-                    { field: 'Primary Email', masked: maskEmail(SANDBOX_SUPPORT_EMAIL), raw: isSandbox ? SANDBOX_SUPPORT_EMAIL : sanitizeSandboxEmail(profile.email, false) },
-                    { field: 'SARS Tax Reference', masked: maskSarsTaxNumber(profile.sarsTaxNumber || '9304318273'), raw: maskCompanyTaxRef(profile.sarsTaxNumber || '9304318273', isSandbox) },
-                    { field: 'Primary Business Bank', masked: maskBankAccount('62849102849'), raw: isSandbox ? `${maskBankAccount('62849102849')} (FNB)` : '62849102849 (FNB)' }
+                    { field: 'Legal Representative', masked: maskName(profile.name), auditValue: maskName(profile.name, { lockedDetailAuthorized: isRevealed, authContext: { isAuthenticated: true, legalPaywallAccepted, reason: unlockReason } }) },
+                    { field: 'National ID Token', masked: maskSAId(profile.idNumber || 'TOK_RSA_ID_XXXXXX_XXX_085'), auditValue: maskSAId(profile.idNumber || 'TOK_RSA_ID_XXXXXX_XXX_085') },
+                    { field: 'Primary Email', masked: maskEmail(profile.email || SANDBOX_SUPPORT_EMAIL), auditValue: maskEmail(profile.email || SANDBOX_SUPPORT_EMAIL) },
+                    { field: 'SARS Tax Reference', masked: maskSarsTaxNumber(profile.sarsTaxNumber || 'TAX-TOK-8273', false), auditValue: maskSarsTaxNumber(profile.sarsTaxNumber || 'TAX-TOK-8273', true) },
+                    { field: 'Primary Business Bank', masked: maskBankAccount('BANK-TOK-5013', false), auditValue: `${maskBankAccount('BANK-TOK-5013', true)} · Capitec Bank` }
                   ].map((row, idx) => (
                     <div key={idx} className="grid grid-cols-3 p-3 bg-black/40 rounded-xl border border-white/5 items-center font-mono text-xs">
                       <span className="text-slate-300 font-sans">{row.field}</span>
                       <span className="text-emerald-400 font-bold">{row.masked}</span>
                       <span className={isRevealed ? 'text-amber-300 font-bold' : 'text-slate-600'}>
-                        {isRevealed ? row.raw : '••••••••••••'}
+                        {isRevealed ? row.auditValue : '••••••••••••'}
                       </span>
                     </div>
                   ))}

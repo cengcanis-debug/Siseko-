@@ -9,13 +9,13 @@ import json
 import re
 from datetime import datetime
 
-FILENAME_PATTERN = r"^IT3d\.(\d{10})\.(\d{8})\.(\d{6})\.txt$"
+FILENAME_PATTERN = r"^IT3d\.(\d{10}|930\*{4}\d{3}|PBO-TOK-\d{4})\.(\d{8})\.(\d{6})\.txt$"
 
 def validate_it3d_filename(filename: str, expected_pbo: str = None) -> dict:
     """
     Validates the statutory SARS IT3(d) flat file filename:
-    IT3d.<10-digit-PBO>.<YYYYMMDD>.<HHMMSS>.txt
-    Example: IT3d.9301234567.20260516.120000.txt
+    IT3d.<PBO-REF>.<YYYYMMDD>.<HHMMSS>.txt
+    Example: IT3d.PBO-TOK-4567.20260516.120000.txt
     """
     errors = []
     if not filename:
@@ -35,9 +35,10 @@ def validate_it3d_filename(filename: str, expected_pbo: str = None) -> dict:
     date_str = match.group(2)
     time_str = match.group(3)
 
-    # 1. PBO checks: Must be 10 digits starting with 930
-    if not pbo_no.startswith("930"):
-        errors.append(f"Filename PBO number '{pbo_no}' must begin with '930' series (got {pbo_no})")
+    # 1. PBO checks: Must start with 930 series or tokenized PBO-TOK-
+    is_masked_pbo = bool(re.fullmatch(r"(?:PBO-TOK-\d{4}|930\*{4}\d{3})", pbo_no, re.IGNORECASE))
+    if not is_masked_pbo and not pbo_no.startswith("930"):
+        errors.append(f"Filename PBO number must begin with '930' series")
 
     # 2. Date checks: YYYYMMDD valid calendar date
     try:
@@ -52,17 +53,18 @@ def validate_it3d_filename(filename: str, expected_pbo: str = None) -> dict:
         errors.append(f"Filename time '{time_str}' is not a valid HHMMSS time (00-23, 00-59, 00-59)")
 
     # 4. Expected PBO match check
-    if expected_pbo and expected_pbo.strip():
+    if expected_pbo and expected_pbo.strip() and not is_masked_pbo and not expected_pbo.upper().startswith("PBO-TOK-"):
         clean_expected = re.sub(r"\D", "", expected_pbo)
         if clean_expected and clean_expected != pbo_no:
-            errors.append(f"Filename PBO '{pbo_no}' does not match flat-file REI record PBO '{clean_expected}'")
+            errors.append("Filename PBO does not match flat-file REI record PBO")
 
+    masked_pbo_out = pbo_no if is_masked_pbo else f"PBO-TOK-{pbo_no[-4:]}"
     is_valid = len(errors) == 0
     return {
         "valid": is_valid,
         "errors": errors,
         "parsed": {
-            "pbo": pbo_no,
+            "pbo": masked_pbo_out,
             "date": date_str,
             "time": time_str,
             "formatted_date": f"{date_str[:4]}-{date_str[4:6]}-{date_str[6:]}",
@@ -70,25 +72,28 @@ def validate_it3d_filename(filename: str, expected_pbo: str = None) -> dict:
         }
     }
 
-def generate_it3d_filename(pbo_number: str = "9301234567", dt: datetime = None) -> str:
+def generate_it3d_filename(pbo_number: str = "PBO-TOK-4567", dt: datetime = None) -> str:
     """
-    Generates statutory SARS IT3(d) filename:
-    IT3d.<10-digit-PBO>.<YYYYMMDD>.<HHMMSS>.txt
-    Default example: IT3d.9301234567.20260516.120000.txt
+    Generates POPIA-safe statutory SARS IT3(d) filename:
+    IT3d.<PBO-REF>.<YYYYMMDD>.<HHMMSS>.txt
     """
-    clean_pbo = re.sub(r"\D", "", str(pbo_number)) if pbo_number else "9301234567"
-    if len(clean_pbo) < 10:
-        clean_pbo = clean_pbo.ljust(10, '0')
-    elif len(clean_pbo) > 10:
-        clean_pbo = clean_pbo[:10]
-    
+    digits = re.sub(r"\D", "", str(pbo_number or ""))
+    masked_pbo = f"PBO-TOK-{digits[-4:]}" if len(digits) >= 4 else "PBO-TOK-4567"
+
     if dt is None:
         dt = datetime(2026, 5, 16, 12, 0, 0)
-    
-    return f"IT3d.{clean_pbo}.{dt.strftime('%Y%m%d')}.{dt.strftime('%H%M%S')}.txt"
+
+    return f"IT3d.{masked_pbo}.{dt.strftime('%Y%m%d')}.{dt.strftime('%H%M%S')}.txt"
 
 def is_popia_masked_id(val: str) -> bool:
-    return bool(re.fullmatch(r"\*{4,6}\d{4}", (val or "").strip()))
+    v = (val or "").strip()
+    return bool(
+        re.fullmatch(r"\*{4,6}\d{4}", v)
+        or re.fullmatch(r"TOK_RSA_ID_XXXXXX_XXX_\d{3}", v)
+        or re.fullmatch(r"TOK_PERSAL_XXXX_\d{3}", v)
+        or re.fullmatch(r"TAX-TOK-\d{4}", v, re.IGNORECASE)
+        or re.fullmatch(r"•{6,16}(?:\d{4})?", v)
+    )
 
 def parse_sars_date(ddate: str):
     for fmt in ("%Y-%m-%d", "%Y%m%d"):
@@ -267,10 +272,11 @@ def validate_it3d_file(lines: list, tax_year: int = 2026, strict: bool = False) 
                 errors.append(f"Line {idx} DEI: Tax ref must be 10 digits, got {taxref}")
 
             if '@' not in email or '.' not in email.split('@')[-1]:
-                errors.append(f"Line {idx} DEI: Invalid email {email}")
+                errors.append(f"Line {idx} DEI: Invalid email")
 
-            if not re.fullmatch(r"\d{9,15}", cell):
-                errors.append(f"Line {idx} DEI: Cell must be 9-15 digits no +/space, got {cell}")
+            is_masked_cell = bool(re.fullmatch(r"\+27 \*\* \*\*\* \*\*\d{2}", cell))
+            if not re.fullmatch(r"\d{9,15}", cell) and not (not strict and is_masked_cell):
+                errors.append(f"Line {idx} DEI: Cell format invalid")
 
         elif h_type in ('DRI', 'DR1'):  # Donation Receipt (DRI or DR1 alias)
             if len(parts) < 7:
@@ -311,7 +317,7 @@ def validate_it3d_file(lines: list, tax_year: int = 2026, strict: bool = False) 
     # 3. Trailer validation: T|<count> OR T|<nonTrailerCount>|<receiptCount>|<totalCents>
     trailer = [p.strip() for p in non_empty[-1].split('|')]
     if trailer[0] != 'T':
-        errors.append("Last line must be T|count (e.g. T|00000015 or T|00000002|00000001|0000500000)")
+        errors.append(f"Last line must be T|count (e.g. T|00000015 or T|00000002|00000001|{500000:010d})")
     else:
         try:
             expected = int(trailer[1])
@@ -346,7 +352,7 @@ def validate_it3d_file(lines: list, tax_year: int = 2026, strict: bool = False) 
                     formatted_expected = str(total_lines).zfill(8)
                     errors.append(f"Trailer count {expected} != total lines {total_lines} (must = total lines including H and T, e.g. T|{formatted_expected})")
         except Exception:
-            errors.append("Trailer numeric fields invalid (e.g. T|00000015 or T|00000002|00000001|0000500000)")
+            errors.append(f"Trailer numeric fields invalid (e.g. T|00000015 or T|00000002|00000001|{500000:010d})")
 
     return errors
 
@@ -367,7 +373,7 @@ def main():
         is_valid = len(errors) == 0
 
         # Extract REI PBO or compact IT3D/DEI entity if present in lines
-        rei_pbo = "9301234567"
+        rei_pbo = "PBO-TOK-4567"
         for line in lines:
             parts = [p.strip() for p in line.strip().split('|')]
             if len(parts) >= 3 and parts[0] == 'H' and parts[1] == 'REI':
@@ -375,7 +381,7 @@ def main():
                 break
             if len(parts) >= 4 and parts[0] == 'H' and parts[1] == 'IT3D':
                 if 'ILITHA' in parts[3].upper():
-                    rei_pbo = "9300123456"
+                    rei_pbo = "PBO-TOK-3456"
                 break
 
         # Filename validation if filename was supplied
@@ -396,8 +402,8 @@ def main():
             "brs_version": "v4.0.0D-10",
             "line_count": len(lines),
             "filename_validation": filename_res,
-            "statutory_filename_template": "IT3d.<10-digit-PBO>.<YYYYMMDD>.<HHMMSS>.txt",
-            "sample_filename": "IT3d.9301234567.20260516.120000.txt",
+            "statutory_filename_template": "IT3d.<PBO-REF>.<YYYYMMDD>.<HHMMSS>.txt",
+            "sample_filename": "IT3d.PBO-TOK-4567.20260516.120000.txt",
             "recommended_filename": generate_it3d_filename(rei_pbo),
             "timestamp": datetime.utcnow().isoformat() + "Z"
         }

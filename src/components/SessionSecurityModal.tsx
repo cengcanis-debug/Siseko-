@@ -20,6 +20,7 @@ import {
   getBearerAuthorizationHeader, 
   isSessionValid 
 } from '../utils/sessionSecurity';
+import { maskName } from '../lib/poipaMask';
 
 interface SessionSecurityModalProps {
   session: AppSession;
@@ -216,7 +217,7 @@ export const SessionSecurityModal: React.FC<SessionSecurityModalProps> = ({
               <UserCheck className="w-3.5 h-3.5 text-emerald-400" />
               <span>{session.role}</span>
             </span>
-            <span className="text-[9px] text-white/40 block mt-0.5 truncate">{session.userName}</span>
+            <span className="text-[9px] text-white/40 block mt-0.5 truncate">{maskName(session.userName)}</span>
           </div>
 
           <div className="p-3 bg-black/30 border border-white/5 rounded-2xl">

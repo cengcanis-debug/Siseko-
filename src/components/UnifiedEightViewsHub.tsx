@@ -25,7 +25,13 @@ import {
   SANDBOX_SIMULATION_BADGE,
   isSandboxEnvironment,
 } from '../utils/envConfig';
-import { maskCipcNumber, maskCompanyTaxRef, maskVatNumber } from '../utils/popiaMasking';
+import {
+  maskCipcNumber,
+  maskName,
+  maskSarsTaxNumber,
+  maskVatNumber,
+  redactPiiInText,
+} from '../lib/poipaMask';
 import {
   buildUnifiedEightViewsModel,
   EightViewKey,
@@ -190,13 +196,13 @@ export const UnifiedEightViewsHub: React.FC<UnifiedEightViewsHubProps> = ({
       ].join(',')
     );
 
-    const csv = [
-      `# ENTITY: ${profile.name} | VAT ${maskVatNumber(profile.vatNumber || '4910284910', isSandbox)} | Tax Ref ${maskCompanyTaxRef(profile.sarsTaxNumber || '9304318273', isSandbox)} | CIPC ${maskCipcNumber(profile.registrationNumber || '2026/707498/07', isSandbox)}`,
+    const csv = redactPiiInText([
+      `# ENTITY: ${maskName(profile.name)} | VAT ${maskVatNumber(profile.vatNumber || 'VAT-TOK-4910', false)} | Tax Ref ${maskSarsTaxNumber(profile.sarsTaxNumber || 'TAX-TOK-8273', false)} | CIPC ${maskCipcNumber(profile.registrationNumber || 'CIPC-TOK-7498', false)}`,
       `# SCOPE: ${scopeMode === 'core6' ? '6 Core Transactions' : `All ${scopedTransactions.length} Transactions`} | Reference: ${ref}`,
       '',
       headers.join(','),
       ...rows,
-    ].join('\n');
+    ].join('\n'));
 
     downloadBlobFile(`SANDBOX_ONLY_Unified_8Views_Matrix_${ref}.csv`, csv, 'text/csv;charset=utf-8;');
     addAuditLog('UNIFIED_8VIEWS_EXPORT', `Exported 8-View matrix CSV (${model.coreTransactions.length} transactions, ${ref}).`, 'info');
@@ -227,7 +233,7 @@ export const UnifiedEightViewsHub: React.FC<UnifiedEightViewsHubProps> = ({
 
     downloadBlobFile(
       `SANDBOX_ONLY_Trial_Balance_${ref}.csv`,
-      [header, ...lines].join('\n'),
+      redactPiiInText([header, ...lines].join('\n')),
       'text/csv;charset=utf-8;'
     );
     addAuditLog('TRIAL_BALANCE_EXPORTED', `Exported Trial Balance CSV (${ref}) totaling R${model.trialBalanceTotalDebit.toFixed(2)}.`, 'info');
@@ -240,10 +246,10 @@ export const UnifiedEightViewsHub: React.FC<UnifiedEightViewsHubProps> = ({
       return;
     }
     const ref = generateSubmissionRef('SARS-LTR');
-    const body = [
+    const body = redactPiiInText([
       'DRAFT RESPONSE TO SARS VERIFICATION / ITA34 ADJUSTMENT NOTICE',
       `Reference: ${ref}`,
-      `Taxpayer: ${profile.name} (Tax Ref ${maskCompanyTaxRef(profile.sarsTaxNumber || '9304318273', isSandbox)})`,
+      `Taxpayer: ${maskName(profile.name)} (Tax Ref ${maskSarsTaxNumber(profile.sarsTaxNumber || 'TAX-TOK-8273', false)})`,
       `Scope: ${model.coreTransactions.length} Source Transactions`,
       '',
       ...model.perTransactionMatrix.map(
@@ -251,7 +257,7 @@ export const UnifiedEightViewsHub: React.FC<UnifiedEightViewsHubProps> = ({
       ),
       '',
       'Statutory Basis: Income Tax Act 58 of 1962 S11(a), S11(e), S11F, S23(c); VAT Act 89 of 1991 S17 & S20; TAA Rule 7.',
-    ].join('\n');
+    ].join('\n'));
 
     downloadBlobFile(`SANDBOX_ONLY_SARS_Audit_Letter_Draft_${ref}.txt`, body, 'text/plain;charset=utf-8;');
     addAuditLog('SARS_AUDIT_LETTER_EXPORTED', `Exported draft SARS Verification Letter (${ref}).`, 'info');
@@ -269,9 +275,9 @@ export const UnifiedEightViewsHub: React.FC<UnifiedEightViewsHubProps> = ({
               <span aria-hidden="true">/</span>
               <span className="text-cyan-300">{SANDBOX_MASKED_BADGE}</span>
               <span aria-hidden="true">/</span>
-              <span>VAT {maskVatNumber(profile.vatNumber || '4910284910', isSandbox)}</span>
+              <span>VAT {maskVatNumber(profile.vatNumber || 'VAT-TOK-4910', false)}</span>
               <span aria-hidden="true">·</span>
-              <span>Tax Ref {maskCompanyTaxRef(profile.sarsTaxNumber || '9304318273', isSandbox)}</span>
+              <span>Tax Ref {maskSarsTaxNumber(profile.sarsTaxNumber || 'TAX-TOK-8273', false)}</span>
             </div>
             <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
               Same 6 Transactions Across 8 Statutory &amp; Operational Views

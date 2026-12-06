@@ -36,8 +36,38 @@ import {
   Layers,
   BrainCircuit,
   Zap,
-  Briefcase
+  Briefcase,
+  CreditCard,
+  LogIn,
+  LogOut
 } from 'lucide-react';
+import {
+  auth,
+  logoutUser,
+  onAuthStateChanged,
+  User as FirebaseUser
+} from './firebase';
+import { ZataxAuthModal } from './components/ZataxAuthModal';
+import { ZataxEftCheckoutFlow } from './components/ZataxEftCheckoutFlow';
+import { ZataxAdminConsolePanel } from './components/ZataxAdminConsolePanel';
+import { ZataxRealComplianceAndFilingPanel } from './components/ZataxRealComplianceAndFilingPanel';
+import {
+  maskOrderEmail,
+  maskUidPrefix,
+  resolveAccessGateState,
+  ZATAX_DISCLAIMER,
+  ZataxAuditLogRecord,
+  ZataxPaidEntitlement,
+  ZataxPaymentOrder
+} from './services/zataxVaultHelpers';
+import {
+  subscribeAdminAllEntitlements,
+  subscribeAdminAllOrders,
+  subscribeAuditLogsForUser,
+  subscribeUserEntitlement,
+  subscribeUserOrders,
+  writeZataxAuditLog
+} from './services/zataxFirebaseService';
 
 import {
   UserTaxProfile,
@@ -120,7 +150,7 @@ import { ProductionLaunchCockpit } from './components/ProductionLaunchCockpit';
 import { MultiEntityAccessHub } from './components/MultiEntityAccessHub';
 import { TaxDeadlineAlertBell } from './components/TaxDeadlineAlertBell';
 import { TaxRegimeLiveSyncHub } from './components/TaxRegimeLiveSyncHub';
-import { auditTransaction } from './utils/sarsPreAuditEngine';
+import { auditTransaction, calculatePreAuditDefenseMetrics } from './utils/sarsPreAuditEngine';
 import { TransactionPreAuditResult } from './types';
 import { IUserRepository } from './types/user';
 import { TeamMemberUserRepository, mapTeamStatusToUserStatus } from './services/userRepository';
@@ -135,7 +165,7 @@ import {
   SANDBOX_SYSTEM_SIM_DISCLAIMER,
   isSandboxEnvironment
 } from './utils/envConfig';
-import { maskCipcNumber, maskCompanyTaxRef } from './utils/popiaMasking';
+import { maskCipcNumber, maskSarsTaxNumber, maskVatNumber, maskName, maskEmail, redactPiiInText, sanitizeForStorage } from './lib/poipaMask';
 import { sarsUpdatesFeed } from './data/mockData';
 import {
   createBaselineTaxRegimeSnapshot,
@@ -146,10 +176,13 @@ import {
 import { fetchCurrentTaxRegime } from './services/api';
 import { UnifiedEightViewsHub } from './components/UnifiedEightViewsHub';
 import { EightViewKey } from './utils/unifiedEightViews';
+import { ServicePricingPanel } from './components/ServicePricingPanel';
+import { SubscriptionTierId } from './data/servicePricing';
 
 type NavTab =
   | 'launch'
   | 'overview'
+  | 'pricing'
   | 'unified_8_views'
   | 'multi_entity_access'
   | 'ai_assistant'
@@ -181,9 +214,77 @@ type NavTab =
   | 'backend_errors'
   | 'literacy_hub'
   | 'gamification'
-  | 'tax_regime_sync';
+  | 'tax_regime_sync'
+  | 'admin_console';
 
 export default function App() {
+  // 0. Live Firebase Auth, Paywall Entitlements, Capitec EFT Orders & Admin Console State
+  const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [userEntitlement, setUserEntitlement] = useState<ZataxPaidEntitlement | null>(null);
+  const [userOrders, setUserOrders] = useState<ZataxPaymentOrder[]>([]);
+  const [adminOrders, setAdminOrders] = useState<ZataxPaymentOrder[]>([]);
+  const [adminEntitlements, setAdminEntitlements] = useState<ZataxPaidEntitlement[]>([]);
+  const [firebaseAuditLogs, setFirebaseAuditLogs] = useState<ZataxAuditLogRecord[]>([]);
+
+  const accessGate = useMemo(
+    () =>
+      resolveAccessGateState({
+        isAuthenticated: Boolean(firebaseUser),
+        emailVerified: Boolean(firebaseUser?.emailVerified),
+        email: firebaseUser?.email,
+        entitlement: userEntitlement
+      }),
+    [firebaseUser, userEntitlement]
+  );
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (u) => {
+      setFirebaseUser(u);
+      setAuthReady(true);
+    });
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
+    if (!firebaseUser) {
+      setUserEntitlement(null);
+      setUserOrders([]);
+      setAdminOrders([]);
+      setAdminEntitlements([]);
+      setFirebaseAuditLogs([]);
+      return;
+    }
+
+    const unsubs: Array<() => void> = [];
+    unsubs.push(
+      subscribeUserEntitlement(firebaseUser.uid, (ent) => {
+        setUserEntitlement(ent);
+      })
+    );
+    if (firebaseUser.emailVerified) {
+      unsubs.push(
+        subscribeUserOrders(firebaseUser.uid, (orders) => {
+          setUserOrders(orders);
+        })
+      );
+      unsubs.push(
+        subscribeAuditLogsForUser(firebaseUser, (logs) => {
+          setFirebaseAuditLogs(logs);
+        })
+      );
+    }
+    if (accessGate.isAdmin) {
+      unsubs.push(subscribeAdminAllOrders(setAdminOrders));
+      unsubs.push(subscribeAdminAllEntitlements(setAdminEntitlements));
+    }
+
+    return () => {
+      unsubs.forEach((fn) => fn());
+    };
+  }, [firebaseUser, firebaseUser?.uid, firebaseUser?.emailVerified, accessGate.isAdmin]);
+
   // 1. Multi-Entity Workspaces, Team Access & Submission Approval Queue
   const [entities, setEntities] = useState<BusinessEntityWorkspace[]>(() => {
     try {
@@ -191,13 +292,13 @@ export default function App() {
         const saved = window.localStorage.getItem('zatax_entities_v1');
         if (saved) {
           const parsed = JSON.parse(saved);
-          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+          if (Array.isArray(parsed) && parsed.length > 0) return sanitizeForStorage(parsed);
         }
       }
     } catch {
       // Fallback to initial entities
     }
-    return INITIAL_BUSINESS_ENTITIES;
+    return sanitizeForStorage(INITIAL_BUSINESS_ENTITIES);
   });
 
   const [activeEntityId, setActiveEntityId] = useState<string>(() => {
@@ -217,7 +318,13 @@ export default function App() {
         const saved = window.localStorage.getItem('zatax_team_members_v1');
         if (saved) {
           const parsed = JSON.parse(saved);
-          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            return parsed.map((m: TeamMember) => ({
+              ...m,
+              name: maskName(m.name),
+              email: maskEmail(m.email)
+            }));
+          }
         }
       }
     } catch {
@@ -243,19 +350,19 @@ export default function App() {
         const saved = window.localStorage.getItem('zatax_approvals_v1');
         if (saved) {
           const parsed = JSON.parse(saved);
-          if (Array.isArray(parsed)) return parsed;
+          if (Array.isArray(parsed)) return sanitizeForStorage(parsed);
         }
       }
     } catch {
       // Fallback
     }
-    return INITIAL_SUBMISSION_APPROVALS;
+    return sanitizeForStorage(INITIAL_SUBMISSION_APPROVALS);
   });
 
   useEffect(() => {
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
-        window.localStorage.setItem('zatax_entities_v1', JSON.stringify(entities));
+        window.localStorage.setItem('zatax_entities_v1', JSON.stringify(sanitizeForStorage(entities)));
       }
     } catch {
       // Ignore storage quota errors
@@ -275,7 +382,12 @@ export default function App() {
   useEffect(() => {
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
-        window.localStorage.setItem('zatax_team_members_v1', JSON.stringify(teamMembers));
+        const maskedMembers = teamMembers.map(m => ({
+          ...m,
+          name: maskName(m.name),
+          email: maskEmail(m.email)
+        }));
+        window.localStorage.setItem('zatax_team_members_v1', JSON.stringify(maskedMembers));
       }
     } catch {
       // Ignore
@@ -295,7 +407,7 @@ export default function App() {
   useEffect(() => {
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
-        window.localStorage.setItem('zatax_approvals_v1', JSON.stringify(submissionApprovals));
+        window.localStorage.setItem('zatax_approvals_v1', JSON.stringify(sanitizeForStorage(submissionApprovals)));
       }
     } catch {
       // Ignore
@@ -507,12 +619,28 @@ export default function App() {
       if (path.includes('launch') || hash.includes('launch') || search.includes('launch')) {
         return 'launch';
       }
+      if (path.includes('pricing') || hash.includes('pricing') || search.includes('pricing')) {
+        return 'pricing';
+      }
     }
     return 'overview';
   };
 
   const [activeTab, setActiveTab] = useState<NavTab>(getInitialTab);
+  const [activeSubscriptionTier, setActiveSubscriptionTier] = useState<SubscriptionTierId>('pro');
   const [eightViewFocus, setEightViewFocus] = useState<EightViewKey | 'matrix'>('vat');
+
+  useEffect(() => {
+    if (accessGate.activePlan) {
+      setActiveSubscriptionTier(accessGate.activePlan);
+    }
+  }, [accessGate.activePlan]);
+
+  useEffect(() => {
+    if (accessGate.isAdmin) {
+      setCurrentUserRole('Admin');
+    }
+  }, [accessGate.isAdmin]);
 
   const openEightView = (view: EightViewKey | 'matrix') => {
     setEightViewFocus(view);
@@ -520,11 +648,17 @@ export default function App() {
   };
 
   const handleTabChange = (tab: NavTab) => {
+    if (tab === 'admin_console' && !accessGate.isAdmin) {
+      showBanner('⛔ Admin Console requires verified Admin sign-in.');
+      return;
+    }
     setActiveTab(tab);
     if (typeof window !== 'undefined' && window.history) {
       if (tab === 'launch') {
         window.history.pushState(null, '', '/launch');
-      } else if (window.location.pathname === '/launch') {
+      } else if (tab === 'pricing') {
+        window.history.pushState(null, '', '/pricing');
+      } else if (window.location.pathname === '/launch' || window.location.pathname === '/pricing') {
         window.history.pushState(null, '', '/');
       }
     }
@@ -536,6 +670,8 @@ export default function App() {
       const hash = (window.location.hash || '').toLowerCase();
       if (path.includes('launch') || hash.includes('launch')) {
         setActiveTab('launch');
+      } else if (path.includes('pricing') || hash.includes('pricing')) {
+        setActiveTab('pricing');
       }
     };
     window.addEventListener('popstate', handlePopState);
@@ -563,8 +699,8 @@ export default function App() {
       return {
         ...base,
         userId: activeUser.id,
-        userName: activeUser.name,
-        userEmail: activeUser.email,
+        userName: maskName(activeUser.name),
+        userEmail: maskEmail(activeUser.email),
         role: activeUser.role,
         scopes: getScopesFromPermissions(activeUser.permissions, activeUser.role)
       };
@@ -580,8 +716,8 @@ export default function App() {
       id: 'LOG-INIT-001',
       timestamp: new Date().toISOString(),
       userId: 'usr-owner-01',
-      userName: 'V Zenzile',
-      userEmail: 'vzenzile@ilithafintech.co.za',
+      userName: maskName('V. Zenzile'),
+      userEmail: 'v***@*****.co.za',
       userRole: 'Owner',
       entityId: 'ent-ilitha-fintech',
       entityName: 'Ilitha Fintech Operations (Pty) Ltd',
@@ -612,13 +748,13 @@ export default function App() {
       id: `LOG-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
       timestamp: new Date().toISOString(),
       userId: session.userId,
-      userName: session.userName,
-      userEmail: session.userEmail,
+      userName: maskName(session.userName),
+      userEmail: maskEmail(session.userEmail),
       userRole: currentUserRole,
       entityId: activeEntity.id,
       entityName: activeEntity.profile.name,
       action,
-      details,
+      details: redactPiiInText(details),
       ipAddress: session.ipAddress,
       sessionTokenMasked: `${session.token.substring(0, 8)}...${session.token.substring(56)}`
     };
@@ -629,8 +765,10 @@ export default function App() {
   const handleSwitchActiveUser = (userId: string) => {
     const target = teamMembers.find(m => m.id === userId);
     if (!target) return;
+    const maskedTargetName = maskName(target.name);
+    const maskedTargetEmail = maskEmail(target.email);
     if (target.status === 'Suspended') {
-      showBanner(`⛔ Session blocked: User ${target.name} is currently suspended.`);
+      showBanner(`⛔ Session blocked: User ${maskedTargetName} is currently suspended.`);
       return;
     }
 
@@ -640,8 +778,8 @@ export default function App() {
     const updatedSession: AppSession = {
       ...session,
       userId: target.id,
-      userName: target.name,
-      userEmail: target.email,
+      userName: maskedTargetName,
+      userEmail: maskedTargetEmail,
       role: target.role,
       scopes: getScopesFromPermissions(target.permissions, target.role),
       token: generateTokenHex(32)
@@ -658,13 +796,27 @@ export default function App() {
 
     addAuditLog(
       'USER_SESSION_SWITCHED',
-      `Assumed active session as ${target.name} (${target.role}) with entity scope: ${(target.assignedEntityIds || ['ALL']).join(', ')}.`
+      `Assumed active session as ${maskedTargetName} (${target.role}) with entity scope: ${(target.assignedEntityIds || ['ALL']).join(', ')}.`
     );
-    showBanner(`👤 Active session: ${target.name} (${target.role})`);
+    showBanner(`👤 Active session: ${maskedTargetName} (${target.role})`);
   };
 
   // Role switching with simulated session re-authorization (syncs with matching team member if present)
   const handleRoleChange = (newRole: RoleType) => {
+    if (newRole === 'Admin' && !accessGate.isAdmin) {
+      showBanner('⛔ Admin role bypass is restricted to verified Admin authentication.');
+      if (firebaseUser?.emailVerified) {
+        void writeZataxAuditLog({
+          user: firebaseUser,
+          action: 'BLOCKED_ROLE_ESCALATION',
+          details: `Blocked local Admin role selection by non-admin user ${maskUidPrefix(firebaseUser.uid)}.`,
+          severity: 'warn',
+          maskedRef: maskUidPrefix(firebaseUser.uid),
+        });
+      }
+      return;
+    }
+
     const matchingMember = teamMembers.find(m => m.role === newRole && m.status !== 'Suspended');
     if (matchingMember) {
       handleSwitchActiveUser(matchingMember.id);
@@ -688,7 +840,7 @@ export default function App() {
     const target = entities.find(e => e.id === entityId);
     if (!target) return;
     if (!hasEntityAccess(activeUser, entityId)) {
-      showBanner(`⛔ Access Denied: ${activeUser?.name || currentUserRole} is not assigned to ${target.profile.name}.`);
+      showBanner(`⛔ Access Denied: ${maskName(activeUser?.name || currentUserRole)} is not assigned to ${target.profile.name}.`);
       addAuditLog('ACCESS_DENIED_ENTITY_SWITCH', `Unauthorized entity switch attempt to ${target.profile.name}.`, 'warn');
       return;
     }
@@ -703,10 +855,11 @@ export default function App() {
       showBanner(`⛔ Access Denied: Role "${currentUserRole}" cannot register new business entities.`);
       return;
     }
-    setEntities(prev => [...prev, newEntity]);
-    setActiveEntityId(newEntity.id);
-    addAuditLog('ENTITY_CREATED', `Registered business entity "${newEntity.profile.name}" (${newEntity.code}, Reg: ${maskCipcNumber(newEntity.profile.registrationNumber, isSandboxEnvironment())}).`);
-    showBanner(`🏢 Registered & switched to "${newEntity.profile.name}"`);
+    const sanitizedEntity = sanitizeForStorage(newEntity);
+    setEntities(prev => [...prev, sanitizedEntity]);
+    setActiveEntityId(sanitizedEntity.id);
+    addAuditLog('ENTITY_CREATED', `Registered business entity "${sanitizedEntity.profile.name}" (${sanitizedEntity.code}, Reg: ${maskCipcNumber(sanitizedEntity.profile.registrationNumber, false)}).`);
+    showBanner(`🏢 Registered & switched to "${sanitizedEntity.profile.name}"`);
 
     fetch('/api/workspaces/entities', {
       method: 'POST',
@@ -773,18 +926,23 @@ export default function App() {
       showBanner(`⛔ Access Denied: Role "${currentUserRole}" cannot invite team members.`);
       return;
     }
-    setTeamMembers(prev => [member, ...prev]);
+    const maskedMember: TeamMember = {
+      ...member,
+      name: maskName(member.name),
+      email: maskEmail(member.email)
+    };
+    setTeamMembers(prev => [maskedMember, ...prev]);
     addAuditLog(
       'TEAM_MEMBER_INVITED',
-      `Added user ${member.name} (${member.role}) assigned to entities: ${(member.assignedEntityIds || ['ALL']).join(', ')}.`
+      `Added user ${maskedMember.name} (${maskedMember.role}) assigned to entities: ${(maskedMember.assignedEntityIds || ['ALL']).join(', ')}.`
     );
-    showBanner(`✅ Added ${member.name} (${member.role}) to workspace directory.`);
+    showBanner(`✅ Added ${maskedMember.name} (${maskedMember.role}) to workspace directory.`);
 
     fetch('/api/workspaces/members', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        member,
+        member: maskedMember,
         userRole: currentUserRole,
         canManageTeam: checkPermission('canManageTeam')
       })
@@ -796,29 +954,34 @@ export default function App() {
       showBanner(`⛔ Access Denied: Role "${currentUserRole}" cannot modify user permissions.`);
       return;
     }
+    const maskedUpdates: Partial<TeamMember> = {
+      ...updates,
+      ...(updates.name !== undefined ? { name: maskName(updates.name) } : {}),
+      ...(updates.email !== undefined ? { email: maskEmail(updates.email) } : {})
+    };
     setTeamMembers(prev =>
-      prev.map(m => (m.id === memberId ? { ...m, ...updates } : m))
+      prev.map(m => (m.id === memberId ? { ...m, ...maskedUpdates } : m))
     );
     if (memberId === activeUserId) {
-      if (updates.permissions && updates.role) {
-        setCurrentUserRole(updates.role);
+      if (maskedUpdates.permissions && maskedUpdates.role) {
+        setCurrentUserRole(maskedUpdates.role);
       }
       setSession(prev => ({
         ...prev,
-        userName: updates.name ?? prev.userName,
-        userEmail: updates.email ?? prev.userEmail,
-        role: updates.role ?? prev.role,
+        userName: maskedUpdates.name ?? prev.userName,
+        userEmail: maskedUpdates.email ?? prev.userEmail,
+        role: maskedUpdates.role ?? prev.role,
         scopes:
-          updates.permissions && updates.role
-            ? getScopesFromPermissions(updates.permissions, updates.role)
+          maskedUpdates.permissions && maskedUpdates.role
+            ? getScopesFromPermissions(maskedUpdates.permissions, maskedUpdates.role)
             : prev.scopes
       }));
     }
 
     const userPatch: Record<string, unknown> = {};
-    if (updates.name !== undefined) userPatch.name = updates.name;
-    if (updates.email !== undefined) userPatch.email = updates.email;
-    if (updates.status !== undefined) userPatch.status = mapTeamStatusToUserStatus(updates.status);
+    if (maskedUpdates.name !== undefined) userPatch.name = maskedUpdates.name;
+    if (maskedUpdates.email !== undefined) userPatch.email = maskedUpdates.email;
+    if (maskedUpdates.status !== undefined) userPatch.status = mapTeamStatusToUserStatus(maskedUpdates.status);
     if (Object.keys(userPatch).length > 0) {
       fetch(`/api/users/${encodeURIComponent(memberId)}`, {
         method: 'PATCH',
@@ -843,14 +1006,19 @@ export default function App() {
           if (!checkPermission('canManageTeam')) {
             throw new Error(`Access Denied: Role "${currentUserRole}" cannot modify user accounts.`);
           }
+          const maskedUpdates: Partial<TeamMember> = {
+            ...updates,
+            ...(updates.name !== undefined ? { name: maskName(updates.name) } : {}),
+            ...(updates.email !== undefined ? { email: maskEmail(updates.email) } : {})
+          };
           setTeamMembers(prev =>
-            prev.map(m => (m.id === id ? { ...m, ...updates } : m))
+            prev.map(m => (m.id === id ? { ...m, ...maskedUpdates } : m))
           );
           if (id === activeUserId) {
             setSession(prev => ({
               ...prev,
-              userName: updates.name ?? prev.userName,
-              userEmail: updates.email ?? prev.userEmail
+              userName: maskedUpdates.name ?? prev.userName,
+              userEmail: maskedUpdates.email ?? prev.userEmail
             }));
           }
         },
@@ -917,7 +1085,7 @@ export default function App() {
           ? {
               ...item,
               status: decision,
-              reviewedByName: session.userName,
+              reviewedByName: maskName(session.userName),
               reviewedByRole: currentUserRole,
               reviewedAt: now,
               reviewNotes: notes || item.reviewNotes,
@@ -928,7 +1096,7 @@ export default function App() {
     );
     addAuditLog(
       decision === 'APPROVED_FOR_FILING' ? 'SUBMISSION_APPROVED' : 'SUBMISSION_REJECTED',
-      `Submission ${requestId} marked as ${decision} by ${session.userName}. ${notes ? `Notes: ${notes}` : ''}`,
+      `Submission ${requestId} marked as ${decision} by ${maskName(session.userName)}. ${notes ? `Notes: ${notes}` : ''}`,
       decision === 'REJECTED' ? 'warn' : 'info'
     );
     showBanner(
@@ -945,7 +1113,7 @@ export default function App() {
         notes,
         userRole: currentUserRole,
         canApproveSubmissions: checkPermission('canApproveSubmissions'),
-        reviewerName: session.userName
+        reviewerName: maskName(session.userName)
       })
     }).catch(() => {});
   };
@@ -959,7 +1127,7 @@ export default function App() {
       title: `VAT201 Declaration (${details.taxPeriod})`,
       amountImpactZAR: details.netAmount,
       preparedByUserId: activeUser?.id || session.userId,
-      preparedByName: session.userName,
+      preparedByName: maskName(session.userName),
       preparedByRole: currentUserRole,
       reviewNotes: 'VAT201 draft prepared via Calculator and routed for Submission Approval.'
     });
@@ -975,7 +1143,7 @@ export default function App() {
       title: details.title,
       amountImpactZAR: details.netLiability,
       preparedByUserId: activeUser?.id || session.userId,
-      preparedByName: session.userName,
+      preparedByName: maskName(session.userName),
       preparedByRole: currentUserRole,
       reviewNotes: 'EMP501 interim reconciliation balanced and routed for Submission Approval.'
     });
@@ -991,7 +1159,7 @@ export default function App() {
       title: `Rule 7 ADR1 Objection (#${details.noticeNo} · Code ${details.sourceCode})`,
       amountImpactZAR: details.amount,
       preparedByUserId: activeUser?.id || session.userId,
-      preparedByName: session.userName,
+      preparedByName: maskName(session.userName),
       preparedByRole: currentUserRole,
       reviewNotes: 'Vault evidence corroborated; queued for Tax Practitioner / Owner sign-off.'
     });
@@ -1007,7 +1175,7 @@ export default function App() {
       title: details.title,
       amountImpactZAR: details.shortfall,
       preparedByUserId: activeUser?.id || session.userId,
-      preparedByName: session.userName,
+      preparedByName: maskName(session.userName),
       preparedByRole: currentUserRole,
       reviewNotes: 'VDP01 voluntary disclosure dossier prepared and routed for Submission Approval.'
     });
@@ -1109,7 +1277,7 @@ export default function App() {
     const completeInv: InvoiceRecord = {
       id: inv.id || `INV-${Date.now()}`,
       supplierName: inv.supplierName || 'Unknown Vendor',
-      vatNumber: inv.vatNumber || inv.supplierVatNumber || '0000000000',
+      vatNumber: maskVatNumber(inv.vatNumber || inv.supplierVatNumber, false),
       merchantRegNo: inv.merchantRegNo,
       invoiceNumber: inv.invoiceNumber || `INV-${Math.floor(Math.random() * 90000)}`,
       date: inv.date || new Date().toISOString().substring(0, 10),
@@ -1237,6 +1405,17 @@ export default function App() {
   // Commit audited transaction to ledger
   const handleConfirmQuickTransaction = (adjustedTx?: Partial<TaxTransaction>) => {
     if (!preAuditModalTx) return;
+    if (!adjustedTx && preAuditModalResult) {
+      const defenseCheck = calculatePreAuditDefenseMetrics(
+        preAuditModalResult.totalPotentialSarsExposureZAR,
+        liveSnapshot.netTaxableIncome,
+        preAuditModalResult.defenseScore
+      );
+      if (!defenseCheck.canCommitToLedger) {
+        showBanner(defenseCheck.warningMessage || 'Score not calculated — cannot commit');
+        return;
+      }
+    }
     const finalTx = (adjustedTx ? { ...preAuditModalTx, ...adjustedTx } : preAuditModalTx) as TaxTransaction;
     setTransactions(prev => [finalTx, ...prev]);
 
@@ -1248,11 +1427,17 @@ export default function App() {
     );
     setPreAuditModalOpen(false);
     setPreAuditModalTx(null);
+    setPreAuditModalResult(null);
     showBanner(`💳 Audited & added ${formatZAR(finalTx.amount)} to ledger (${audit.overallRisk})!`);
   };
 
-  // Download Full Ledger CSV with strict simulated role check
+  // Download Full Ledger CSV with Paywall + RBAC guard
   const handleDownloadLedgerCSV = () => {
+    if (!accessGate.unlocked) {
+      showBanner('🔒 Paywall Locked: Sign in and activate a Capitec EFT (****5013) plan before exporting ledgers.');
+      handleTabChange('pricing');
+      return;
+    }
     if (!checkPermission('canDownloadLedger')) {
       showBanner(`⛔ Access Denied: Role "${currentUserRole}" is not authorized to download raw tax ledger CSVs. Only Owner, Accountant, or Auditor may export.`);
       addAuditLog('ACCESS_DENIED_LEDGER_CSV', `Unauthorized attempt by role ${currentUserRole} to export compliance ledger CSV.`, 'warn');
@@ -1261,7 +1446,6 @@ export default function App() {
 
     const timestamp = new Date().toISOString();
     const submissionRef = generateSubmissionRef('SARS-LEDGER');
-    const isSandbox = isSandboxEnvironment();
     const headers = [
       `# ${SANDBOX_SIMULATION_BADGE}`,
       `# ${SANDBOX_DRAFT_DISCLAIMER}`,
@@ -1269,9 +1453,9 @@ export default function App() {
       '# =====================================================================',
       '# ZATAX GENERAL TAX COMPLIANCE LEDGER EXPORT (SIMULATED / DRAFT)',
       `# SUBMISSION REFERENCE: ${submissionRef}`,
-      `# TAXPAYER: ${profile.name} [Tax Ref: ${maskCompanyTaxRef(profile.sarsTaxNumber || '9304318273', isSandbox)}]`,
+      `# TAXPAYER: ${maskName(profile.name)} [Tax Ref: ${maskSarsTaxNumber(profile.sarsTaxNumber, false)}]`,
       `# EXPORT TIMESTAMP: ${timestamp}`,
-      `# EXPORTED BY: ${session.userName} (${currentUserRole})`,
+      `# EXPORTED BY: ${maskName(session.userName)} (${currentUserRole})`,
       `# TOTAL TRANSACTIONS: ${transactions.length}`,
       '# =====================================================================',
       '',
@@ -1281,7 +1465,7 @@ export default function App() {
     const rows = transactions.map(t => [
       `"${t.id}"`,
       `"${t.date}"`,
-      `"${t.description.replace(/"/g, '""')}"`,
+      `"${redactPiiInText(t.description).replace(/"/g, '""')}"`,
       t.amount,
       `"${t.type}"`,
       `"${t.category}"`,
@@ -1294,10 +1478,10 @@ export default function App() {
       `"${t.status}"`
     ].join(','));
 
-    const csvContent = [...headers, ...rows, `# ${SANDBOX_EXPORT_FOOTER}`].join('\n');
+    const csvContent = redactPiiInText([...headers, ...rows, `# ${SANDBOX_EXPORT_FOOTER}`].join('\n'));
     downloadBlobFile(`SANDBOX_ONLY_ZAtax_General_Ledger_${submissionRef}.csv`, csvContent, 'text/csv;charset=utf-8;');
 
-    addAuditLog('LEDGER_CSV_DOWNLOADED', `Exported full general tax ledger CSV (${transactions.length} records) by ${currentUserRole} (${session.userName}). Reference: ${submissionRef}.`, 'info');
+    addAuditLog('LEDGER_CSV_DOWNLOADED', `Exported full general tax ledger CSV (${transactions.length} records) by ${currentUserRole} (${maskName(session.userName)}). Reference: ${submissionRef}.`, 'info');
     showBanner(`📥 Downloaded General Tax Ledger CSV (${submissionRef})!`);
   };
 
@@ -1310,9 +1494,9 @@ export default function App() {
   ];
 
   const gamificationLeaderboard = [
-    { name: `${profile.name || 'Compliance Officer'} (You)`, xp: 1450, level: 'Tax Master', isUser: true },
-    { name: 'Khanyi M. (Accountant)', xp: 1220, level: 'Simulated Tax Analyst', isUser: false },
-    { name: 'Zola K. (Bookkeeper)', xp: 890, level: 'Compliance Officer', isUser: false }
+    { name: `${maskName(profile.name || 'Compliance Officer')} (You)`, xp: 1450, level: 'Tax Master', isUser: true },
+    { name: `${maskName('Khanyi M.')} (Accountant)`, xp: 1220, level: 'Simulated Tax Analyst', isUser: false },
+    { name: `${maskName('Z. Khumalo')} (Bookkeeper)`, xp: 890, level: 'Compliance Officer', isUser: false }
   ];
 
   return (
@@ -1403,7 +1587,7 @@ export default function App() {
             {/* Active User & Role Switcher */}
             <div className="flex items-center gap-1.5 bg-slate-900/90 border border-white/10 rounded-xl px-2 py-1.5">
               <UserCheck className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-              <span className="text-[11px] text-slate-300 font-medium hidden md:inline">{activeUser?.name}</span>
+              <span className="text-[11px] text-slate-300 font-medium hidden md:inline">{maskName(activeUser?.name)}</span>
               <span className="text-slate-600 hidden md:inline">·</span>
               <select
                 value={currentUserRole}
@@ -1420,11 +1604,74 @@ export default function App() {
               </select>
             </div>
 
+            {/* Live Firebase Auth & Entitlement Access Status Pill */}
+            <div
+              id="header-access-gate-pill"
+              className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-mono font-bold flex items-center gap-1.5 ${
+                accessGate.isAdmin
+                  ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-300'
+                  : accessGate.unlocked
+                  ? 'bg-cyan-500/15 border-cyan-400/50 text-cyan-200'
+                  : 'bg-rose-500/15 border-rose-400/50 text-rose-200'
+              }`}
+            >
+              {accessGate.unlocked ? (
+                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <Lock className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span>
+                {!authReady
+                  ? 'CHECKING AUTH...'
+                  : accessGate.isAdmin
+                  ? 'ADMIN MODE · UNLOCKED'
+                  : accessGate.mode === 'PAID_UNLOCKED'
+                  ? `${accessGate.activePlan?.toUpperCase()} · UNLOCKED`
+                  : accessGate.mode === 'EMAIL_UNVERIFIED'
+                  ? 'VERIFY EMAIL · LOCKED'
+                  : firebaseUser
+                  ? 'PAYWALL LOCKED'
+                  : 'LOGGED OUT · LOCKED'}
+              </span>
+            </div>
+
+            {firebaseUser ? (
+              <div className="flex items-center gap-1.5 bg-slate-900/90 border border-white/10 rounded-xl px-2.5 py-1.5">
+                <span className="text-[11px] font-mono text-slate-200">
+                  {maskOrderEmail(firebaseUser.email)}
+                </span>
+                <button
+                  type="button"
+                  id="header-signout-btn"
+                  onClick={async () => {
+                    await logoutUser();
+                    setCurrentUserRole('Owner');
+                    showBanner('Signed out. Protected compliance tools and Filing Packs are now LOCKED.');
+                  }}
+                  className="text-[11px] font-semibold text-rose-300 hover:text-rose-200 flex items-center gap-1 ml-1 cursor-pointer"
+                  title="Sign out of ZAtax"
+                >
+                  <LogOut className="w-3 h-3" />
+                  <span>Sign Out</span>
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                id="header-login-signup-btn"
+                onClick={() => setAuthModalOpen(true)}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold transition cursor-pointer"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                <span>Login / Sign Up</span>
+              </button>
+            )}
+
             {/* Export Ledger CSV (RBAC Guarded) */}
             <button
               onClick={handleDownloadLedgerCSV}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-xs font-medium transition cursor-pointer"
-              title="Download full general ledger CSV (Requires Owner, Accountant, or Auditor export scope)"
+              title="Download full general ledger CSV (Requires unlocked plan & Owner, Accountant, or Auditor export scope)"
               id="export-ledger-csv-btn"
             >
               <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
@@ -1545,6 +1792,34 @@ export default function App() {
               <span className="text-[10px] font-mono tabular-nums text-amber-300">({pendingApprovalsCount})</span>
             )}
           </button>
+
+          <button
+            onClick={() => handleTabChange('pricing')}
+            className={`px-3 py-1.5 rounded-lg font-medium transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              activeTab === 'pricing'
+                ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/50 shadow-sm font-bold'
+                : 'text-slate-400 hover:text-white hover:bg-white/5'
+            }`}
+            id="nav-pricing-plans-btn"
+          >
+            <CreditCard className="w-3.5 h-3.5 text-emerald-400" />
+            <span>Pricing &amp; EFT (R149–R1,200)</span>
+          </button>
+
+          {accessGate.isAdmin && (
+            <button
+              onClick={() => handleTabChange('admin_console')}
+              className={`px-3 py-1.5 rounded-lg font-medium transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                activeTab === 'admin_console'
+                  ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/60 shadow-sm font-bold'
+                  : 'text-emerald-300 hover:text-white hover:bg-emerald-500/10 border border-emerald-500/20'
+              }`}
+              id="nav-admin-console-btn"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Admin Console</span>
+            </button>
+          )}
 
           <button
             onClick={() => setActiveTab('ai_assistant')}
@@ -1934,8 +2209,74 @@ export default function App() {
       {/* 3. MAIN WORKSPACE CONTENT */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 pb-20 sm:pb-24 space-y-6">
 
+        {/* PAYWALL LOCK GATE FOR NON-PUBLIC TABS */}
+        {!accessGate.unlocked &&
+          activeTab !== 'overview' &&
+          activeTab !== 'pricing' &&
+          activeTab !== 'admin_console' && (
+            <div
+              id="paywall-lock-screen"
+              className="rounded-3xl border border-amber-400/40 bg-[#0D1527] p-8 text-center space-y-4 max-w-3xl mx-auto my-6"
+            >
+              <div className="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center mx-auto">
+                <Lock className="w-6 h-6 text-amber-300" />
+              </div>
+              <div className="space-y-1">
+                <span className="text-[11px] font-mono uppercase tracking-wider text-rose-300 font-bold">
+                  {accessGate.mode === 'LOGGED_OUT'
+                    ? 'LOGGED OUT · ACCESS LOCKED'
+                    : accessGate.mode === 'EMAIL_UNVERIFIED'
+                    ? 'EMAIL VERIFICATION REQUIRED · ACCESS LOCKED'
+                    : 'PAYWALL LOCKED · ACTIVE ENTITLEMENT REQUIRED'}
+                </span>
+                <h2 className="text-xl font-bold text-white">
+                  Unlock ZAtax Compliance Modules &amp; Filing Pack Downloads
+                </h2>
+                <p className="text-xs text-slate-300 max-w-xl mx-auto">
+                  {accessGate.mode === 'LOGGED_OUT'
+                    ? 'Sign in or create an account first. Normal client accounts require an ACTIVE entitlement verified via Capitec Instant EFT (****5013). Verified Admin access unlocks immediately.'
+                    : accessGate.mode === 'EMAIL_UNVERIFIED'
+                    ? 'Verify your email address first so Firebase Security Rules can bind your orders and compliance records securely.'
+                    : 'Your account does not have an ACTIVE plan in zataxPaidEntitlements yet. Select R149, R499, or R1,200 and pay via Capitec Instant EFT (****5013).'}
+                </p>
+                <p className="text-[11px] font-mono text-amber-300 pt-1">
+                  {ZATAX_DISCLAIMER}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+                {!firebaseUser && (
+                  <button
+                    type="button"
+                    onClick={() => setAuthModalOpen(true)}
+                    className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs cursor-pointer"
+                  >
+                    Sign In / Create Account
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => handleTabChange('pricing')}
+                  className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs cursor-pointer"
+                >
+                  Choose Plan &amp; Pay Capitec EFT (****5013)
+                </button>
+              </div>
+            </div>
+          )}
+
+        {/* ADMIN CONSOLE (ADMIN EMAIL VERIFIED ONLY) */}
+        {activeTab === 'admin_console' && accessGate.isAdmin && firebaseUser && (
+          <ZataxAdminConsolePanel
+            adminUser={firebaseUser}
+            orders={adminOrders}
+            entitlements={adminEntitlements}
+            auditLogs={firebaseAuditLogs}
+            showBanner={showBanner}
+          />
+        )}
+
         {/* 0. PRODUCTION LAUNCH COCKPIT */}
-        {activeTab === 'launch' && (
+        {activeTab === 'launch' && accessGate.unlocked && (
           <ProductionLaunchCockpit
             profile={profile}
             currentUserRole={currentUserRole}
@@ -1950,7 +2291,53 @@ export default function App() {
         {/* OVERVIEW / COCKPIT TAB */}
         {activeTab === 'overview' && (
           <div className="space-y-6 animate-fadeIn">
-            
+
+            {/* Live Firestore Compliance Input + ITR12 / EMP201 / VAT201 Filing Pack */}
+            <ZataxRealComplianceAndFilingPanel
+              currentUser={firebaseUser}
+              unlocked={accessGate.unlocked}
+              isAdmin={accessGate.isAdmin}
+              activePlanLabel={accessGate.isAdmin ? 'ADMIN MODE (All Features)' : (accessGate.activePlan?.toUpperCase() || 'LOCKED')}
+              formatZAR={formatZAR}
+              onOpenAuth={() => setAuthModalOpen(true)}
+              onOpenPricing={() => handleTabChange('pricing')}
+              showBanner={showBanner}
+            />
+
+            {!accessGate.unlocked ? (
+              <div className="rounded-2xl border border-amber-500/30 bg-[#0D1527] p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="text-xs font-mono text-amber-300 font-bold">
+                    PAYWALL LOCK ACTIVE · SANDBOX COMPLIANCE MODE ({ZATAX_DISCLAIMER})
+                  </div>
+                  <h3 className="text-base font-bold text-white">
+                    Unlock Tax Ledgers, Rule 7 Disputes, VAT201 &amp; PDF Filing Pack Downloads
+                  </h3>
+                  <p className="text-xs text-slate-300">
+                    Sign in with Firebase Auth and complete Capitec Instant EFT (****5013) on Pricing &amp; EFT (R149 / R499 / R1,200). Admin account enters ADMIN MODE automatically.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                  {!firebaseUser && (
+                    <button
+                      type="button"
+                      onClick={() => setAuthModalOpen(true)}
+                      className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs cursor-pointer"
+                    >
+                      Login / Sign Up
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleTabChange('pricing')}
+                    className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs cursor-pointer"
+                  >
+                    Pay via Capitec EFT (****5013)
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
             {/* Top Quick Status Bento */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               
@@ -2098,6 +2485,14 @@ export default function App() {
                 <Receipt className="w-3.5 h-3.5" />
                 <span>OCR Invoice Scanner</span>
               </button>
+              <button
+                onClick={() => handleTabChange('pricing')}
+                className="px-3.5 py-2 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-200 border border-emerald-500/40 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+                id="overview-pricing-structure-btn"
+              >
+                <CreditCard className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Service Pricing (R149 – R1,200/mo)</span>
+              </button>
             </div>
 
             {/* Unified 6 Transactions -> 8 Statutory Views Strip */}
@@ -2173,34 +2568,82 @@ export default function App() {
                 <div className="flex items-center gap-2">
                   <FileText className="w-4 h-4 text-amber-400" />
                   <h3 className="text-sm font-bold text-white uppercase tracking-wider">
-                    High-Fidelity Security & Compliance Audit Log
+                    High-Fidelity Security &amp; Compliance Audit Log
                   </h3>
                 </div>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-white/5 text-slate-400">
-                  {auditLogs.length} Events Logged
+                  {firebaseAuditLogs.length > 0 ? `${firebaseAuditLogs.length} Cloud Events` : `${auditLogs.length} Session Events`}
                 </span>
               </div>
               <div className="divide-y divide-white/5 max-h-56 overflow-y-auto font-mono text-xs">
-                {auditLogs.slice(0, 8).map(log => (
-                  <div key={log.id} className="py-2 flex items-start justify-between gap-4">
-                    <div className="space-y-0.5">
-                      <div className="flex items-center gap-2">
-                        <span className="text-amber-400 font-bold">{log.action}</span>
-                        <span className="text-[10px] text-slate-400">by {log.userName} ({log.userRole})</span>
+                {firebaseAuditLogs.length > 0
+                  ? firebaseAuditLogs.slice(0, 8).map(log => (
+                      <div key={log.id} className="py-2 flex items-start justify-between gap-4">
+                        <div className="space-y-0.5">
+                          <div className="flex items-center gap-2">
+                            <span className="text-emerald-400 font-bold">{log.action}</span>
+                            <span className="text-[10px] text-slate-400">
+                              {log.actorEmailMasked} ({log.actorUidPrefix}) · {log.actorRole}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-300">{log.details}</p>
+                        </div>
+                        <span className="text-[10px] text-slate-400 shrink-0">{log.maskedRef}</span>
                       </div>
-                      <p className="text-[11px] text-slate-300">{log.details}</p>
-                    </div>
-                    <span className="text-[10px] text-slate-400 shrink-0">
-                      {new Date(log.timestamp).toLocaleTimeString()}
-                    </span>
-                  </div>
-                ))}
+                    ))
+                  : auditLogs.slice(0, 8).map(log => (
+                      <div key={log.id} className="py-2 flex items-start justify-between gap-4">
+                        <div className="space-y-0.5">
+                          <div className="flex items-center gap-2">
+                            <span className="text-amber-400 font-bold">{log.action}</span>
+                            <span className="text-[10px] text-slate-400">by {maskName(log.userName)} ({log.userRole})</span>
+                          </div>
+                          <p className="text-[11px] text-slate-300">{log.details}</p>
+                        </div>
+                        <span className="text-[10px] text-slate-400 shrink-0">
+                          {new Date(log.timestamp).toLocaleTimeString()}
+                        </span>
+                      </div>
+                    ))}
               </div>
             </div>
+              </>
+            )}
 
           </div>
         )}
 
+        {/* SAVED SERVICE PRICING & CAPITEC INSTANT EFT (****5013) CHECKOUT */}
+        {activeTab === 'pricing' && (
+          <div className="space-y-6 animate-fadeIn">
+            <ServicePricingPanel
+              currentTier={activeSubscriptionTier}
+              onSelectTier={setActiveSubscriptionTier}
+              formatZAR={formatZAR}
+              showBanner={showBanner}
+              addAuditLog={addAuditLog}
+              onOpenAuditBilling={() => handleTabChange('phase17_auditor')}
+              onOpenRunwayDevOps={() => handleTabChange('devops_runway')}
+              eftCheckoutSlot={
+                <ZataxEftCheckoutFlow
+                  currentUser={firebaseUser}
+                  selectedPlan={activeSubscriptionTier}
+                  onSelectPlan={setActiveSubscriptionTier}
+                  entitlement={userEntitlement}
+                  orders={userOrders}
+                  isAdmin={accessGate.isAdmin}
+                  onOpenAuth={() => setAuthModalOpen(true)}
+                  onUnlockFilingPack={() => handleTabChange('overview')}
+                  showBanner={showBanner}
+                />
+              }
+            />
+          </div>
+        )}
+
+        {/* PAYWALL-PROTECTED STATUTORY COMPLIANCE MODULES */}
+        {accessGate.unlocked && (
+          <>
         {/* UNIFIED 6 TRANSACTIONS -> 8 STATUTORY VIEWS HUB */}
         {activeTab === 'unified_8_views' && (
           <UnifiedEightViewsHub
@@ -2317,6 +2760,7 @@ export default function App() {
             addAuditLog={addAuditLog}
             showBanner={showBanner}
             categorizationRules={categorizationRules}
+            liveTaxableIncome={liveSnapshot.netTaxableIncome}
             onNavigateToVdp={(prefill) => {
               setVdpPrefillData(prefill || null);
               setActiveTab('vdp_disclosure');
@@ -2463,7 +2907,7 @@ export default function App() {
               checkPermission={checkPermission}
               addAuditLog={addAuditLog}
               showBanner={showBanner}
-              activeProfileName={profile.name}
+              activeProfileName={maskName(profile.name)}
             />
           </div>
         )}
@@ -2552,9 +2996,13 @@ export default function App() {
               currentUserRole={currentUserRole}
               checkPermission={checkPermission}
               profile={profile}
+              currentTier={activeSubscriptionTier}
+              onChangeTier={setActiveSubscriptionTier}
             />
           </div>
         )}
+
+        {/* 10B pricing moved above paywall gate so clients can pay via Capitec EFT */}
 
         {/* 11. SARS SANDBOX READINESS HUB */}
         {activeTab === 'sandbox_hub' && (
@@ -2732,6 +3180,8 @@ export default function App() {
             />
           </div>
         )}
+          </>
+        )}
 
       </main>
 
@@ -2739,7 +3189,7 @@ export default function App() {
       <footer className="border-t border-white/10 bg-[#0B0F19] px-4 py-4 text-center text-xs text-slate-500 font-mono">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
           <div>
-            Directive8SafeRegister Tracker • S Cengcani IP / Ilitha Fintech Operations (Pty) Ltd CIPC {maskCipcNumber('2026/707498/07', isSandboxEnvironment())} • Simulated System (Accreditations Pending Approval)
+            Directive8SafeRegister Tracker • {maskName('S. Cengcani')} IP / Ilitha Fintech Operations (Pty) Ltd CIPC {maskCipcNumber('', false)} • Simulated System (Accreditations Pending Approval)
           </div>
           <div className="text-[11px] text-slate-400">
             Rule 7 TAA (80-day limitation window) • SARS Source Code 4015 Audited • Real-Time Pre-Audit Active
@@ -2796,6 +3246,7 @@ export default function App() {
         onConfirmAddToLedger={handleConfirmQuickTransaction}
         currentUserRole={currentUserRole}
         showBanner={showBanner}
+        taxableIncomeZAR={liveSnapshot.netTaxableIncome}
         onInitiateVdp={(tx, auditResult) => {
           setPreAuditModalOpen(false);
           setPreAuditModalTx(null);
@@ -2818,7 +3269,7 @@ export default function App() {
       />
 
       {/* 7. GLOBAL FLOATING AI TAX COMPLIANCE ASSISTANT WIDGET */}
-      {activeTab !== 'ai_assistant' && (
+      {accessGate.unlocked && activeTab !== 'ai_assistant' && (
         <GlobalAiChatbotWidget
           profile={profile}
           currentUserRole={currentUserRole}
@@ -2828,6 +3279,14 @@ export default function App() {
           liveNetLiability={liveSnapshot.netTaxLiabilityOrRefund}
         />
       )}
+
+      {/* 7B. FIREBASE AUTH MODAL (LOGIN / SIGN UP + GOOGLE SIGN-IN) */}
+      <ZataxAuthModal
+        isOpen={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+        currentUser={firebaseUser}
+        showBanner={showBanner}
+      />
 
       {/* 8. PERMANENT SANDBOX PDF FOOTER ON EVERY PRINTED PAGE */}
       <div

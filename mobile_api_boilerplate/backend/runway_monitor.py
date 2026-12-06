@@ -3,6 +3,7 @@ from pydantic import BaseModel, Field
 from typing import List, Optional, Dict, Any
 import os
 import datetime
+import hashlib
 import random
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, text
@@ -13,16 +14,16 @@ router = APIRouter(
     tags=["Runway & Infrastructure Monitoring"]
 )
 
-# --- PRICING MATRIX CONSTANTS ---
-PRICING_LITE_ZAR = 99.0
-PRICING_PRO_ZAR = 450.0
-PRICING_WEALTH_ZAR = 2499.0
+# --- PRICING MATRIX CONSTANTS (Aligned with audit_pricing_engine.py) ---
+PRICING_LITE_ZAR = 149.0
+PRICING_PRO_ZAR = 499.0
+PRICING_WEALTH_ZAR = 1200.0
 
 # --- PYDANTIC SCHEMAS FOR DOCUMENTATION ---
 
 class ResourceUtilization(BaseModel):
     db_connections: int = Field(..., description="Active client database connections on PostgreSQL pool.", example=14)
-    storage_bytes: int = Field(..., description="Physical disk storage consumed by user databases in bytes.", example=15432900000)
+    storage_bytes: int = Field(..., description="Physical disk storage consumed by user databases in bytes.", example=536870912)
     cpu_usage_pct: float = Field(..., description="Dynamic CPU consumption metric of the container instance.", example=42.5)
     memory_used_mb: float = Field(..., description="Active RAM usage of the API processes in Megabytes.", example=742.0)
 
@@ -70,8 +71,9 @@ async def count_active_tiers_from_db(db: AsyncSession) -> Dict[str, int]:
                 # Fallback to seeded demo metrics
                 counts = {"lite": 42, "pro": 18, "wealth": 5}
         except Exception as e:
-            # Fallback gracefully with an error comment and seed values
-            print(f"[METRICS DATABASE ERROR] Fallback applied due to: {e}")
+            # Fallback gracefully with digested error telemetry
+            err_digest = hashlib.sha256(repr(e).encode("utf-8")).hexdigest()[:16]
+            print(f"[METRICS DATABASE ERROR] sha256:{err_digest} | FALLBACK:{type(e).__name__} | {datetime.datetime.now(datetime.timezone.utc).isoformat()}")
             counts = {"lite": 42, "pro": 18, "wealth": 5}
     else:
         # Sandbox mode fallback counts

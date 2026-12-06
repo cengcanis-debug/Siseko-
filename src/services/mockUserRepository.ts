@@ -2,9 +2,11 @@
 import { IUserRepository, User } from '../types/user';
 import { validateUserPatch } from './userRepository';
 
+import { maskName, maskEmail } from '../../lib/poipaMask';
+
 const DEFAULT_MOCK_USERS: User[] = [
-  { id: '1', name: 'Alice Mock', email: 'alice@example.com', status: 'active' },
-  { id: '2', name: 'Bob Sandbox-Test', email: 'bob@example.com', status: 'pending' }
+  { id: '1', name: maskName('A. Mock'), email: maskEmail('a***@*****.com'), status: 'active' },
+  { id: '2', name: maskName('B. Sandbox-Test'), email: maskEmail('b***@*****.com'), status: 'pending' }
 ];
 
 export class MockUserRepository implements IUserRepository {

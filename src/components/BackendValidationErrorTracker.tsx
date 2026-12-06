@@ -27,7 +27,14 @@ import {
 import { RoleType } from '../types';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
 import { isSandboxEnvironment, SANDBOX_FILE_PREFIX, SANDBOX_SIMULATION_BADGE } from '../utils/envConfig';
-import { maskCompanyTaxRef } from '../utils/popiaMasking';
+import {
+  maskID,
+  maskName,
+  maskPersal,
+  maskSarsTaxNumber,
+  maskVatNumber,
+  redactPiiInText
+} from '../lib/poipaMask';
 
 export interface BackendValidationError {
   id: string;
@@ -69,7 +76,7 @@ export const createInitialBackendValidationErrors = (): BackendValidationError[]
     errorMessage: "Element 'solarCocCertificateChecksum' cannot be null when claiming > R500,000 under Section 12BA super-allowance.",
     failedField: 'payload.schedules.s12BA.cocChecksum',
     payloadSnippet: JSON.stringify({
-      taxpayerRef: maskCompanyTaxRef("9304318273", isSandboxEnvironment()),
+      taxpayerRef: maskSarsTaxNumber('TAX-TOK-8273', false),
       taxYear: 2026,
       solarPanelsCost: 450000,
       inverterCost: 150000,
@@ -94,11 +101,11 @@ export const createInitialBackendValidationErrors = (): BackendValidationError[]
     moduleLabel: 'TCS Tax PIN Gateway',
     endpoint: 'POST /v3/tcs/verify-pin',
     errorCode: 'INVALID_TAXPAYER_CHECKSUM',
-    errorMessage: "Taxpayer Reference Number '981249012X' failed Mod-10 Luhn check validation.",
+    errorMessage: "Taxpayer Reference Number '••••••••••••' failed Mod-10 Luhn check validation.",
     failedField: 'request.taxpayerReferenceNumber',
     payloadSnippet: JSON.stringify({
-      taxpayerReferenceNumber: maskCompanyTaxRef("9304318273", isSandboxEnvironment()),
-      taxPin: "9821A849X0",
+      taxpayerReferenceNumber: maskSarsTaxNumber('TAX-TOK-8273', false),
+      taxPin: "••••••••••••",
       requestingEntity: "Transnet SOC Ltd",
       purpose: "Tender / Bid Award"
     }, null, 2),
@@ -142,14 +149,14 @@ export const createInitialBackendValidationErrors = (): BackendValidationError[]
     timestamp: '2026-08-29 20:30:19',
     module: 'SBD4_PERSAL',
     moduleLabel: 'SBD 4/9 CSD PERSAL',
-    endpoint: 'GET /api/v2/csd/director-check?persal=P7829104',
+    endpoint: `GET /api/v2/csd/director-check?persal=${maskPersal('TOK_PERSAL_XXXX_104')}`,
     errorCode: 'GATEWAY_UPSTREAM_TIMEOUT_504',
     errorMessage: "National Treasury CSD REST API upstream gateway timed out while verifying Director PERSAL record.",
     failedField: 'directors[1].persalNumber',
     payloadSnippet: JSON.stringify({
-      directorId: "900118-ENC-0083",
-      directorName: "Nompumelelo Khumalo",
-      persalNumber: "P7829104",
+      directorId: maskID('TOK_RSA_ID_XXXXXX_XXX_083'),
+      directorName: maskName('N. Khumalo'),
+      persalNumber: maskPersal('TOK_PERSAL_XXXX_104'),
       organOfState: "Gauteng Department of Infrastructure Development",
       hasSec30WrittenApproval: true
     }, null, 2),
@@ -172,8 +179,8 @@ export const createInitialBackendValidationErrors = (): BackendValidationError[]
     errorMessage: "Section 18A donation deduction cap exceeds 10% of taxpayer taxable income without carry-forward flag.",
     failedField: 'it3dCertificates[0].deductibleSection18AAmount',
     payloadSnippet: JSON.stringify({
-      pboNumber: "930048123",
-      donorTaxNumber: maskCompanyTaxRef("9304318273", isSandboxEnvironment()),
+      pboNumber: "PBO-TOK-8123",
+      donorTaxNumber: maskSarsTaxNumber("TAX-TOK-8273", false),
       totalDonationAmountZAR: 150000,
       taxableIncomeZAR: 850000,
       s18AMaxAllowableZAR: 85000,
@@ -321,7 +328,7 @@ export const BackendValidationErrorTracker: React.FC<BackendValidationErrorTrack
       failedField: 'invoiceItems[2].isDeductible',
       payloadSnippet: JSON.stringify({
         invoiceNumber: "INV-2026-9921",
-        merchantVatNumber: "4019284710",
+        merchantVatNumber: maskVatNumber("VAT-TOK-4710", false),
         totalAmountZAR: 3450.00,
         vatClaimedZAR: 450.00,
         expenseCategory: "Staff Entertainment & Dining",
@@ -385,7 +392,7 @@ export const BackendValidationErrorTracker: React.FC<BackendValidationErrorTrack
       `"${e.statutoryReference.replace(/"/g, '""')}"`
     ]);
 
-    const csvContent = [...headers, ...rows.map(r => r.join(','))].join('\n');
+    const csvContent = redactPiiInText([...headers, ...rows.map(r => r.join(','))].join('\n'));
     const filePrefix = isSandbox ? SANDBOX_FILE_PREFIX : '';
     downloadBlobFile(`${filePrefix}sars_sentinel_validation_errors_${ref}.csv`, csvContent, 'text/csv;charset=utf-8;');
     addAuditLog('VALIDATION_ERRORS_EXPORTED', `Exported Sentinel validation error diagnostics (${ref}, ${errors.length} records).`, 'info');

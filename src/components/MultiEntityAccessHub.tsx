@@ -52,10 +52,12 @@ import { SANDBOX_MASKED_BADGE, isSandboxEnvironment } from '../utils/envConfig';
 import {
   maskCipcNumber,
   maskVatNumber,
-  maskCompanyTaxRef,
+  maskSarsTaxNumber,
   maskPayeNumber,
-  sanitizeSandboxEmail
-} from '../utils/popiaMasking';
+  maskEmail,
+  maskName,
+  redactPiiInText
+} from '../lib/poipaMask';
 
 interface MultiEntityAccessHubProps {
   entities: BusinessEntityWorkspace[];
@@ -222,7 +224,7 @@ export const MultiEntityAccessHub: React.FC<MultiEntityAccessHubProps> = ({
   // Open Entity Modal for Create or Edit
   const openCreateEntityForm = () => {
     if (!canManageEntities) {
-      showBanner(`Access Denied: ${activeUser?.name} (${currentUserRole}) lacks permission to create business entities.`);
+      showBanner(`Access Denied: ${maskName(activeUser?.name)} (${currentUserRole}) lacks permission to create business entities.`);
       addAuditLog('ACCESS_DENIED_CREATE_ENTITY', `Role ${currentUserRole} attempted to open Create Entity modal.`, 'warn');
       return;
     }
@@ -243,7 +245,7 @@ export const MultiEntityAccessHub: React.FC<MultiEntityAccessHubProps> = ({
 
   const openEditEntityForm = (ent: BusinessEntityWorkspace) => {
     if (!canManageEntities) {
-      showBanner(`Access Denied: ${activeUser?.name} (${currentUserRole}) lacks permission to edit business entity profiles.`);
+      showBanner(`Access Denied: ${maskName(activeUser?.name)} (${currentUserRole}) lacks permission to edit business entity profiles.`);
       return;
     }
     setEditingEntityId(ent.id);
@@ -270,29 +272,39 @@ export const MultiEntityAccessHub: React.FC<MultiEntityAccessHubProps> = ({
       return;
     }
 
-    if (entityTaxRef.trim()) {
-      const taxCheck = validateSarsTaxReferenceNumber(entityTaxRef.trim());
+    const rawTaxRef = entityTaxRef.trim();
+    const isAlreadyMaskedTax = !rawTaxRef || /^•+$/.test(rawTaxRef) || /^TAX-TOK-/i.test(rawTaxRef);
+    if (rawTaxRef && !isAlreadyMaskedTax) {
+      const taxCheck = validateSarsTaxReferenceNumber(rawTaxRef);
       if (!taxCheck.isValid) {
         setEntityFormError(taxCheck.error || 'SARS Tax Reference must be 10 numeric digits.');
         return;
       }
     }
 
-    if (entityCipc.trim() && entityType === 'Small Business SME (Pty Ltd)') {
-      const cipcCheck = validateCipcRegistrationNumber(entityCipc.trim());
+    const rawCipc = entityCipc.trim();
+    const isAlreadyMaskedCipc = !rawCipc || rawCipc.includes('••••');
+    if (rawCipc && !isAlreadyMaskedCipc && entityType === 'Small Business SME (Pty Ltd)') {
+      const cipcCheck = validateCipcRegistrationNumber(rawCipc);
       if (!cipcCheck.isValid) {
         setEntityFormError(cipcCheck.error || 'CIPC Registration format must follow YYYY/NNNNNN/NN.');
         return;
       }
     }
 
-    if (entityVatRegistered && entityVatNumber.trim()) {
-      const cleanVat = entityVatNumber.replace(/\D/g, '');
+    const rawVat = entityVatNumber.trim();
+    const isAlreadyMaskedVat = !rawVat || /^•+$/.test(rawVat) || /^VAT-TOK-/i.test(rawVat);
+    if (entityVatRegistered && rawVat && !isAlreadyMaskedVat) {
+      const cleanVat = rawVat.replace(/\D/g, '');
       if (cleanVat.length !== 10 || !cleanVat.startsWith('4')) {
         setEntityFormError('South African VAT Registration Number must be 10 digits starting with 4.');
         return;
       }
     }
+
+    const tokenizedTaxRef = rawTaxRef ? maskSarsTaxNumber(rawTaxRef, true) : undefined;
+    const tokenizedVat = entityVatRegistered && rawVat ? maskVatNumber(rawVat, true) : undefined;
+    const tokenizedCipc = rawCipc ? maskCipcNumber(rawCipc, true) : undefined;
 
     if (editingEntityId) {
       onUpdateEntityProfile(
@@ -300,10 +312,10 @@ export const MultiEntityAccessHub: React.FC<MultiEntityAccessHubProps> = ({
         {
           name: entityName.trim(),
           entityType,
-          registrationNumber: entityCipc.trim() || undefined,
-          sarsTaxNumber: entityTaxRef.trim() || undefined,
+          registrationNumber: tokenizedCipc,
+          sarsTaxNumber: tokenizedTaxRef,
           vatRegistered: entityVatRegistered,
-          vatNumber: entityVatRegistered ? entityVatNumber.replace(/\D/g, '') : undefined,
+          vatNumber: tokenizedVat,
           taxBracketRate: entityTaxRate
         },
         {
@@ -327,16 +339,16 @@ export const MultiEntityAccessHub: React.FC<MultiEntityAccessHubProps> = ({
           name: entityName.trim(),
           entityType,
           vatRegistered: entityVatRegistered,
-          vatNumber: entityVatRegistered ? entityVatNumber.replace(/\D/g, '') : undefined,
-          registrationNumber: entityCipc.trim() || undefined,
-          sarsTaxNumber: entityTaxRef.trim() || undefined,
+          vatNumber: tokenizedVat,
+          registrationNumber: tokenizedCipc,
+          sarsTaxNumber: tokenizedTaxRef,
           taxBracketRate: entityTaxRate,
           provisionalCycle: 'Cycle 1 (Aug 31)',
           medicalAidMembers: 0,
           hasRetirementAnnuity: false,
           ficaStatus: 'Pending',
           ficaProgress: 45,
-          directorsList: [activeUser?.name || 'V Zenzile']
+          directorsList: [maskName(activeUser?.name || 'Director')]
         },
         transactions: [],
         invoices: [],
@@ -353,7 +365,7 @@ export const MultiEntityAccessHub: React.FC<MultiEntityAccessHubProps> = ({
   // User Form Handlers
   const openInviteUserForm = () => {
     if (!canManageTeam) {
-      showBanner(`Access Denied: ${activeUser?.name} (${currentUserRole}) lacks Team Management permission.`);
+      showBanner(`Access Denied: ${maskName(activeUser?.name)} (${currentUserRole}) lacks Team Management permission.`);
       addAuditLog('ACCESS_DENIED_INVITE_USER', `Role ${currentUserRole} attempted to invite a team member.`, 'warn');
       return;
     }
@@ -372,7 +384,7 @@ export const MultiEntityAccessHub: React.FC<MultiEntityAccessHubProps> = ({
 
   const openEditUserForm = (member: TeamMember) => {
     if (!canManageTeam) {
-      showBanner(`Access Denied: ${activeUser?.name} (${currentUserRole}) lacks Team Management permission.`);
+      showBanner(`Access Denied: ${maskName(activeUser?.name)} (${currentUserRole}) lacks Team Management permission.`);
       return;
     }
     setEditingMemberId(member.id);
@@ -502,7 +514,7 @@ export const MultiEntityAccessHub: React.FC<MultiEntityAccessHubProps> = ({
       title: newSubTitle.trim(),
       amountImpactZAR: newSubImpact,
       preparedByUserId: activeUser?.id || 'usr-current',
-      preparedByName: activeUser?.name || 'Current User',
+      preparedByName: maskName(activeUser?.name || 'Current User'),
       preparedByRole: currentUserRole
     });
     setNewSubTitle('');
@@ -546,15 +558,15 @@ export const MultiEntityAccessHub: React.FC<MultiEntityAccessHubProps> = ({
   const handleExportAuditLogCSV = () => {
     if (!canDownloadCSV) {
       showBanner(`Access Denied: Role "${currentUserRole}" cannot export CSV audit logs.`);
-      addAuditLog('ACCESS_DENIED_AUDIT_EXPORT', `Unauthorized audit log CSV export attempt by ${activeUser?.name}.`, 'warn');
+      addAuditLog('ACCESS_DENIED_AUDIT_EXPORT', `Unauthorized audit log CSV export attempt by ${maskName(activeUser?.name)}.`, 'warn');
       return;
     }
     const ref = generateSubmissionRef('AUDIT-TRAIL');
     const header = 'TIMESTAMP,USER_NAME,ROLE,ENTITY_NAME,ACTION,DETAILS';
     const rows = filteredAuditLogs.map(l =>
-      `"${l.timestamp}","${l.userName}","${l.userRole}","${l.entityName || 'Account Global'}","${l.action}","${l.details.replace(/"/g, '""')}"`
+      `"${l.timestamp}","${maskName(l.userName)}","${l.userRole}","${l.entityName || 'Account Global'}","${l.action}","${redactPiiInText(l.details).replace(/"/g, '""')}"`
     );
-    downloadBlobFile(`${isSandbox ? 'SANDBOX_ONLY_' : ''}ZAtax_MultiEntity_Audit_${ref}.csv`, [header, ...rows].join('\n'), 'text/csv;charset=utf-8;');
+    downloadBlobFile(`${isSandbox ? 'SANDBOX_ONLY_' : ''}ZAtax_MultiEntity_Audit_${ref}.csv`, redactPiiInText([header, ...rows].join('\n')), 'text/csv;charset=utf-8;');
     addAuditLog('AUDIT_LOG_EXPORTED', `Exported ${filteredAuditLogs.length} audit events (${ref}).`);
     showBanner(`Downloaded Multi-Entity Audit Log CSV (${ref}).`);
   };
@@ -578,9 +590,9 @@ export const MultiEntityAccessHub: React.FC<MultiEntityAccessHubProps> = ({
         `"${ent.code}"`,
         `"${ent.profile.name.replace(/"/g, '""')}"`,
         `"${ent.profile.entityType}"`,
-        `"${maskCipcNumber(ent.profile.registrationNumber, isSandbox)}"`,
-        `"${maskCompanyTaxRef(ent.profile.sarsTaxNumber, isSandbox)}"`,
-        `"${maskVatNumber(ent.profile.vatNumber, isSandbox)}"`,
+        `"${maskCipcNumber(ent.profile.registrationNumber, false)}"`,
+        `"${maskSarsTaxNumber(ent.profile.sarsTaxNumber, false)}"`,
+        `"${maskVatNumber(ent.profile.vatNumber, false)}"`,
         `"${ent.sector.replace(/"/g, '""')}"`,
         `"${ent.financialYearEnd}"`,
         snap.grossIncome,
@@ -589,7 +601,7 @@ export const MultiEntityAccessHub: React.FC<MultiEntityAccessHubProps> = ({
       ].join(',');
     });
 
-    downloadBlobFile(`${isSandbox ? 'SANDBOX_ONLY_' : ''}ZAtax_Consolidated_Entities_${ref}.csv`, [...headers, ...rows].join('\n'), 'text/csv;charset=utf-8;');
+    downloadBlobFile(`${isSandbox ? 'SANDBOX_ONLY_' : ''}ZAtax_Consolidated_Entities_${ref}.csv`, redactPiiInText([...headers, ...rows].join('\n')), 'text/csv;charset=utf-8;');
     addAuditLog('CONSOLIDATED_ENTITIES_EXPORTED', `Exported consolidated tax position across ${authorizedList.length} authorized entities (${ref}).`);
     showBanner(`Downloaded Consolidated Multi-Entity CSV (${authorizedList.length} entities).`);
   };
@@ -610,7 +622,7 @@ export const MultiEntityAccessHub: React.FC<MultiEntityAccessHubProps> = ({
             )}
           </div>
           <p className="text-xs text-slate-400">
-            Signed in as <strong className="text-white">{activeUser?.name}</strong>
+            Signed in as <strong className="text-white">{maskName(activeUser?.name)}</strong>
             <span className="mx-1.5 text-slate-600">·</span>
             <span>{activeUser?.role}</span>
             <span className="mx-1.5 text-slate-600">·</span>
@@ -700,7 +712,7 @@ export const MultiEntityAccessHub: React.FC<MultiEntityAccessHubProps> = ({
           <span className="text-[11px] text-slate-400 block truncate">
             {activeUserLoading
               ? `Role standing: ${currentUserRole}`
-              : `${activeRepoUser?.name || activeUser?.name} · ${activeRepoUser?.status || 'active'} · ${currentUserRole}`}
+              : `${maskName(activeRepoUser?.name || activeUser?.name)} · ${activeRepoUser?.status || 'active'} · ${currentUserRole}`}
           </span>
         </div>
       </div>
@@ -842,23 +854,23 @@ export const MultiEntityAccessHub: React.FC<MultiEntityAccessHubProps> = ({
                             <div className="text-[11px] text-slate-400 font-mono tabular-nums mt-0.5 flex flex-wrap items-center gap-x-2">
                               <span>Code: {ent.code}</span>
                               <span>·</span>
-                              <span>Tax Ref {maskCompanyTaxRef(ent.profile.sarsTaxNumber, isSandbox)}</span>
+                              <span>Tax Ref {maskSarsTaxNumber(ent.profile.sarsTaxNumber, false)}</span>
                               {ent.profile.registrationNumber && (
                                 <>
                                   <span>·</span>
-                                  <span>CIPC {maskCipcNumber(ent.profile.registrationNumber, isSandbox)}</span>
+                                  <span>CIPC {maskCipcNumber(ent.profile.registrationNumber, false)}</span>
                                 </>
                               )}
                               {ent.profile.vatRegistered && (
                                 <>
                                   <span>·</span>
-                                  <span>VAT {maskVatNumber(ent.profile.vatNumber, isSandbox)}</span>
+                                  <span>VAT {maskVatNumber(ent.profile.vatNumber, false)}</span>
                                 </>
                               )}
                               {(ent.profile.payeNumber || ent.id === 'ent-ilitha-fintech') && (
                                 <>
                                   <span>·</span>
-                                  <span>PAYE {maskPayeNumber(ent.profile.payeNumber || '7910284910', isSandbox)}</span>
+                                  <span>PAYE {maskPayeNumber(ent.profile.payeNumber || 'PAYE-TOK-4910', false)}</span>
                                 </>
                               )}
                             </div>
@@ -1014,11 +1026,11 @@ export const MultiEntityAccessHub: React.FC<MultiEntityAccessHubProps> = ({
                       <tr key={member.id} className={isCurrentUser ? 'bg-cyan-500/5' : 'hover:bg-white/[0.02]'}>
                         <td className="py-3.5 px-4">
                           <div className="font-semibold text-white">
-                            {member.name}
+                            {maskName(member.name)}
                             {isCurrentUser && <span className="ml-2 text-[11px] text-cyan-300 font-medium">· Signed In</span>}
                           </div>
                           <div className="text-[11px] text-slate-400 mt-0.5">
-                            {sanitizeSandboxEmail(member.email, isSandbox)} · {member.title || member.role}
+                            {maskEmail(member.email)} · {member.title || member.role}
                           </div>
                         </td>
 
@@ -1243,11 +1255,11 @@ export const MultiEntityAccessHub: React.FC<MultiEntityAccessHubProps> = ({
                       <span>·</span>
                       <span>Impact: {formatZAR(item.amountImpactZAR)}</span>
                       <span>·</span>
-                      <span>Prepared by {item.preparedByName} ({item.preparedByRole}) on {item.preparedAt}</span>
+                      <span>Prepared by {maskName(item.preparedByName)} ({item.preparedByRole}) on {item.preparedAt}</span>
                     </div>
                     {item.reviewedByName && (
                       <div className="text-xs text-slate-300 pt-1">
-                        Reviewed by <strong>{item.reviewedByName}</strong> ({item.reviewedByRole}) · {item.reviewNotes || 'No remarks'}
+                        Reviewed by <strong>{maskName(item.reviewedByName)}</strong> ({item.reviewedByRole}) · {item.reviewNotes || 'No remarks'}
                         {item.sarsRefNumber && <span className="ml-2 font-mono text-emerald-400">Ref: {item.sarsRefNumber}</span>}
                       </div>
                     )}
@@ -1369,14 +1381,14 @@ export const MultiEntityAccessHub: React.FC<MultiEntityAccessHubProps> = ({
                         {new Date(log.timestamp).toLocaleString()}
                       </td>
                       <td className="py-2.5 px-4 text-[11px] text-slate-200 whitespace-nowrap">
-                        {log.userName} · {log.userRole}
+                        {maskName(log.userName)} · {log.userRole}
                       </td>
                       <td className="py-2.5 px-4 text-[11px] text-cyan-300 whitespace-nowrap">
                         {log.entityName || 'Account Global'}
                       </td>
                       <td className="py-2.5 px-4 text-[11px]">
                         <span className="text-amber-400 font-semibold mr-2">{log.action}</span>
-                        <span className="text-slate-300 font-sans">{log.details}</span>
+                        <span className="text-slate-300 font-sans">{redactPiiInText(log.details)}</span>
                       </td>
                     </tr>
                   ))}
@@ -1598,7 +1610,7 @@ export const MultiEntityAccessHub: React.FC<MultiEntityAccessHubProps> = ({
                   type="text"
                   value={memberName}
                   onChange={(e) => setMemberName(e.target.value)}
-                  placeholder="e.g. Nomsa Dlamini"
+                  placeholder="e.g. N. Dlamini"
                   className="w-full bg-slate-950 border border-white/15 rounded-lg px-3 py-2 text-white"
                   required
                 />
@@ -1610,7 +1622,7 @@ export const MultiEntityAccessHub: React.FC<MultiEntityAccessHubProps> = ({
                   type="email"
                   value={memberEmail}
                   onChange={(e) => setMemberEmail(e.target.value)}
-                  placeholder="nomsa@company.co.za"
+                  placeholder="e.g. n***@*****.co.za"
                   className="w-full bg-slate-950 border border-white/15 rounded-lg px-3 py-2 text-white"
                   required
                 />

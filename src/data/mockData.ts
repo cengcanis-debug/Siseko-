@@ -13,20 +13,20 @@ export const initialTaxProfile: UserTaxProfile = {
   name: 'Ilitha Fintech Operations (Pty) Ltd',
   entityType: 'Small Business SME (Pty Ltd)',
   vatRegistered: true,
-  vatNumber: '4910284910',
+  vatNumber: 'VAT-TOK-4910',
   taxBracketRate: 0.27, // 27% South African corporate tax rate
   provisionalCycle: 'Cycle 1 (Aug 31)',
   medicalAidMembers: 0,
   hasRetirementAnnuity: false,
-  // Identity & FICA fields
-  idNumber: '9001015000085',
-  registrationNumber: '2026/707498/07',
-  sarsTaxNumber: '9304318273',
-  payeNumber: '7910284910',
-  email: 'support@ilithafintech.co.za',
+  // Identity & FICA fields (POPIA Tokenized)
+  idNumber: 'TOK_RSA_ID_XXXXXX_XXX_085',
+  registrationNumber: 'CIPC-TOK-1007',
+  sarsTaxNumber: 'TAX-TOK-8273',
+  payeNumber: 'PAYE-TOK-4910',
+  email: 's***@*****.co.za',
   ficaStatus: 'Verified',
   ficaProgress: 100,
-  directorsList: ['V Zenzile', 'S Cengcani'],
+  directorsList: ['V. Zenzile', 'S. Cengcani'],
   isOtpVerified: true,
   lastIdentitySync: '2026-09-30',
   // Statutory Enhancement Defaults
@@ -83,7 +83,7 @@ export const initialTransactions: TaxTransaction[] = [
     deductiblePercentage: 0,
     taxPositionImpactZAR: 12130.43, // (45000 - 5869.57) * 0.31 marginal tax due
     explanation: 'Revenue generated from professional consulting services. R5,869.57 output VAT set aside for VAT201 return. Net R39,130.43 added to provisional taxable income.',
-    bankAccountSource: 'FNB Business Current',
+    bankAccountSource: 'Capitec Business EFT (****5013)',
     status: 'classified',
   },
   {
@@ -100,7 +100,7 @@ export const initialTransactions: TaxTransaction[] = [
     deductiblePercentage: 100,
     taxPositionImpactZAR: -7750.00, // 25000 * 0.31 tax saved
     explanation: 'Qualifies for 100% first-year write-off for small business computing tools under SARS Section 12C/11(e). Input VAT of R3,750 is fully claimable.',
-    bankAccountSource: 'FNB Business Current',
+    bankAccountSource: 'Capitec Business EFT (****5013)',
     status: 'classified',
   },
   {
@@ -117,7 +117,7 @@ export const initialTransactions: TaxTransaction[] = [
     deductiblePercentage: 100,
     taxPositionImpactZAR: -2015.00, // 6500 * 0.31 direct tax reduction
     explanation: 'Deductible under SARS Section 11F (up to 27.5% of remuneration/taxable income). Instantly lowers your normal tax calculation by R2,015.',
-    bankAccountSource: 'Nedbank Corporate Current',
+    bankAccountSource: 'Capitec Business EFT (****5013)',
     status: 'classified',
   },
   {
@@ -134,7 +134,7 @@ export const initialTransactions: TaxTransaction[] = [
     deductiblePercentage: 80, // 80% business use apportionment
     taxPositionImpactZAR: -409.51,
     explanation: 'Apportioned 80% for business consulting use and 20% personal use as per SARS Interpretation Note 47. Deductible amount R1,321.',
-    bankAccountSource: 'FNB Business Current',
+    bankAccountSource: 'Capitec Business EFT (****5013)',
     status: 'classified',
   },
   {
@@ -151,7 +151,7 @@ export const initialTransactions: TaxTransaction[] = [
     deductiblePercentage: 100,
     taxPositionImpactZAR: -384.40,
     explanation: 'Local business travel exclusively for client engagements. 100% deductible against business gross income. Retain e-receipt trip logs.',
-    bankAccountSource: 'FNB Business Current',
+    bankAccountSource: 'Capitec Business EFT (****5013)',
     status: 'classified',
   },
   {
@@ -168,7 +168,7 @@ export const initialTransactions: TaxTransaction[] = [
     deductiblePercentage: 0,
     taxPositionImpactZAR: 0,
     explanation: 'SARS Section 23(c) strictly prevents claiming deductions or VAT input tax on personal meals or general client entertainment unless specifically billed as a seminar/conference item.',
-    bankAccountSource: 'Nedbank Corporate Current',
+    bankAccountSource: 'Capitec Business EFT (****5013)',
     status: 'flagged_mixed_use',
   },
   {
@@ -185,7 +185,7 @@ export const initialTransactions: TaxTransaction[] = [
     deductiblePercentage: 100,
     taxPositionImpactZAR: -3510.00,
     explanation: 'Cloud compute hosting directly supporting SA fintech SaaS delivery. R1,950 input VAT claimable under Box 15.',
-    bankAccountSource: 'FNB Business Current',
+    bankAccountSource: 'Capitec Business EFT (****5013)',
     status: 'classified',
   },
   {
@@ -202,7 +202,7 @@ export const initialTransactions: TaxTransaction[] = [
     deductiblePercentage: 0,
     taxPositionImpactZAR: 8100.00,
     explanation: 'Standard rated consulting fee billed to SA enterprise partner. R4,500 output VAT declared in VAT201 Box 4.',
-    bankAccountSource: 'FNB Business Current',
+    bankAccountSource: 'Capitec Business EFT (****5013)',
     status: 'classified',
   }
 ];
@@ -211,7 +211,7 @@ export const initialInvoices: InvoiceRecord[] = [
   {
     id: 'inv-301',
     supplierName: 'Makro Commercial (Massmart)',
-    vatNumber: '4910123890',
+    vatNumber: 'VAT-TOK-3890',
     invoiceNumber: 'MAK-JHB-8921',
     date: '2026-06-14',
     category: 'Office Stationery & Desks',
@@ -228,7 +228,7 @@ export const initialInvoices: InvoiceRecord[] = [
   {
     id: 'inv-302',
     supplierName: 'Hertz Rent-A-Car O.R. Tambo Airport',
-    vatNumber: '4220198765',
+    vatNumber: 'VAT-TOK-8765',
     invoiceNumber: 'HRZ-99120',
     date: '2026-06-05',
     category: 'Vehicle Rental - Client Site Visit',
@@ -245,7 +245,7 @@ export const initialInvoices: InvoiceRecord[] = [
   {
     id: 'inv-petrol-1',
     supplierName: 'Shell Ultra City Midrand (N1 North)',
-    vatNumber: '4450192834',
+    vatNumber: 'VAT-TOK-2834',
     invoiceNumber: 'SHL-MID-4402',
     date: '2026-06-20',
     category: 'Motor Vehicle Fuel & Petrol',
@@ -267,7 +267,7 @@ export const initialInvoices: InvoiceRecord[] = [
   {
     id: 'inv-petrol-2',
     supplierName: 'Sasol Rosebank Convenience Centre',
-    vatNumber: '4029182374',
+    vatNumber: 'VAT-TOK-2374',
     invoiceNumber: 'SAS-RSB-901',
     date: '2026-06-22',
     category: 'Motor Vehicle Fuel & Petrol',
@@ -289,7 +289,7 @@ export const initialInvoices: InvoiceRecord[] = [
   {
     id: 'inv-petrol-3',
     supplierName: 'Engen 1-Stop Durban Southbound (Out of Route)',
-    vatNumber: '4820194821',
+    vatNumber: 'VAT-TOK-4821',
     invoiceNumber: 'ENG-DBN-771',
     date: '2026-06-20',
     category: 'Motor Vehicle Fuel & Petrol',
@@ -312,23 +312,23 @@ export const initialInvoices: InvoiceRecord[] = [
 
 export const initialBankAccounts: BankAccount[] = [
   {
-    id: 'bank-fnb',
-    bankName: 'First National Bank (FNB)',
-    accountName: 'FNB Commercial Enterprise Account',
-    accountNumberMasked: '•••• •••• •••• 6192',
+    id: 'bank-capitec-primary',
+    bankName: 'Capitec Bank',
+    accountName: 'Capitec Business EFT Account (****5013)',
+    accountNumberMasked: '****5013',
     balanceZAR: 74250.80,
     accountType: 'Business Current',
-    lastSynced: 'Real-time API Feed (Open Banking TLS 1.3)',
+    lastSynced: 'Capitec Instant EFT Settlement (Branch 470010)',
     status: 'Connected',
   },
   {
-    id: 'bank-standard',
-    bankName: 'Standard Bank',
-    accountName: 'Corporate Operational Cheque',
-    accountNumberMasked: '•••• •••• •••• 9820',
+    id: 'bank-capitec-reserve',
+    bankName: 'Capitec Bank',
+    accountName: 'Capitec Operational Reserve (****5013)',
+    accountNumberMasked: '****5013',
     balanceZAR: 18400.00,
-    accountType: 'Business Current',
-    lastSynced: 'Synchronized via Direct API',
+    accountType: 'Savings Feed',
+    lastSynced: 'Capitec Settlement Verified',
     status: 'Connected',
   }
 ];
@@ -374,7 +374,7 @@ export const pendingMixedUseFeed: PendingBankTransaction[] = [
   {
     id: 'feed-801',
     date: '2026-06-21',
-    rawMerchant: 'iStore Sandton Drive - Apple Care & iPad Pro',
+    rawMerchant: 'iStore Sandton - Apple Care & iPad Pro',
     amount: 19800.00,
     type: 'debit',
     suggestedAction: 'mixed_use_split',
@@ -392,7 +392,7 @@ export const pendingMixedUseFeed: PendingBankTransaction[] = [
   {
     id: 'feed-803',
     date: '2026-06-22',
-    rawMerchant: 'EFT Deposit - M Khumalo Project Milestone',
+    rawMerchant: 'EFT Deposit - M. Khumalo Project Milestone',
     amount: 15000.00,
     type: 'credit',
     suggestedAction: 'income',

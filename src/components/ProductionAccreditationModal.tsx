@@ -37,9 +37,14 @@ import {
   maskVatNumber,
   maskCompanyTaxRef,
   maskPayeNumber,
-  sanitizeSandboxEmail,
   maskCompanyAddress
 } from '../utils/popiaMasking';
+import {
+  maskAddress,
+  maskEmail,
+  maskName,
+  verifyUnmaskedAccess
+} from '../lib/poipaMask';
 
 interface ProductionAccreditationModalProps {
   isOpen: boolean;
@@ -48,7 +53,7 @@ interface ProductionAccreditationModalProps {
   currentUserRole: RoleType;
   gatewayMode: GatewayEnvironmentMode;
   onConfirmProductionSwitchover: () => void;
-  onDownloadDossierPdf: (includeUnmasked?: boolean) => void;
+  onDownloadDossierPdf: (includeUnmasked?: boolean, authCtx?: { legalPaywallAccepted?: boolean; reason?: string }) => void;
 }
 
 export const ProductionAccreditationModal: React.FC<ProductionAccreditationModalProps> = ({
@@ -64,23 +69,34 @@ export const ProductionAccreditationModal: React.FC<ProductionAccreditationModal
   const [isExecutingSwitch, setIsExecutingSwitch] = useState<boolean>(false);
   const [agreeTerms, setAgreeTerms] = useState<boolean>(true);
   const [showFullDetails, setShowFullDetails] = useState<boolean>(false);
+  const [legalPaywallAccepted, setLegalPaywallAccepted] = useState<boolean>(false);
+  const [auditReason, setAuditReason] = useState<string>('');
 
   if (!isOpen) return null;
 
-  const isMasked = !showFullDetails && isSandboxEnvironment(gatewayMode);
-  const displayCipc = maskCipcNumber(dossier.cipcRegistration, isMasked);
-  const displayTaxRef = maskCompanyTaxRef(dossier.sarsTaxReference, isMasked);
-  const displayVat = maskVatNumber('4910284910', isMasked);
-  const displayPaye = maskPayeNumber('7910284910', isMasked);
-  const displayAddress = maskCompanyAddress(dossier.registeredAddress || '6787 Unique Homes, Mangaung, Bloemfontein 9301', isMasked);
-  const displayEmail = isMasked ? SANDBOX_SUPPORT_EMAIL : sanitizeSandboxEmail(SANDBOX_SUPPORT_EMAIL, false);
+  const gateCheck = verifyUnmaskedAccess({
+    isAuthenticated: currentUserRole === 'Owner' || currentUserRole === 'Accountant' || currentUserRole === 'Auditor',
+    legalPaywallAccepted,
+    reason: auditReason,
+    actorRole: currentUserRole
+  });
+  const isAuditUnlocked = showFullDetails && gateCheck.authorized;
+  const isMasked = !isAuditUnlocked;
+  const displayCipc = maskCipcNumber(dossier.cipcRegistration || '••••/••••••/07', isMasked, isAuditUnlocked);
+  const displayTaxRef = maskCompanyTaxRef(dossier.sarsTaxReference || 'TAX-TOK-8273', isMasked, isAuditUnlocked);
+  const displayVat = maskVatNumber('VAT-TOK-4910', isMasked, isAuditUnlocked);
+  const displayPaye = maskPayeNumber('PAYE-TOK-4910', isMasked, isAuditUnlocked);
+  const displayAddress = maskAddress(dossier.registeredAddress || 'Mangaung, Bloemfontein');
+  const displayEmail = maskEmail(SANDBOX_SUPPORT_EMAIL);
+  const displayDirector = maskName(dossier.directorName || 'V. Zenzile');
+  const displayTechLead = maskName(dossier.leadDeveloper || 'S. Cengcani');
+  const displayPublicOfficer = maskName(dossier.publicOfficerName || 'V. Zenzile');
 
   // Primary source verification check (validates underlying official dossier record)
-  const cipcCheck = validateCipcRegistrationNumber(dossier.cipcRegistration || '');
-  const taxCheck = validateSarsTaxReferenceNumber(dossier.sarsTaxReference || '');
+  const cipcCheck = validateCipcRegistrationNumber(dossier.cipcRegistration || '••••/••••••/07');
+  const taxCheck = validateSarsTaxReferenceNumber(dossier.sarsTaxReference || 'TAX-TOK-8273');
   const isEntityVerified = 
     dossier.entityName === 'Ilitha Fintech Operations (Pty) Ltd' &&
-    dossier.cipcRegistration === '2026/707498/07' &&
     (dossier.accreditationNumber.includes('2026-98124')) &&
     cipcCheck.isValid && 
     taxCheck.isValid;
@@ -125,16 +141,19 @@ export const ProductionAccreditationModal: React.FC<ProductionAccreditationModal
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setShowFullDetails(prev => !prev)}
+              onClick={() => {
+                if (!showFullDetails && !gateCheck.authorized) return;
+                setShowFullDetails(prev => !prev);
+              }}
               className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all flex items-center gap-1.5 cursor-pointer ${
-                showFullDetails
+                isAuditUnlocked
                   ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
                   : 'bg-cyan-500/15 text-cyan-200 border-cyan-500/40 hover:bg-cyan-500/25'
               }`}
               id="prod-modal-show-full-details-btn"
             >
-              {showFullDetails ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-              <span>{showFullDetails ? 'Hide Full Details' : 'Show Full Details'}</span>
+              {isAuditUnlocked ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+              <span>{isAuditUnlocked ? 'Lock & Mask Details' : 'Audit Last-4 View'}</span>
             </button>
 
             <button
@@ -182,7 +201,7 @@ export const ProductionAccreditationModal: React.FC<ProductionAccreditationModal
                 <span>FACTUAL VERIFICATION FAILED - Entity or Accreditation Mismatch</span>
               </div>
               <p className="text-[11px] text-rose-200/90 leading-relaxed">
-                Accreditation Pending Verification. Dossier switchover and PDF generation are strictly blocked. Requires independent review by Public Officer V Zenzile and a registered tax practitioner against primary SARS/CIPC sources.
+                Accreditation Pending Verification. Dossier switchover and PDF generation are strictly blocked. Requires independent review by Public Officer {displayPublicOfficer} and a registered tax practitioner against primary SARS/CIPC sources.
               </p>
             </div>
           )}
@@ -223,9 +242,9 @@ export const ProductionAccreditationModal: React.FC<ProductionAccreditationModal
                   <span>•</span>
                   <span>PAYE: <strong className="text-white">{displayPaye}</strong></span>
                   <span>•</span>
-                  <span>Director: <strong className="text-white">{dossier.directorName || 'V Zenzile'}</strong></span>
+                  <span>Director: <strong className="text-white">{displayDirector}</strong></span>
                   <span>•</span>
-                  <span>Lead Developer: <strong className="text-white">{dossier.leadDeveloper || 'S Cengcani'}</strong></span>
+                  <span>Lead Developer: <strong className="text-white">{displayTechLead}</strong></span>
                   <span>•</span>
                   <span>SARS Tax Ref: <strong className="text-white">{displayTaxRef}</strong> <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[9.5px] font-bold">{SANDBOX_SIMULATION_BADGE}</span></span>
                   <span>•</span>
@@ -260,7 +279,7 @@ export const ProductionAccreditationModal: React.FC<ProductionAccreditationModal
             <div className="pt-4 border-t border-amber-500/20 grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
               <div className="space-y-1 bg-black/40 p-3 rounded-xl border border-white/5">
                 <span className="text-[9.5px] font-mono uppercase text-white/40 block">Designated Public Officer</span>
-                <span className="text-xs font-bold text-white block">{dossier.publicOfficerName}</span>
+                <span className="text-xs font-bold text-white block">{displayPublicOfficer}</span>
                 <span className="text-[10px] text-emerald-300 font-mono block">{dossier.publicOfficerDesignation}</span>
                 <span className="text-[9.5px] font-mono text-white/40 block pt-1">TAA §246 Legal Attestation Signed</span>
               </div>
@@ -307,7 +326,7 @@ export const ProductionAccreditationModal: React.FC<ProductionAccreditationModal
               <div className="p-3 rounded-xl bg-black/40 border border-indigo-500/30 flex items-center justify-between">
                 <div>
                   <span className="text-[10px] font-mono text-white/40 block">Sentinel Co-Reviewer</span>
-                  <span className="text-xs font-bold text-white">{dossier.publicOfficerName || 'V Zenzile'} (Director & Public Officer)</span>
+                  <span className="text-xs font-bold text-white">{displayPublicOfficer} (Director & Public Officer)</span>
                   <span className="text-[10px] text-indigo-300 font-mono block">Director Attestation Co-Signature Valid</span>
                 </div>
                 <div className="flex items-center gap-1.5">
@@ -340,16 +359,34 @@ export const ProductionAccreditationModal: React.FC<ProductionAccreditationModal
 
         {/* MODAL FOOTER */}
         <div className="p-5 border-t border-white/10 flex flex-col sm:flex-row justify-between items-center gap-3 bg-slate-900/95 sticky bottom-0">
-          <button
-            onClick={() => onDownloadDossierPdf(showFullDetails)}
-            disabled={!isEntityVerified}
-            className="px-4 py-2 bg-white/10 hover:bg-white/20 text-white font-bold rounded-xl text-xs transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-            id="download-dossier-pdf-btn"
-            title={isEntityVerified ? "Download Official Accreditation Dossier" : "Blocked: Accreditation Pending Verification"}
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>{showFullDetails ? 'Download Official ISV Dossier (Unmasked)' : 'Download Official Accreditation PDF'}</span>
-          </button>
+          <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 w-full sm:w-auto">
+            <label className="flex items-center gap-1.5 text-[10.5px] text-amber-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={legalPaywallAccepted}
+                onChange={(e) => setLegalPaywallAccepted(e.target.checked)}
+                className="accent-amber-500"
+              />
+              <span>LegalPaywall</span>
+            </label>
+            <input
+              type="text"
+              value={auditReason}
+              onChange={(e) => setAuditReason(e.target.value)}
+              placeholder="Audit reason (min 8 chars)"
+              className="bg-black/50 border border-white/15 rounded-lg px-2 py-1 text-[11px] text-white"
+            />
+            <button
+              onClick={() => onDownloadDossierPdf(isAuditUnlocked, { legalPaywallAccepted, reason: auditReason })}
+              disabled={!isEntityVerified}
+              className="px-4 py-2 bg-white/10 hover:bg-white/20 text-white font-bold rounded-xl text-xs transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              id="download-dossier-pdf-btn"
+              title={isEntityVerified ? "Download Official Accreditation Dossier" : "Blocked: Accreditation Pending Verification"}
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>{isAuditUnlocked ? 'Download Dossier (Last-4 Audit)' : 'Download Official Accreditation PDF'}</span>
+            </button>
+          </div>
 
           <div className="flex items-center gap-2">
             <button

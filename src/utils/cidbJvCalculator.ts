@@ -29,7 +29,7 @@ export const CIDB_GRADE_THRESHOLDS: Record<number, number> = {
   6: 20000000,     // R20,000,000 (R20m)
   7: 60000000,     // R60,000,000 (R60m)
   8: 200000000,    // R200,000,000 (R200m)
-  9: 999999999999, // Unlimited (>R200m)
+  9: Number.MAX_SAFE_INTEGER, // Unlimited (>R200m)
 };
 
 export interface JvPartnerInput {

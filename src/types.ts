@@ -149,7 +149,7 @@ export interface InvoiceRecord {
 
 export interface BankAccount {
   id: string;
-  bankName: 'First National Bank (FNB)' | 'Standard Bank' | 'Capitec Bank' | 'Nedbank' | 'Absa';
+  bankName: 'Capitec Bank';
   accountName: string;
   accountNumberMasked: string;
   balanceZAR: number;
@@ -427,6 +427,7 @@ export interface TransactionPreAuditResult {
   transactionId: string;
   overallRisk: SarsRiskSeverity;
   riskScore: number; // 0 (perfectly compliant) to 100 (critical non-compliance)
+  defenseScore?: number; // 100 when Total Worst-Case Exposure = R0; otherwise 100 - (Exposure / Taxable Income * 100), capped at 0
   auditedAt: string;
   sourceCodeAffected: string; // e.g. "4015 (Business Travel)", "4016 (Entertainment)", "4030 (Consulting)"
   claimedDeductionAmountZAR: number;
@@ -749,9 +750,9 @@ export interface Emp501InterimDeclaration {
   submissionRef: string;
   employerName: string;
   tradingName: string;
-  payeReferenceNumber: string; // e.g. '7940182914'
-  uifReferenceNumber: string; // e.g. 'U12089471'
-  sdlReferenceNumber: string; // e.g. 'L40182914'
+  payeReferenceNumber: string; // e.g. '••••••••••••'
+  uifReferenceNumber: string; // e.g. '••••••••••••'
+  sdlReferenceNumber: string; // e.g. '••••••••••••'
   reconciliationPeriod: '202608' | 'INTERIM_2026'; // 1 March to 31 August
   declarationType: 'INTERIM_RECONCILIATION' | 'ANNUAL_FINAL';
   totalPayeDeclared: number;

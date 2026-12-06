@@ -1,0 +1,299 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() &&
+        request.auth.token.email is string &&
+        request.auth.token.email == 'cengcanis@gmail.com';
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidPlan(plan) {
+      return plan is string && plan in ['lite', 'pro', 'wealth'];
+    }
+
+    function isValidPaymentOrder(data) {
+      return data.keys().hasAll([
+        'uid', 'emailMasked', 'plan', 'planLabel', 'amountZar', 'paymentMethod',
+        'status', 'beneficiaryName', 'bankName', 'accountMasked', 'branchCode',
+        'swiftCode', 'reference', 'proofFileName', 'proofSummary', 'proofUploadedAt',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'emailMasked', 'plan', 'planLabel', 'amountZar', 'paymentMethod',
+        'status', 'beneficiaryName', 'bankName', 'accountMasked', 'branchCode',
+        'swiftCode', 'reference', 'proofFileName', 'proofSummary', 'proofUploadedAt',
+        'reviewedByMasked', 'reviewNote', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.uid) &&
+      data.emailMasked is string && data.emailMasked.size() >= 5 && data.emailMasked.size() <= 120 &&
+      isValidPlan(data.plan) &&
+      data.planLabel is string && data.planLabel.size() >= 2 && data.planLabel.size() <= 100 &&
+      (data.amountZar is int || data.amountZar is float) && data.amountZar in [149, 499, 1200] &&
+      data.paymentMethod == 'instant_eft' &&
+      data.status is string && data.status in ['pending_verification', 'verified', 'rejected'] &&
+      data.beneficiaryName is string && data.beneficiaryName.size() >= 2 && data.beneficiaryName.size() <= 100 &&
+      data.bankName == 'Capitec Bank' &&
+      data.accountMasked == '****5013' &&
+      data.branchCode is string && data.branchCode.size() >= 4 && data.branchCode.size() <= 16 &&
+      data.swiftCode is string && data.swiftCode.size() >= 6 && data.swiftCode.size() <= 20 &&
+      data.reference is string && data.reference.size() >= 4 && data.reference.size() <= 64 &&
+      data.proofFileName is string && data.proofFileName.size() >= 3 && data.proofFileName.size() <= 160 &&
+      data.proofSummary is string && data.proofSummary.size() >= 3 && data.proofSummary.size() <= 500 &&
+      data.proofUploadedAt is string && data.proofUploadedAt.size() >= 10 && data.proofUploadedAt.size() <= 64 &&
+      (!('reviewedByMasked' in data) || (data.reviewedByMasked is string && data.reviewedByMasked.size() <= 80)) &&
+      (!('reviewNote' in data) || (data.reviewNote is string && data.reviewNote.size() <= 300)) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidEntitlement(data, docUid) {
+      return data.keys().hasAll([
+        'uid', 'uidPrefix', 'emailMasked', 'plan', 'status', 'paymentMethod',
+        'amountZar', 'orderId', 'grantedBy', 'grantedAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'uidPrefix', 'emailMasked', 'plan', 'status', 'paymentMethod',
+        'amountZar', 'orderId', 'grantedBy', 'grantedAt', 'updatedAt'
+      ]) &&
+      data.uid == docUid &&
+      isValidId(data.uid) &&
+      data.uidPrefix is string && data.uidPrefix.size() >= 3 && data.uidPrefix.size() <= 16 &&
+      data.emailMasked is string && data.emailMasked.size() >= 5 && data.emailMasked.size() <= 120 &&
+      isValidPlan(data.plan) &&
+      data.status is string && data.status in ['ACTIVE', 'SUSPENDED', 'REVOKED'] &&
+      data.paymentMethod is string && data.paymentMethod in ['instant_eft', 'admin_grant'] &&
+      (data.amountZar is int || data.amountZar is float) && data.amountZar in [0, 149, 499, 1200] &&
+      data.orderId is string && data.orderId.size() >= 2 && data.orderId.size() <= 128 &&
+      data.grantedBy == 'ADMIN' &&
+      data.grantedAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidComplianceRecord(data, docUid) {
+      return data.keys().hasAll([
+        'uid', 'entityName', 'entityType', 'sarsTaxNumberMasked', 'cipcNumberMasked',
+        'uifReferenceMasked', 'taxYear', 'grossIncomeZar', 'deductibleExpensesZar',
+        'payrollRemunerationZar', 'payeWithheldZar', 'uifContributionZar',
+        'sdlContributionZar', 'etiClaimZar', 'outputVatZar', 'inputVatZar',
+        'sarsStatus', 'cipcStatus', 'uifStatus', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'entityName', 'entityType', 'sarsTaxNumberMasked', 'cipcNumberMasked',
+        'uifReferenceMasked', 'vatNumberMasked', 'payeNumberMasked', 'taxYear',
+        'grossIncomeZar', 'deductibleExpensesZar', 'payrollRemunerationZar',
+        'payeWithheldZar', 'uifContributionZar', 'sdlContributionZar', 'etiClaimZar',
+        'outputVatZar', 'inputVatZar', 'sarsStatus', 'cipcStatus', 'uifStatus',
+        'notes', 'createdAt', 'updatedAt'
+      ]) &&
+      data.uid == docUid &&
+      isValidId(data.uid) &&
+      data.entityName is string && data.entityName.size() >= 2 && data.entityName.size() <= 120 &&
+      data.entityType is string && data.entityType.size() >= 2 && data.entityType.size() <= 60 &&
+      data.sarsTaxNumberMasked is string && data.sarsTaxNumberMasked.size() >= 4 && data.sarsTaxNumberMasked.size() <= 40 &&
+      data.cipcNumberMasked is string && data.cipcNumberMasked.size() >= 4 && data.cipcNumberMasked.size() <= 40 &&
+      data.uifReferenceMasked is string && data.uifReferenceMasked.size() >= 4 && data.uifReferenceMasked.size() <= 40 &&
+      (!('vatNumberMasked' in data) || (data.vatNumberMasked is string && data.vatNumberMasked.size() <= 40)) &&
+      (!('payeNumberMasked' in data) || (data.payeNumberMasked is string && data.payeNumberMasked.size() <= 40)) &&
+      data.taxYear is string && data.taxYear.size() >= 4 && data.taxYear.size() <= 20 &&
+      (data.grossIncomeZar is int || data.grossIncomeZar is float) && data.grossIncomeZar >= 0 &&
+      (data.deductibleExpensesZar is int || data.deductibleExpensesZar is float) && data.deductibleExpensesZar >= 0 &&
+      (data.payrollRemunerationZar is int || data.payrollRemunerationZar is float) && data.payrollRemunerationZar >= 0 &&
+      (data.payeWithheldZar is int || data.payeWithheldZar is float) && data.payeWithheldZar >= 0 &&
+      (data.uifContributionZar is int || data.uifContributionZar is float) && data.uifContributionZar >= 0 &&
+      (data.sdlContributionZar is int || data.sdlContributionZar is float) && data.sdlContributionZar >= 0 &&
+      (data.etiClaimZar is int || data.etiClaimZar is float) && data.etiClaimZar >= 0 &&
+      (data.outputVatZar is int || data.outputVatZar is float) && data.outputVatZar >= 0 &&
+      (data.inputVatZar is int || data.inputVatZar is float) && data.inputVatZar >= 0 &&
+      data.sarsStatus is string && data.sarsStatus in ['COMPLIANT', 'ATTENTION_REQUIRED', 'PENDING_CHECK'] &&
+      data.cipcStatus is string && data.cipcStatus in ['ANNUAL_RETURN_CURRENT', 'OVERDUE', 'PENDING_CHECK'] &&
+      data.uifStatus is string && data.uifStatus in ['UFILING_CURRENT', 'DECLARATION_DUE', 'PENDING_CHECK'] &&
+      (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000)) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidAdminVault(data) {
+      return data.keys().hasAll([
+        'adminUid', 'beneficiaryName', 'bankName', 'branchCode', 'swiftCode',
+        'accountMasked', 'fullAccountSecret', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'adminUid', 'beneficiaryName', 'bankName', 'branchCode', 'swiftCode',
+        'accountMasked', 'fullAccountSecret', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.adminUid) &&
+      data.beneficiaryName is string && data.beneficiaryName.size() >= 2 && data.beneficiaryName.size() <= 100 &&
+      data.bankName == 'Capitec Bank' &&
+      data.branchCode is string && data.branchCode.size() >= 4 && data.branchCode.size() <= 20 &&
+      data.swiftCode is string && data.swiftCode.size() >= 6 && data.swiftCode.size() <= 20 &&
+      data.accountMasked == '****5013' &&
+      data.fullAccountSecret is string && data.fullAccountSecret.size() >= 4 && data.fullAccountSecret.size() <= 512 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+        'actorUid', 'actorUidPrefix', 'actorEmailMasked', 'actorRole',
+        'action', 'details', 'severity', 'maskedRef', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'actorUid', 'actorUidPrefix', 'actorEmailMasked', 'actorRole',
+        'action', 'details', 'severity', 'maskedRef', 'createdAt'
+      ]) &&
+      isValidId(data.actorUid) &&
+      data.actorUidPrefix is string && data.actorUidPrefix.size() >= 3 && data.actorUidPrefix.size() <= 16 &&
+      data.actorEmailMasked is string && data.actorEmailMasked.size() >= 5 && data.actorEmailMasked.size() <= 80 &&
+      data.actorRole is string && data.actorRole in ['ADMIN', 'CLIENT', 'SYSTEM'] &&
+      data.action is string && data.action.size() >= 3 && data.action.size() <= 80 &&
+      data.details is string && data.details.size() >= 3 && data.details.size() <= 400 &&
+      data.severity is string && data.severity in ['info', 'warn', 'crit'] &&
+      data.maskedRef is string && data.maskedRef.size() >= 2 && data.maskedRef.size() <= 64 &&
+      data.createdAt is timestamp;
+    }
+
+    // 1. zataxPaymentOrders
+    match /zataxPaymentOrders/{orderId} {
+      allow get: if isSignedIn() && isValidId(orderId) && (
+        (isVerifiedUser() && existing().uid == request.auth.uid) || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() || (isVerifiedUser() && existing().uid == request.auth.uid)
+      );
+      allow create: if isVerifiedUser() &&
+        isValidId(orderId) &&
+        isValidPaymentOrder(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().paymentMethod == 'instant_eft' &&
+        incoming().status == 'pending_verification' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(orderId) &&
+        isValidPaymentOrder(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedByMasked', 'reviewNote', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(orderId);
+    }
+
+    // 2. zataxPaidEntitlements (Client CANNOT create, update, or delete)
+    match /zataxPaidEntitlements/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && existing().uid == request.auth.uid);
+      allow create: if isAdmin() &&
+        isValidId(uid) &&
+        isValidEntitlement(incoming(), uid) &&
+        incoming().grantedAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(uid) &&
+        isValidEntitlement(incoming(), uid) &&
+        incoming().uid == existing().uid &&
+        incoming().grantedAt == existing().grantedAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['plan', 'status', 'paymentMethod', 'amountZar', 'orderId', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(uid);
+
+      // Subcollection for real user SARS/CIPC/UIF compliance inputs & filing pack drafts
+      match /complianceRecords/{recordId} {
+        allow get: if isSignedIn() && isValidId(uid) && isValidId(recordId) && (
+          (isVerifiedUser() && request.auth.uid == uid) || isAdmin()
+        );
+        allow list: if isSignedIn() && isValidId(uid) && (
+          (isVerifiedUser() && request.auth.uid == uid) || isAdmin()
+        );
+        allow create: if isVerifiedUser() &&
+          isValidId(uid) &&
+          isValidId(recordId) &&
+          request.auth.uid == uid &&
+          isValidComplianceRecord(incoming(), uid) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser() &&
+          isValidId(uid) &&
+          isValidId(recordId) &&
+          request.auth.uid == uid &&
+          isValidComplianceRecord(incoming(), uid) &&
+          incoming().uid == existing().uid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'entityName', 'entityType', 'sarsTaxNumberMasked', 'cipcNumberMasked',
+            'uifReferenceMasked', 'vatNumberMasked', 'payeNumberMasked', 'taxYear',
+            'grossIncomeZar', 'deductibleExpensesZar', 'payrollRemunerationZar',
+            'payeWithheldZar', 'uifContributionZar', 'sdlContributionZar', 'etiClaimZar',
+            'outputVatZar', 'inputVatZar', 'sarsStatus', 'cipcStatus', 'uifStatus',
+            'notes', 'updatedAt'
+          ]);
+        allow delete: if isAdmin() && isValidId(uid) && isValidId(recordId);
+      }
+    }
+
+    // 3. zataxAdminVault (Admin ONLY read & write)
+    match /zataxAdminVault/{docId} {
+      allow get: if isAdmin() && isValidId(docId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(docId) &&
+        isValidAdminVault(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(docId) &&
+        isValidAdminVault(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'adminUid', 'beneficiaryName', 'bankName', 'branchCode',
+          'swiftCode', 'accountMasked', 'fullAccountSecret', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    // 4. zataxAuditLogs (Immutable once written)
+    match /zataxAuditLogs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && (
+        isAdmin() || (isVerifiedUser() && existing().actorUid == request.auth.uid)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() || (isVerifiedUser() && existing().actorUid == request.auth.uid)
+      );
+      allow create: if isVerifiedUser() &&
+        isValidId(logId) &&
+        isValidAuditLog(incoming()) &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        (isAdmin() || incoming().actorRole == 'CLIENT');
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}

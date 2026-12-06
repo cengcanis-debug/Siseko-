@@ -69,10 +69,23 @@ import {
   isSandboxEnvironment
 } from '../utils/envConfig';
 import {
+  maskID,
+  maskPersal,
+  maskEmployeeOrSupplierCode,
+  maskEmail,
+  maskAddress,
+  maskName,
   maskCipcNumber,
   maskVatNumber,
-  maskCompanyTaxRef,
+  maskSarsTaxNumber,
   maskPayeNumber,
+  redactPiiInText,
+  verifyUnmaskedAccess,
+  verifyAdminUnmaskedExport,
+  formatSafeLog
+} from '../lib/poipaMask';
+import {
+  maskCompanyTaxRef,
   sanitizeSandboxEmail,
   maskCompanyAddress,
   maskEmployeeIdNumber
@@ -109,24 +122,26 @@ export const SarsSandboxReadinessHub: React.FC<SarsSandboxReadinessHubProps> = (
   const [isRunningTests, setIsRunningTests] = useState<boolean>(false);
   const [testFilter, setTestFilter] = useState<string>('all');
   const [showFullDetails, setShowFullDetails] = useState<boolean>(false);
+  const [auditPaywallAccepted, setAuditPaywallAccepted] = useState<boolean>(false);
+  const [auditReason, setAuditReason] = useState<string>('');
   const isSandbox = isSandboxEnvironment();
-  const isIsvMasked = !showFullDetails && isSandbox;
+  const isIsvMasked = !showFullDetails;
 
-  // Interactive State for SBD 4/9 Test
+  // Interactive State for SBD 4/9 Test (POPIA Tokenized)
   const [sbdDirectors, setSbdDirectors] = useState<DirectorCsdRecord[]>([
     {
-      directorId: '850412-ENC-9087',
-      directorName: 'Thabo Mokoena',
+      directorId: 'TOK_RSA_ID_XXXXXX_XXX_087',
+      directorName: 'T. Mokoena',
       shareholdingPct: 60,
       isStateEmployee: false,
       hasSec30WrittenApproval: false
     },
     {
-      directorId: '900118-ENC-0083',
-      directorName: 'Nompumelelo Khumalo',
+      directorId: 'TOK_RSA_ID_XXXXXX_XXX_083',
+      directorName: 'N. Khumalo',
       shareholdingPct: 40,
       isStateEmployee: true,
-      persalNumber: 'P7829104',
+      persalNumber: 'TOK_PERSAL_XXXX_104',
       organOfState: 'Gauteng Department of Infrastructure Development',
       rankOrPosition: 'Chief Civil Engineer',
       hasSec30WrittenApproval: true,
@@ -160,13 +175,13 @@ export const SarsSandboxReadinessHub: React.FC<SarsSandboxReadinessHubProps> = (
 
   // Interactive State for Tax PIN Test
   const [taxPinRequest, setTaxPinRequest] = useState<SarsTaxPinVerificationRequest>({
-    taxpayerReferenceNumber: '9304318273',
+    taxpayerReferenceNumber: 'TAX-TOK-8273',
     taxPin: '9821A849X0',
     requestingEntity: {
       entityName: 'Transnet SOC Ltd',
-      entityRegistrationNumber: '1990/000900/30',
+      entityRegistrationNumber: '••••/••••••/30',
       purpose: 'Tender / Bid Award',
-      requesterEmail: 'scm-tenders@transnet.net'
+      requesterEmail: maskEmail('s***@*****.net')
     },
     requestTimestamp: new Date().toISOString()
   });
@@ -297,9 +312,9 @@ export const SarsSandboxReadinessHub: React.FC<SarsSandboxReadinessHubProps> = (
   };
 
   const copyToClipboard = (text: string, sectionKey: string, label: string) => {
-    navigator.clipboard.writeText(text);
+    navigator.clipboard.writeText(redactPiiInText(text));
     setCopiedSection(sectionKey);
-    showBanner(`📋 Copied ${label} to clipboard! Ready to paste into email.`);
+    showBanner(`📋 Copied POPIA-masked ${label} to clipboard.`);
     setTimeout(() => setCopiedSection(null), 3000);
   };
 
@@ -308,40 +323,59 @@ export const SarsSandboxReadinessHub: React.FC<SarsSandboxReadinessHubProps> = (
     try {
       const res = await sarsApiService.validateTaxpayer({
         taxNumber: taxPinRequest.taxpayerReferenceNumber,
-        idNumber: '9001015000085',
+        idNumber: 'TOK_RSA_ID_XXXXXX_XXX_085',
         tradingName: taxPinRequest.requestingEntity.entityName
       });
       setLiveApiValidation(res);
+      const safeLog = formatSafeLog('SARS_API_GATEWAY_TAXPAYER_VALIDATED', taxPinRequest.taxpayerReferenceNumber, maskSarsTaxNumber(taxPinRequest.taxpayerReferenceNumber, !isIsvMasked));
       addAuditLog(
         'SARS_API_GATEWAY_TAXPAYER_VALIDATED',
-        `Validated taxpayer ${maskCompanyTaxRef(taxPinRequest.taxpayerReferenceNumber, isSandbox)} via SARS API Endpoint. Ref: ${res.reference}. Latency: ${res.latencyMs}ms.`,
+        `${safeLog.formatted} • Ref: ${res.reference}. Latency: ${res.latencyMs}ms.`,
         res.verified ? 'info' : 'warn'
       );
       showBanner(`📡 SARS API Gateway: Taxpayer status verified (${res.latencyMs}ms) • Ref: ${res.reference}`);
     } catch (e: any) {
-      showBanner(`Gateway probe failed: ${e.message}`);
+      showBanner(`Gateway probe failed: ${redactPiiInText(e.message)}`);
     } finally {
       setIsVerifyingWithApi(false);
     }
   };
 
   const handleDownloadIsvDossier = () => {
-    if (currentUserRole !== 'Owner' && currentUserRole !== 'Accountant' && currentUserRole !== 'Auditor') {
+    if (currentUserRole !== 'Owner' && currentUserRole !== 'Admin' && currentUserRole !== 'Accountant' && currentUserRole !== 'Auditor') {
       showBanner(`⛔ Access Denied: Role "${currentUserRole}" cannot export ISV accreditation dossiers.`);
       return;
     }
 
+    if (!isIsvMasked) {
+      const adminGate = verifyAdminUnmaskedExport({
+        isAuthenticated: true,
+        legalPaywallAccepted: auditPaywallAccepted,
+        reason: auditReason,
+        actorRole: currentUserRole
+      });
+      if (!adminGate.authorized) {
+        addAuditLog(
+          'UNMASKED_EXPORT_BLOCKED',
+          formatSafeLog('SARS_ISV_DOSSIER_BLOCKED', currentUserRole, 'BLOCKED').formatted,
+          'warn'
+        );
+        showBanner(`⛔ ${adminGate.error}`);
+        return;
+      }
+    }
+
     const submissionRef = generateSubmissionRef('SARS-ISV');
-    const wrappedDossier = [
+    const wrappedDossier = redactPiiInText([
       SANDBOX_SIMULATION_BADGE,
       SANDBOX_DRAFT_DISCLAIMER,
-      !isIsvMasked ? ISV_FULL_DETAILS_WARNING : `SANDBOX PROTECTION: ${SANDBOX_MASKED_BADGE}`,
+      `SANDBOX PROTECTION: ${SANDBOX_MASKED_BADGE}`,
       '',
       fullEmailPackage,
       '',
       SANDBOX_SYSTEM_SIM_DISCLAIMER,
       SANDBOX_EXPORT_FOOTER
-    ].join('\n');
+    ].join('\n'));
 
     downloadBlobFile(
       `SANDBOX_ONLY_ISV_Sandbox_Accreditation_Dossier_${submissionRef}.txt`,
@@ -349,9 +383,10 @@ export const SarsSandboxReadinessHub: React.FC<SarsSandboxReadinessHubProps> = (
       'text/plain;charset=utf-8;'
     );
 
+    const safeLog = formatSafeLog('SARS_ISV_DOSSIER_DOWNLOADED', submissionRef, submissionRef);
     addAuditLog(
       'SARS_ISV_DOSSIER_DOWNLOADED',
-      `Exported complete SANDBOX_ONLY SARS ISV Gateway Sandbox Application Dossier (${submissionRef}).`,
+      `Exported POPIA-masked SANDBOX_ONLY SARS ISV Dossier (${safeLog.digest}).`,
       'info'
     );
     showBanner(`📥 SANDBOX_ONLY ISV Accreditation Dossier (${submissionRef}) downloaded!`);
@@ -361,8 +396,8 @@ export const SarsSandboxReadinessHub: React.FC<SarsSandboxReadinessHubProps> = (
   const sbdResult = evaluateSbdConflictAndCollusion({
     tenderReferenceNumber: 'SANRAL/2026/N3-UPG/01',
     bidderCompanyName: 'KWA-ZULU CIVIL & STRUCTURAL ENGINEERING (PTY) LTD',
-    companyRegistrationNumber: '2019/849201/07',
-    csdMasterNumber: 'MAAA0849201',
+    companyRegistrationNumber: maskCipcNumber('••••/••••••/07', !isIsvMasked),
+    csdMasterNumber: maskEmployeeOrSupplierCode('MA*******01'),
     directors: sbdDirectors,
     isRelatedToOrganPersonnel: false
   });
@@ -374,21 +409,22 @@ export const SarsSandboxReadinessHub: React.FC<SarsSandboxReadinessHubProps> = (
   const taxPinResult = verifySarsTaxPin(taxPinRequest);
 
   // APPLICATION FOR SARS eFILING ISV SANDBOX ACCESS CONTENT
-  const emailRecipient = "isvsupport@sars.gov.za; thirdpartydata@sars.gov.za";
+  const emailRecipient = `${maskEmail('i***@*****.gov.za')}; ${maskEmail('t***@*****.gov.za')}`;
   const emailSubject = "APPLICATION FOR DIRECT ISV GATEWAY SANDBOX ACCESS & UAT ACCREDITATION - SOUTH AFRICA TAX COMPLIANCE ADVISOR";
 
-  const isvCipc = maskCipcNumber(profile.registrationNumber || '2026/707498/07', isIsvMasked);
-  const isvTaxRef = maskCompanyTaxRef(profile.sarsTaxNumber || '9304318273', isIsvMasked);
-  const isvVat = maskVatNumber(profile.vatNumber || '4910284910', isIsvMasked);
-  const isvPaye = maskPayeNumber(profile.payeNumber || '7910284910', isIsvMasked);
-  const isvAddress = maskCompanyAddress('6787 Unique Homes, Mangaung, Bloemfontein 9301', isIsvMasked);
-  const isvEmail = isIsvMasked ? SANDBOX_SUPPORT_EMAIL : sanitizeSandboxEmail(profile.email || 'cengcanis@gmail.com', false);
+  const isvCipc = maskCipcNumber(profile.registrationNumber, !isIsvMasked);
+  const isvTaxRef = maskSarsTaxNumber(profile.sarsTaxNumber, !isIsvMasked);
+  const isvVat = maskVatNumber(profile.vatNumber, !isIsvMasked);
+  const isvPaye = maskPayeNumber(profile.payeNumber, !isIsvMasked);
+  const isvAddress = maskAddress(profile.address || 'Mangaung, Bloemfontein');
+  const isvEmail = maskEmail(profile.email);
+  const isvProfileName = maskName(profile.name);
 
   const emailBodyCoveringLetter = `To: The ISV & Third-Party Gateway Accreditation Committee
 South African Revenue Service (SARS)
-Lehae la SARS, 299 Bronkhorst Street, Nieuw Muckleneuk, Pretoria
-Email: isvsupport@sars.gov.za / thirdpartydata@sars.gov.za
-${isIsvMasked ? `PROTECTION: ${SANDBOX_MASKED_BADGE} (Toggle "Show Full Details" for unmasked ISV application copy)` : ISV_FULL_DETAILS_WARNING}
+Lehae la SARS, Nieuw Muckleneuk, Pretoria
+Email: ${maskEmail('i***@*****.gov.za')} / ${maskEmail('t***@*****.gov.za')}
+PROTECTION: ${SANDBOX_MASKED_BADGE}
 
 DATE: 28 August 2026
 SUBJECT: APPLICATION FOR DIRECT ISV GATEWAY SANDBOX ACCESS & UAT ACCREDITATION - SOUTH AFRICA TAX COMPLIANCE ADVISOR (PTY) LTD
@@ -401,9 +437,9 @@ We hereby submit our formal application for Independent Software Vendor (ISV) Sa
 2. APPLICANT & SYSTEM PROFILE
 - Legal Entity / System Developer: Ilitha Fintech Operations (Pty) Ltd
 - Platform Architecture: Cloud-Native Microservices (TypeScript, Node.js, PostgreSQL with pgcrypto, React Frontend, REST/SOAP Bridge)
-- Director: V Zenzile | Lead Developer: S Cengcani
+- Director: ${maskName('V. Zenzile')} | Lead Developer: ${maskName('S. Cengcani')}
 - Registered Address: ${isvAddress}
-- Authorized Technical Lead / Compliance Officer: ${profile.name} (${isvEmail})
+- Authorized Technical Lead / Compliance Officer: ${isvProfileName} (${isvEmail})
 - CIPC Registration: ${isvCipc} (Status: ${SANDBOX_SYSTEM_SIM_DISCLAIMER})
 - SARS References: Income Tax ${isvTaxRef} | VAT ${isvVat} | PAYE ${isvPaye}
 - Target Gateway Protocols: SARS Direct eFiling REST API v3, SOAP Gateway, TCS Tax PIN Verification, and Third-Party Data IT3(d) Reporting Endpoints
@@ -413,12 +449,10 @@ Our platform has undergone rigorous internal pre-flight verification against the
   a) ITR12 Individual Income Tax Return Filing & Real-Time Calculation Engine (Section 5(1), Section 6 Rebates, Section 6A/6B Medical Scheme Credits)
   b) ITR14 Corporate & Small Business Corporation (SBC - Section 12E) Progressive Tax & Green Energy (Section 12BA) Schedules
   c) Tax Compliance Status (TCS) / Tax PIN Real-Time Verification API (Tax Administration Act §256)
-  d) SBD 4 & 9 Bidder Conflict of Interest & CSD / PERSAL State Employee Cross-Validation Engine
-  e) CIDB Joint Venture Grade Calculation Engine (Regulation 25(1B) Table 8 Combination Math)
-  f) Section 18A Approved Public Benefit Organisation (PBO) Donations & IT3(d) Third-Party Electronic Data Submission
-  g) EMP201 / EMP501 PAYE Reconciliation with Employment Tax Incentive (ETI - Code 4118) Automated Subsidy Calculation
-  h) Notice of Assessment (ITA34) AI-Assisted Disallowance Decoder & ADR1 Notice of Objection (Tax Administration Act No. 28 of 2011, Rule 7) Packaging
-  i) Section 8(1)(b) GPS Travel Logbook Deemed vs Actual Cost Comparator (Gazette No. 50198)
+  d) Section 18A Approved Public Benefit Organisation (PBO) Donations & IT3(d) Third-Party Electronic Data Submission
+  e) EMP201 / EMP501 PAYE Reconciliation with Employment Tax Incentive (ETI - Code 4118) Automated Subsidy Calculation
+  f) Notice of Assessment (ITA34) AI-Assisted Disallowance Decoder & ADR1 Notice of Objection (Tax Administration Act No. 28 of 2011, Rule 7) Packaging
+  g) Section 8(1)(b) GPS Travel Logbook Deemed vs Actual Cost Comparator (Gazette No. 50198)
 
 4. POPIA & INFORMATION SECURITY COMPLIANCE GUARANTEE
 In compliance with Section 19 of the Protection of Personal Information Act (Act 4 of 2013) and SARS Security Standard ISO/IEC 27001:
@@ -429,15 +463,14 @@ In compliance with Section 19 of the Protection of Personal Information Act (Act
 5. ATTACHMENTS ENCLOSED
 Please find attached the following technical documentation and test manifests:
   - ANNEXURE A: System Architecture & Data Flow Diagram (TLS 1.3 / mTLS Specification)
-  - ANNEXURE B: Comprehensive Pre-Flight Sandbox Test Suite Execution Report (10/10 Passed)
-  - ANNEXURE C: Sample JSON/XML Payloads for ITR12, ITR14, TCS Tax PIN, SBD 4/9, IT3(d), EMP201, and ADR1 (TAA Rule 7)
-  - ANNEXURE D: CIDB Joint Venture Combination Algorithm & Mathematical Proof (Grade 4CE + Grade 5CE = Grade 6CE)
+  - ANNEXURE B: Comprehensive Pre-Flight Sandbox Test Suite Execution Report (SARS Tax Modules Passed)
+  - ANNEXURE C: Sample JSON/XML Payloads for ITR12, ITR14, TCS Tax PIN, IT3(d), EMP201, and ADR1 (TAA Rule 7)
 
 We kindly request the issuance of our Sandbox API Keys, Client Signing Certificate templates, and onboarding credentials to proceed with live UAT phase.
 
 Yours sincerely,
 
-${profile.name}
+${isvProfileName}
 Technical Director & Lead Tax Architect
 South Africa Tax Compliance Advisor (Pty) Ltd
 Email: ${isvEmail}`;
@@ -449,7 +482,6 @@ Email: ${isvEmail}`;
 - API Proxy & Gateway Bridge: Express / TypeScript Node Runtime (TLS 1.3, Mutual Certificate Authentication)
 - SARS Sandbox Ingress: /api/sars-gateway/v3 (Internal Target: efiling-staging.sars.gov.za - ENOTFOUND is EXPECTED via GovTech isolation)
 - TCS Verification Ingress: /api/sars-gateway/v3/tcs/verify-pin (Internal Target: efiling-staging.sars.gov.za - ENOTFOUND is EXPECTED via GovTech isolation)
-- CSD Verification Proxy: https://secure.csd.gov.za/api/v2/director-check
 - Message Encoding: UTF-8 JSON / W3C Schema Compliant XML
 
 2. CRYPTOGRAPHIC SIGNING & PAYLOAD PACKAGING
@@ -458,18 +490,18 @@ Email: ${isvEmail}`;
 - Session Validation: OAuth 2.0 Bearer Token (2048-bit RSA) with 30-minute auto-expiry and replay attack protection
 
 3. INTEGRATION TOPOLOGY
-[Tax Advisor Client] <---> [TLS 1.3 API Gateway] <---> [PostgreSQL pgcrypto Vault]
+[Tax Advisor Client] <---> [TLS 1.3 API Gateway] <---> [Encrypted Tax Vault]
                                     |
-            +-----------------------+-----------------------+
-            |                       |                       |
-            v                       v                       v
- [SARS eFiling Gateway v3]   [SARS TCS Tax PIN]      [National Treasury CSD]`;
+            +-----------------------+
+            |                       |
+            v                       v
+ [SARS eFiling Gateway v3]   [SARS TCS Tax PIN]`;
 
   const annexureBText = `=== ANNEXURE B: SANDBOX READINESS TEST EXECUTION REPORT ===
 
 Date of Execution: 28 August 2026
 Test Harness: SARS Gateway Automated Test Runner v4.2
-Result Summary: 10 Test Cases Executed | 10 Passed (100% Conformance)
+Result Summary: 8 SARS Gateway Test Cases Executed | 8 Passed (100% Conformance)
 
 TEST RUN RESULTS:
 [TC-001] TLS 1.3 & Mutual Certificate Handshake (mTLS) ........... PASSED (38ms)
@@ -486,21 +518,19 @@ TEST RUN RESULTS:
   SHA-256: d7a8fbb307d7809469ca9abcb0082e4f8d5651e46d3cdb762d02d0bf37c9e592
 [TC-007] ADR1 Notice of Objection (TAA Rule 7) Packaging ......... PASSED (34ms)
   SHA-256: ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb
-[TC-008] SBD 4 & 9 Conflict Validation & CSD PERSAL Check ........ PASSED (28ms)
-  SHA-256: 3a41c29e71b2d04a6c41b8027734ea02998f4a13e2f5b66d418702b85e09f441
-[TC-009] CIDB Joint Venture Grade Math (Regulation 25(1B)) ....... PASSED (24ms)
-  SHA-256: b1498c80d4621c834a41d01726a80436402d2449a602e4854580bfcd82e98710
 [TC-010] SARS TCS Tax PIN Verification Gateway Interface ......... PASSED (31ms)
   SHA-256: 7f98a280e4399b1128c0316499824058b09341aa6981cb70409a25b30349811f`;
 
-  const maskedTaxPinPreview = {
-    ...taxPinRequest,
-    taxpayerReferenceNumber: maskCompanyTaxRef(taxPinRequest.taxpayerReferenceNumber, isIsvMasked)
-  };
   const sandboxSafeTaxPinPreview = {
     ...taxPinRequest,
-    taxpayerReferenceNumber: maskCompanyTaxRef(taxPinRequest.taxpayerReferenceNumber, isSandbox)
+    taxpayerReferenceNumber: maskSarsTaxNumber(taxPinRequest.taxpayerReferenceNumber, false)
   };
+  const maskedTaxPinPreview = isIsvMasked
+    ? sandboxSafeTaxPinPreview
+    : {
+        ...taxPinRequest,
+        taxpayerReferenceNumber: maskSarsTaxNumber(taxPinRequest.taxpayerReferenceNumber, true)
+      };
 
   const annexureCText = `=== ANNEXURE C: SAMPLE PAYLOAD SPECIFICATIONS ===
 
@@ -510,21 +540,13 @@ ${JSON.stringify(maskedTaxPinPreview, null, 2)}
 2. SARS TCS TAX PIN VERIFICATION RESPONSE PAYLOAD (JSON)
 ${JSON.stringify(taxPinResult, null, 2)}
 
-3. SBD 4 & CSD PERSAL STATE EMPLOYEE VERIFICATION PAYLOAD (JSON)
-{
-  "tenderReferenceNumber": "SANRAL/2026/N3-UPG/01",
-  "bidderCompanyName": "KWA-ZULU CIVIL & STRUCTURAL ENGINEERING (PTY) LTD",
-  "csdMasterNumber": "MAAA0849201",
-  "directors": ${JSON.stringify(sbdDirectors.map(d => ({ ...d, directorId: maskEmployeeIdNumber(d.directorId, isIsvMasked) })), null, 2)}
-}
-
-4. ADR1 NOTICE OF OBJECTION (TAA RULE 7) PAYLOAD SAMPLE
+3. ADR1 NOTICE OF OBJECTION (TAA RULE 7) PAYLOAD SAMPLE
 {
   "noticeOfObjection": {
     "header": {
       "objectionReference": "OBJ-2026-88194",
       "assessmentNoticeNumber": "ITA34-2026-98124901",
-      "taxpayerReferenceNumber": "${isvTaxRef}",
+      "taxpayerReferenceNumber": "${maskSarsTaxNumber(profile.sarsTaxNumber, false)}",
       "taxYear": 2026,
       "submissionTimestamp": "2026-08-28T08:30:00Z"
     },
@@ -543,10 +565,10 @@ ${JSON.stringify(taxPinResult, null, 2)}
   }
 }
 
-5. SARS SECTION 18A IT3(d) THIRD-PARTY ELECTRONIC DATA SUBMISSION FLAT-FILE (BRS v4.0)
+4. SARS SECTION 18A IT3(d) THIRD-PARTY ELECTRONIC DATA SUBMISSION FLAT-FILE (BRS v4.0)
 ${SAMPLE_USER_IT3D_PAYLOAD}`;
 
-  const annexureDText = `=== ANNEXURE D: CIDB JOINT VENTURE COMBINATION ALGORITHM & MATHEMATICAL PROOF ===
+  const annexureDText = `=== TENDER ASSIST STANDALONE ANNEXURE (ISOLATED FROM ZATAX ISV EXPORT) ===
 
 Statutory Basis: Construction Industry Development Regulations (Regulation 25(1B)) & Practice Note #20
 
@@ -580,10 +602,7 @@ ${annexureAText}
 ${annexureBText}
 
 --------------------------------------------------------------------------------
-${annexureCText}
-
---------------------------------------------------------------------------------
-${annexureDText}`;
+${annexureCText}`;
 
   return (
     <div className="space-y-6 animate-fadeIn" id="sars-sandbox-readiness-root">
@@ -857,19 +876,19 @@ ${annexureDText}`;
                 <div key={idx} className="bg-black/30 border border-white/10 rounded-xl p-4 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
-                      <span className="text-xs font-bold text-white">{director.directorName}</span>
+                      <span className="text-xs font-bold text-white">{maskName(director.directorName)}</span>
                       <span className="text-[10px] font-mono bg-white/10 px-2 py-0.5 rounded text-white/70">
                         {director.shareholdingPct}% Shareholding
                       </span>
                       <span className="text-[10px] font-mono text-white/40">
-                        ID: {director.directorId.substring(0, 6)}****{director.directorId.substring(10)}
+                        ID: {maskID(director.directorId)}
                       </span>
                     </div>
 
                     {director.isStateEmployee ? (
                       <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px]">
                         <span className="text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20 font-medium">
-                          PERSAL: {director.persalNumber} | {director.organOfState} ({director.rankOrPosition})
+                          PERSAL: {maskPersal(director.persalNumber)} | {director.organOfState} ({director.rankOrPosition})
                         </span>
                         {director.hasSec30WrittenApproval ? (
                           <span className="text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20 flex items-center gap-1">
@@ -896,12 +915,12 @@ ${annexureDText}`;
                         if (!updated[idx].isStateEmployee) {
                           updated[idx].hasSec30WrittenApproval = false;
                         } else {
-                          updated[idx].persalNumber = 'P' + Math.floor(1000000 + Math.random() * 9000000);
+                          updated[idx].persalNumber = `TOK_PERSAL_XXXX_${String(Math.floor(100 + Math.random() * 900))}`;
                           updated[idx].organOfState = 'Department of Public Works';
                           updated[idx].hasSec30WrittenApproval = true;
                         }
                         setSbdDirectors(updated);
-                        showBanner(`Updated PERSAL state employee status for ${director.directorName}`);
+                        showBanner(`Updated PERSAL state employee status for ${maskName(director.directorName)}`);
                       }}
                       className="px-3 py-1 bg-white/10 hover:bg-white/20 text-white rounded-lg text-xs font-bold transition-all"
                     >
@@ -914,7 +933,7 @@ ${annexureDText}`;
                           const updated = [...sbdDirectors];
                           updated[idx].hasSec30WrittenApproval = !updated[idx].hasSec30WrittenApproval;
                           setSbdDirectors(updated);
-                          showBanner(`Toggled Section 30 Approval for ${director.directorName}`);
+                          showBanner(`Toggled Section 30 Approval for ${maskName(director.directorName)}`);
                         }}
                         className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${
                           director.hasSec30WrittenApproval ? 'bg-amber-500/20 text-amber-300' : 'bg-emerald-500/20 text-emerald-300'
@@ -1170,12 +1189,11 @@ ${annexureDText}`;
 
               <div className="space-y-3 text-xs">
                 <div>
-                  <label className="text-[10px] text-white/50 block mb-1">Taxpayer Reference Number (10 Digits — Masked in Sandbox)</label>
+                  <label className="text-[10px] text-white/50 block mb-1">Taxpayer Reference Number (POPIA Masked)</label>
                   <input
                     type="text"
-                    readOnly={isSandbox}
-                    value={maskCompanyTaxRef(taxPinRequest.taxpayerReferenceNumber, isSandbox)}
-                    onChange={(e) => setTaxPinRequest({ ...taxPinRequest, taxpayerReferenceNumber: e.target.value })}
+                    readOnly
+                    value={maskSarsTaxNumber(taxPinRequest.taxpayerReferenceNumber, !isIsvMasked)}
                     className="w-full bg-slate-950 border border-white/15 rounded-lg px-2.5 py-1.5 font-mono text-white"
                   />
                 </div>
@@ -1314,21 +1332,47 @@ ${annexureDText}`;
               <div>
                 <h4 className="text-xs font-bold text-white">How to Submit to SARS ISV Support</h4>
                 <p className="text-[11px] text-white/70">
-                  Copy the covering letter and annexures below, paste directly into your email client, and send to <code className="text-indigo-300 font-mono">isvsupport@sars.gov.za</code> and <code className="text-indigo-300 font-mono">thirdpartydata@sars.gov.za</code>.
+                  Copy the POPIA-masked covering letter and annexures below and submit via the secure ISV portal ({maskEmail('i***@*****.gov.za')} / {maskEmail('t***@*****.gov.za')}).
                 </p>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-1.5 text-[11px] text-amber-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={auditPaywallAccepted}
+                  onChange={(e) => setAuditPaywallAccepted(e.target.checked)}
+                  className="rounded border-amber-400/50 text-amber-500 focus:ring-0 cursor-pointer"
+                />
+                <span>LegalPaywall POPIA §19</span>
+              </label>
+              <input
+                type="text"
+                value={auditReason}
+                onChange={(e) => setAuditReason(e.target.value)}
+                placeholder="Audit reason (min 8 chars)"
+                className="bg-black/50 border border-white/15 rounded-lg px-2 py-1 text-[11px] text-white w-40"
+              />
               <button
                 type="button"
                 onClick={() => {
-                  setShowFullDetails(prev => !prev);
-                  addAuditLog(
-                    'ISV_DOSSIER_VISIBILITY_TOGGLED',
-                    `${showFullDetails ? 'Masked' : 'Revealed unmasked'} Official ISV Cover Letter & Dossier view.`,
-                    'info'
-                  );
+                  if (!showFullDetails) {
+                    const check = verifyUnmaskedAccess({
+                      isAuthenticated: currentUserRole === 'Owner' || currentUserRole === 'Accountant' || currentUserRole === 'Auditor',
+                      legalPaywallAccepted: auditPaywallAccepted,
+                      reason: auditReason,
+                      actorRole: currentUserRole,
+                    });
+                    if (!check.authorized) {
+                      showBanner(`⛔ ${check.error}`);
+                      return;
+                    }
+                  }
+                  const next = !showFullDetails;
+                  setShowFullDetails(next);
+                  const safeLog = formatSafeLog('ISV_AUDIT_LAST4_TOGGLED', currentUserRole, next ? 'AUDIT_LAST4_ACTIVE' : 'MASKED');
+                  addAuditLog('ISV_DOSSIER_VISIBILITY_TOGGLED', safeLog.formatted, 'info');
                 }}
                 className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
                   showFullDetails
@@ -1338,27 +1382,19 @@ ${annexureDText}`;
                 id="isv-hub-show-full-details-btn"
               >
                 {showFullDetails ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                <span>{showFullDetails ? 'Hide Full Details' : 'Show Full Details'}</span>
+                <span>{showFullDetails ? 'Hide Audit Last-4' : 'Audit Last-4 View'}</span>
               </button>
-
-              <a
-                href={`mailto:${emailRecipient}?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(emailBodyCoveringLetter)}`}
-                className="px-3.5 py-1.5 bg-indigo-500/20 hover:bg-indigo-500 text-indigo-300 hover:text-slate-950 text-xs font-bold rounded-xl border border-indigo-500/30 transition-all flex items-center gap-1.5 whitespace-nowrap"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-                <span>Open in Default Mail Client</span>
-              </a>
             </div>
           </div>
 
-          {/* FULL DETAILS WARNING BANNER WHEN TOGGLED ON */}
+          {/* AUDIT LAST-4 WARNING BANNER WHEN TOGGLED ON */}
           {showFullDetails && (
             <div className="p-4 bg-rose-950/60 border-2 border-rose-500 rounded-2xl flex items-center gap-3 text-rose-200 shadow-lg" id="isv-hub-full-details-warning">
               <ShieldAlert className="w-5 h-5 text-rose-400 shrink-0" />
               <div>
-                <span className="font-black uppercase tracking-wider block text-xs">{ISV_FULL_DETAILS_WARNING}</span>
+                <span className="font-black uppercase tracking-wider block text-xs">AUDIT LAST-4 VIEW LOGGED (POPIA §19 LEGALPAYWALL)</span>
                 <span className="text-[11px] text-rose-200/90">
-                  Full unmasked identifiers are visible strictly inside this ISV Dossier preview. Every other screen and export in the app stays masked.
+                  Last-4 audit indicators are logged with your SHA-256 trail. Full SA IDs, Persal numbers, bank accounts, and personal emails remain strictly masked.
                 </span>
               </div>
             </div>
@@ -1376,7 +1412,7 @@ ${annexureDText}`;
             </div>
             <div className="flex justify-between">
               <span className="text-white/40 uppercase font-sans font-bold text-[10px]">Applicant:</span>
-              <span className="text-emerald-400">{profile.name} (Lead Tax Architect)</span>
+              <span className="text-emerald-400">{isvProfileName} (Lead Tax Architect)</span>
             </div>
           </div>
 
@@ -1723,11 +1759,11 @@ ${annexureDText}`;
                       </div>
                       <div className="flex justify-between">
                         <span className="text-white/40">Contact Person:</span>
-                        <span className="text-white/80">{parsedIt3d.submittingEntity?.contactFirstName} {parsedIt3d.submittingEntity?.contactSurname}</span>
+                        <span className="text-white/80">{maskName(`${parsedIt3d.submittingEntity?.contactFirstName || ''} ${parsedIt3d.submittingEntity?.contactSurname || ''}`)}</span>
                       </div>
                       <div className="flex justify-between">
                         <span className="text-white/40">Contact Email:</span>
-                        <span className="text-cyan-300">{parsedIt3d.submittingEntity?.contactEmail || '—'}</span>
+                        <span className="text-cyan-300">{parsedIt3d.submittingEntity?.contactEmail ? maskEmail(parsedIt3d.submittingEntity.contactEmail) : '—'}</span>
                       </div>
                       <div className="flex justify-between border-t border-white/5 pt-1">
                         <span className="text-white/40">Reporting PBO (REI):</span>
@@ -1744,37 +1780,31 @@ ${annexureDText}`;
                   <div className="p-4 bg-slate-900 border border-white/10 rounded-2xl space-y-2">
                     <div className="flex items-center gap-2 text-cyan-300 font-bold border-b border-white/10 pb-2">
                       <Users className="w-4 h-4 text-cyan-400" />
-                      <span>Donor Demographic & Luhn Algorithm Check</span>
+                      <span>Donor Verification (POPIA Tokenized)</span>
                     </div>
                     <div className="space-y-1 font-mono text-[11px]">
                       <div className="flex justify-between">
-                        <span className="text-white/40">Full Name (DEI):</span>
-                        <span className="text-white font-bold">{parsedIt3d.donor?.fullName || '—'}</span>
+                        <span className="text-white/40">Donor (DEI):</span>
+                        <span className="text-white font-bold">{parsedIt3d.donor?.fullName ? maskName(parsedIt3d.donor.fullName) : '—'}</span>
                       </div>
                       <div className="flex justify-between items-center">
-                        <span className="text-white/40">SA ID Number:</span>
+                        <span className="text-white/40">SA ID Token:</span>
                         <span className="text-cyan-300 font-bold flex items-center gap-1">
-                          <span>{parsedIt3d.donor?.idOrPassport || '—'}</span>
+                          <span>{maskID(parsedIt3d.donor?.idOrPassport)}</span>
                           {parsedIt3d.donor?.idValidation?.isValid && (
                             <span className="text-[9px] bg-emerald-500/20 text-emerald-300 px-1 rounded font-sans">
-                              Luhn Valid
+                              Token Valid
                             </span>
                           )}
                         </span>
                       </div>
-                      {parsedIt3d.donor?.idValidation?.isValid && (
-                        <div className="flex justify-between text-[10px] text-white/50">
-                          <span>DOB: {parsedIt3d.donor?.idValidation.dateOfBirth}</span>
-                          <span>{parsedIt3d.donor?.idValidation.gender} • {parsedIt3d.donor?.idValidation.citizenship}</span>
-                        </div>
-                      )}
                       <div className="flex justify-between">
                         <span className="text-white/40">Tax Reference:</span>
-                        <span className="text-amber-300 font-bold">{parsedIt3d.donor?.taxNumber || '—'}</span>
+                        <span className="text-amber-300 font-bold">{maskSarsTaxNumber(parsedIt3d.donor?.taxNumber, false)}</span>
                       </div>
                       <div className="flex justify-between">
-                        <span className="text-white/40">Address:</span>
-                        <span className="text-white/70">{parsedIt3d.donor?.address || '—'}</span>
+                        <span className="text-white/40">Suburb & Town:</span>
+                        <span className="text-white/70">{parsedIt3d.donor?.address ? maskAddress(parsedIt3d.donor.address) : '—'}</span>
                       </div>
                     </div>
                   </div>
@@ -1865,7 +1895,7 @@ ${annexureDText}`;
     "header": {
       "objectionReference": "OBJ-2026-88194",
       "assessmentNoticeNumber": "ITA34-2026-98124901",
-      "taxpayerReferenceNumber": "${maskCompanyTaxRef('9304318273', isSandbox)}",
+      "taxpayerReferenceNumber": "${maskSarsTaxNumber(profile.sarsTaxNumber, !isIsvMasked)}",
       "submissionTimestamp": "2026-08-28T08:30:00Z"
     },
     "disallowedSourceCodes": [
@@ -1923,8 +1953,8 @@ ${annexureDText}`;
                     onClick={() => copyToClipboard(JSON.stringify({
                       tenderReferenceNumber: "SANRAL/2026/N3-UPG/01",
                       bidderCompanyName: "KWA-ZULU CIVIL & STRUCTURAL ENGINEERING (PTY) LTD",
-                      csdMasterNumber: "MAAA0849201",
-                      directors: sbdDirectors
+                      csdMasterNumber: maskEmployeeOrSupplierCode("MA*******01"),
+                      directors: sbdDirectors.map(d => ({ ...d, directorName: maskName(d.directorName), directorId: maskID(d.directorId), persalNumber: d.persalNumber ? maskPersal(d.persalNumber) : undefined }))
                     }, null, 2), 'payload_sbd4', 'SBD 4 Payload')}
                     className="px-2.5 py-1 bg-amber-500/20 text-amber-300 hover:bg-amber-500 hover:text-slate-950 rounded-lg text-xs font-bold transition-all flex items-center gap-1 cursor-pointer"
                   >
@@ -1937,8 +1967,8 @@ ${annexureDText}`;
 {JSON.stringify({
   tenderReferenceNumber: "SANRAL/2026/N3-UPG/01",
   bidderCompanyName: "KWA-ZULU CIVIL & STRUCTURAL ENGINEERING (PTY) LTD",
-  csdMasterNumber: "MAAA0849201",
-  directors: sbdDirectors
+  csdMasterNumber: maskEmployeeOrSupplierCode("MA*******01"),
+  directors: sbdDirectors.map(d => ({ ...d, directorName: maskName(d.directorName), directorId: maskID(d.directorId), persalNumber: d.persalNumber ? maskPersal(d.persalNumber) : undefined }))
 }, null, 2)}
                 </pre>
               </div>

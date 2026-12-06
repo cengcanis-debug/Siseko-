@@ -44,11 +44,15 @@ import {
 import {
   maskCipcNumber,
   maskVatNumber,
-  maskCompanyTaxRef,
+  maskSarsTaxNumber,
   maskPayeNumber,
-  sanitizeSandboxEmail,
-  maskCompanyAddress
-} from '../utils/popiaMasking';
+  maskEmail,
+  maskAddress,
+  maskPhone,
+  maskName,
+  redactPiiInText,
+  formatSafeLog
+} from '../lib/poipaMask';
 
 interface SarsConnectDirectDiagnosticProps {
   profile?: UserTaxProfile;
@@ -144,9 +148,9 @@ export const SarsConnectDirectDiagnostic: React.FC<SarsConnectDirectDiagnosticPr
 
   // Copy helper
   const handleCopy = (text: string, key: string, label: string) => {
-    navigator.clipboard.writeText(text);
+    navigator.clipboard.writeText(redactPiiInText(text));
     setCopiedKey(key);
-    showBanner(`📋 Copied ${label} to clipboard.`);
+    showBanner(`📋 Copied POPIA-masked ${label} to clipboard.`);
     setTimeout(() => setCopiedKey(null), 2500);
   };
 
@@ -220,7 +224,7 @@ export const SarsConnectDirectDiagnostic: React.FC<SarsConnectDirectDiagnosticPr
         reason: err.message || 'Client fetch failed',
         message: `SARS QA not reachable: ${err.message || 'fetch failed'}`,
         statusText: 'Client Fetch Error',
-        contactEmail: 'SPS_Connect_Direct@sars.gov.za',
+        contactEmail: maskEmail('s***@*****.gov.za'),
         timestamp: new Date().toISOString()
       };
       setSocketResult(failResult);
@@ -270,7 +274,7 @@ export const SarsConnectDirectDiagnostic: React.FC<SarsConnectDirectDiagnosticPr
           ? 'GovTech Isolation Active (ENOTFOUND is EXPECTED)'
           : (data.reason || 'Unreachable'),
         nodeIdentity: data.node || 'sarsqa',
-        contactEmail: 'SPS_Connect_Direct@sars.gov.za',
+        contactEmail: maskEmail('s***@*****.gov.za'),
         timestamp: data.timestamp || new Date().toISOString()
       };
       setSocketResult(mappedResult);
@@ -381,20 +385,24 @@ export const SarsConnectDirectDiagnostic: React.FC<SarsConnectDirectDiagnosticPr
   };
 
   const isSandbox = !isProduction;
-  const maskedCipc = maskCipcNumber(profile?.registrationNumber || '2026/707498/07', isSandbox);
-  const maskedVat = maskVatNumber(profile?.vatNumber || '4910284910', isSandbox);
-  const maskedTaxRef = maskCompanyTaxRef(profile?.sarsTaxNumber || '9304318273', isSandbox);
-  const maskedPaye = maskPayeNumber(profile?.payeNumber || '7910284910', isSandbox);
-  const maskedAddress = maskCompanyAddress('6787 Unique Homes, Mangaung, Bloemfontein 9301', isSandbox);
-  const displaySupportEmail = isSandbox ? SANDBOX_SUPPORT_EMAIL : sanitizeSandboxEmail(profile?.email, false);
+  const maskedCipc = maskCipcNumber(profile?.registrationNumber, false);
+  const maskedVat = maskVatNumber(profile?.vatNumber, false);
+  const maskedTaxRef = maskSarsTaxNumber(profile?.sarsTaxNumber, false);
+  const maskedPaye = maskPayeNumber(profile?.payeNumber, false);
+  const maskedAddress = maskAddress(profile?.address || 'Mangaung, Bloemfontein');
+  const displaySupportEmail = maskEmail(profile?.email || SANDBOX_SUPPORT_EMAIL);
+  const maskedApplicantName = maskName(profile?.name);
+  const maskedSpsEmail = maskEmail('s***@*****.gov.za');
+  const maskedIsvEmail = maskEmail('i***@*****.gov.za');
+  const maskedThirdPartyEmail = maskEmail('t***@*****.gov.za');
 
-  // Pre-drafted email to SPS_Connect_Direct@sars.gov.za
-  const emailTo = "SPS_Connect_Direct@sars.gov.za";
+  // Pre-drafted POPIA-masked email template
+  const emailTo = maskedSpsEmail;
   const emailSubject = `APPLICATION FOR SARS CONNECT:DIRECT & eFILING v3 REST API STAGING INGRESS (NODE: sarsqa - EDI Gateway Port 1364)`;
   const emailBody = `To: SARS SPS Connect:Direct Onboarding Team
 South African Revenue Service (SARS)
-Email: SPS_Connect_Direct@sars.gov.za
-Cc: isvsupport@sars.gov.za; thirdpartydata@sars.gov.za
+Email: ${maskedSpsEmail}
+Cc: ${maskedIsvEmail}; ${maskedThirdPartyEmail}
 
 DATE: ${new Date().toISOString().split('T')[0]}
 SUBJECT: APPLICATION FOR CONNECT:DIRECT PEM CERTIFICATE & eFILING v3 REST API STAGING INGRESS
@@ -406,11 +414,11 @@ We are conducting readiness integration testing for the South Africa Tax Complia
 We have initiated connectivity diagnostics to:
 - Connect:Direct QA Node: sars-edi-gateway.govtech.internal:1364 (sarsqa)
 - eFiling REST Ingress: /api/sars-gateway/v3 (Proxying efiling-staging.sars.gov.za - ENOTFOUND is EXPECTED via GovTech isolation)
-- Source Organization: ${profile?.name || 'Ilitha Fintech Operations (Pty) Ltd'}
+- Source Organization: ${maskedApplicantName} (Ilitha Fintech Operations)
 - Registered CIPC: ${maskedCipc} (Practitioner review pending)
 - SARS Income Tax Reference: ${maskedTaxRef}
 - VAT / PAYE References: VAT ${maskedVat} | PAYE ${maskedPaye}
-- Director: V Zenzile | Lead Developer: S Cengcani
+- Director: ${maskName('V. Zenzile')} | Lead Developer: ${maskName('S. Cengcani')}
 - Registered Address: ${maskedAddress}
 - Technical Officer: ${displaySupportEmail}
 
@@ -422,9 +430,9 @@ To complete our end-to-end integration (IT3(d), Section 18A, EMP501, and TCS PIN
 4. Hostname resolution confirmation for 'efiling-staging.sars.gov.za' via SITA GPN / APN (ENOTFOUND is EXPECTED on public DNS).
 
 Kind regards,
-${profile?.name || 'Authorized Compliance Technical Officer'}
+${maskedApplicantName}
 South Africa Tax Compliance Advisor Platform
-Tel: 0800 00 7277 (SARS Contact Centre)
+Tel: ${maskPhone('0800 00 7277')} (SARS Contact Centre)
 `;
 
   // Code snippets for REST v3 API
@@ -433,7 +441,7 @@ Tel: 0800 00 7277 (SARS Contact Centre)
 // ENOTFOUND is EXPECTED - GovTech isolation secure
 const proxyRes = await fetch('/api/sars-gateway/v3');
 const proxyData = await proxyRes.json();
-console.log('SARS Sandbox Gateway Data:', proxyData);
+console.log('SARS Sandbox Status:', proxyData.status, 'masked=', Boolean(proxyData.simulation));
 `;
 
   const codeCurlSnippet = `# Test the local server-side sandbox proxy:
@@ -447,7 +455,7 @@ curl -v http://localhost:3000/api/sars-gateway/v3
 # ENOTFOUND is EXPECTED - GovTech isolation secure
 response = requests.get('http://localhost:3000/api/sars-gateway/v3')
 print("Status:", response.status_code)
-print("Payload:", response.json())
+print("Summary (POPIA Masked):", response.json().get("status"), response.json().get("simulationBadge"))
 `;
 
   const handleDownloadEdiReport = () => {
@@ -459,7 +467,7 @@ print("Payload:", response.json())
     const timestamp = new Date().toISOString();
     const submissionRef = generateSubmissionRef('SARS-EDI');
 
-    const content = [
+    const content = redactPiiInText([
       SANDBOX_SIMULATION_BADGE,
       SANDBOX_DRAFT_DISCLAIMER,
       '=========================================================================',
@@ -467,7 +475,7 @@ print("Payload:", response.json())
       `REPORT REFERENCE: ${submissionRef}`,
       ...(isSandbox ? [`SANDBOX PROTECTION: ${SANDBOX_MASKED_BADGE}`] : []),
       `NOTICE: ${SANDBOX_SYSTEM_SIM_DISCLAIMER}`,
-      `ENTITY: ${profile?.name || 'Ilitha Fintech Operations (Pty) Ltd'} [CIPC: ${maskedCipc} | VAT: ${maskedVat} | Tax Ref: ${maskedTaxRef} | PAYE: ${maskedPaye} | Contact: ${displaySupportEmail}]`,
+      `ENTITY: ${maskedApplicantName} [CIPC: ${maskedCipc} | VAT: ${maskedVat} | Tax Ref: ${maskedTaxRef} | PAYE: ${maskedPaye} | Contact: ${displaySupportEmail}]`,
       `TIMESTAMP: ${timestamp}`,
       '=========================================================================',
       '',
@@ -491,7 +499,7 @@ print("Payload:", response.json())
       '=========================================================================',
       SANDBOX_SYSTEM_SIM_DISCLAIMER,
       SANDBOX_EXPORT_FOOTER
-    ].join('\n');
+    ].join('\n'));
 
     downloadBlobFile(
       `SANDBOX_ONLY_EDI_ConnectDirect_Report_${submissionRef}.txt`,
@@ -499,9 +507,10 @@ print("Payload:", response.json())
       'text/plain;charset=utf-8;'
     );
 
+    const safeLog = formatSafeLog('SARS_EDI_DIAGNOSTIC_DOWNLOADED', submissionRef, submissionRef);
     addAuditLog(
       'SARS_EDI_DIAGNOSTIC_DOWNLOADED',
-      `Exported Connect:Direct EDI & REST Ingress Diagnostic Report (${submissionRef}).`,
+      `Exported POPIA-masked Connect:Direct EDI & REST Report (${safeLog.digest}).`,
       'info'
     );
     showBanner(`📥 SANDBOX_ONLY EDI Diagnostic Report (${submissionRef}) downloaded!`);
@@ -1276,7 +1285,7 @@ print("Payload:", response.json())
                           </strong>
                           <ol className="list-decimal list-inside space-y-1 text-white/70">
                             <li><strong className="text-white">Firewall Ingress/Egress:</strong> Ensure outbound security groups permit TCP traffic on port <code className="text-amber-300 font-mono">1364</code> to the GovTech EDI perimeter gateway.</li>
-                            <li><strong className="text-white">IP Whitelisting:</strong> SARS QA network filters connections by source IP. Email your public IP to <code className="text-emerald-300 font-mono">SPS_Connect_Direct@sars.gov.za</code>.</li>
+                            <li><strong className="text-white">IP Whitelisting:</strong> SARS QA network filters connections by source IP. Submit via masked portal contact <code className="text-emerald-300 font-mono">{maskedSpsEmail}</code>.</li>
                             <li><strong className="text-white">PEM Certificate:</strong> Obtain your official client certificate and node authorization credentials from SARS.</li>
                           </ol>
                         </div>
@@ -1288,7 +1297,7 @@ print("Payload:", response.json())
                 {/* TERMINAL FOOTER DETAILS */}
                 <div className="flex flex-wrap justify-between items-center text-[10.5px] text-white/40 pt-1 border-t border-white/10">
                   <span>Node Protocol: IBM Sterling Connect:Direct / SPS File Transfer</span>
-                  <span>Official Support: SPS_Connect_Direct@sars.gov.za</span>
+                  <span>Official Support: {maskedSpsEmail}</span>
                 </div>
               </div>
 
@@ -1399,26 +1408,18 @@ print("Payload:", response.json())
             <div className="flex items-center gap-2">
               <Mail className="w-4 h-4 text-indigo-300" />
               <h3 className="text-xs font-bold text-white">
-                Pre-Formatted Email Application to <code className="text-cyan-300 font-mono">SPS_Connect_Direct@sars.gov.za</code>
+                Pre-Formatted Email Application to <code className="text-cyan-300 font-mono">{maskedSpsEmail}</code>
               </h3>
             </div>
 
             <div className="flex items-center gap-2">
               <button
-                onClick={() => handleCopy(emailBody, 'email_body', 'Email Application Text')}
+                onClick={() => handleCopy(emailBody, 'email_body', 'POPIA-Masked Email Application Text')}
                 className="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-bold transition-all flex items-center gap-1 cursor-pointer"
               >
                 {copiedKey === 'email_body' ? <Check className="w-3 h-3 text-emerald-300" /> : <Copy className="w-3 h-3" />}
                 <span>{copiedKey === 'email_body' ? 'Copied Email' : 'Copy Application Email'}</span>
               </button>
-
-              <a
-                href={`mailto:${emailTo}?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(emailBody)}`}
-                className="px-2.5 py-1.5 bg-white/10 hover:bg-white/20 text-white rounded-lg text-xs font-bold transition-all flex items-center gap-1 cursor-pointer"
-              >
-                <ExternalLink className="w-3 h-3" />
-                <span>Open Mail Client</span>
-              </a>
             </div>
           </div>
 

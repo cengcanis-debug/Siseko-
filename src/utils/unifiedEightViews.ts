@@ -223,10 +223,8 @@ export function buildUnifiedEightViewsModel(
   let capitalAndRetirementAllowances = 0;
 
   coreTransactions.forEach((tx) => {
-    const bankCode = tx.bankAccountSource.toLowerCase().includes('nedbank') ? '1020' : '1010';
-    const bankName = tx.bankAccountSource.toLowerCase().includes('nedbank')
-      ? 'Bank: Nedbank Corporate Current'
-      : 'Bank: FNB Business Current';
+    const bankCode = '1010';
+    const bankName = 'Bank: Capitec Business EFT (****5013)';
 
     const vatAmt = tx.vatIncluded ? tx.vatAmount : 0;
     const netExVat = round2(tx.amount - vatAmt);
@@ -317,50 +315,50 @@ export function buildUnifiedEightViewsModel(
     {
       label: 'Company VAT Registration',
       category: 'VAT201 / Taxpayer Profile',
-      maskedValue: `VAT ${maskVatNumber(profile.vatNumber || '4910284910', isSandbox)}`,
-      rule: 'VAT **** + last 4 digits',
+      maskedValue: `VAT ${maskVatNumber(profile.vatNumber || 'VAT-TOK-4910', isSandbox)}`,
+      rule: 'Fully masked under POPIA §19 (last 4 audit-only)',
     },
     {
       label: 'Income Tax Reference',
       category: 'IRP6 / IT14 / ITA34',
-      maskedValue: maskCompanyTaxRef(profile.sarsTaxNumber || '9304318273', isSandbox),
-      rule: '**** + last 4 digits',
+      maskedValue: maskCompanyTaxRef(profile.sarsTaxNumber || 'TAX-TOK-8273', isSandbox),
+      rule: 'Fully masked under POPIA §19',
     },
     {
       label: 'CIPC Registration',
       category: 'Company Registry',
-      maskedValue: maskCipcNumber(profile.registrationNumber || '2026/707498/07', isSandbox),
-      rule: '****/07 suffix only',
+      maskedValue: maskCipcNumber(profile.registrationNumber || '••••/••••••/07', isSandbox),
+      rule: 'Fully masked under POPIA §19',
     },
     {
       label: 'PAYE / SDL / UIF Numbers',
       category: 'EMP201 / EMP501',
-      maskedValue: `PAYE ${maskPayeNumber(profile.payeNumber || '7910284910', isSandbox)} · SDL ${maskSdlNumber(initialEmp501InterimDeclaration.sdlReferenceNumber, isSandbox)} · UIF ${maskUifNumber(initialEmp501InterimDeclaration.uifReferenceNumber, isSandbox)}`,
-      rule: '**** + last 4 characters',
+      maskedValue: `PAYE ${maskPayeNumber(profile.payeNumber || 'PAYE-TOK-4910', isSandbox)} · SDL ${maskSdlNumber(initialEmp501InterimDeclaration.sdlReferenceNumber, isSandbox)} · UIF ${maskUifNumber(initialEmp501InterimDeclaration.uifReferenceNumber, isSandbox)}`,
+      rule: 'Fully masked under POPIA §19',
     },
     {
       label: 'Director / Taxpayer SA ID',
       category: 'POPIA §19 Identity',
       maskedValue: maskSAId(profile.idNumber),
-      rule: 'Never exposed in plaintext UI',
+      rule: 'TOK_RSA_ID_XXXXXX_XXX_081 format only',
     },
     {
       label: 'Employee IRP5 Identity',
       category: 'EMP501 Exports',
-      maskedValue: `${maskEmployeeExportName(sampleEmployee?.employeeName || 'Nokuthula Dlamini', isSandbox)} (${maskEmployeeIdNumber(sampleEmployee?.employeeIdNumber || '9201015000081', isSandbox)})`,
-      rule: 'First Name + Initial · ****** + last 4',
+      maskedValue: `${maskEmployeeExportName(sampleEmployee?.employeeName || 'N. Dlamini', isSandbox)} (${maskEmployeeIdNumber(sampleEmployee?.employeeIdNumber || 'TOK_RSA_ID_XXXXXX_XXX_081', isSandbox)})`,
+      rule: 'Initial + Surname · TOK_RSA_ID format',
     },
     {
       label: 'Bank & Contact Channels',
       category: 'Fintech Rails / Support',
-      maskedValue: `${maskSandboxBankAccount('62819402841', isSandbox)} · ${isSandbox ? SANDBOX_SUPPORT_EMAIL : sanitizeSandboxEmail(profile.email, false)}`,
-      rule: 'Bank ****last4 · Domain support email',
+      maskedValue: `${maskSandboxBankAccount('BANK-TOK-2841', isSandbox)} · ${sanitizeSandboxEmail(profile.email)}`,
+      rule: 'Bank fully masked · Masked email format',
     },
     {
       label: 'Physical Address',
       category: 'Company Profile',
-      maskedValue: maskCompanyAddress('140 West Street, Sandton, Johannesburg, 2196', isSandbox),
-      rule: 'Street redacted under POPIA §19',
+      maskedValue: maskCompanyAddress('Sandton, Johannesburg'),
+      rule: 'Suburb + town only under POPIA §19',
     },
   ];
 
@@ -378,32 +376,32 @@ export function buildUnifiedEightViewsModel(
     let bookkeepingView = `${tx.bankAccountSource} double-entry posted`;
     let auditView = 'Standard invoice retention (5 years TAA §29)';
     let fintechView = `Settled via ${tx.bankAccountSource} feed`;
-    const popiaView = redactSandboxTextIdentifiers(`${shortLabel}: Bank ****${tx.bankAccountSource.includes('Nedbank') ? '2841' : '4910'}`, isSandbox);
+    const popiaView = redactSandboxTextIdentifiers(`${shortLabel}: Bank ${maskSandboxBankAccount('BANK-TOK', isSandbox)}`);
 
     if (/anglo/i.test(tx.description)) {
       vatView = `Output VAT R ${vatAmt.toFixed(2)} (Box 1/4 Standard 15%)`;
       payrollView = 'Revenue funding payroll pool (no PAYE withheld on B2B fee)';
       provisionalView = `+R ${netExVat.toFixed(2)} Gross Income (IRP6 Period 1/2 basis)`;
       companyTaxView = `IT14 Gross Income §1 (+R ${netExVat.toFixed(2)} Ex-VAT)`;
-      bookkeepingView = `Dr FNB R ${tx.amount.toFixed(2)} / Cr Revenue R ${netExVat.toFixed(2)} & Output VAT R ${vatAmt.toFixed(2)}`;
+      bookkeepingView = `Dr Capitec ****5013 R ${tx.amount.toFixed(2)} / Cr Revenue R ${netExVat.toFixed(2)} & Output VAT R ${vatAmt.toFixed(2)}`;
       auditView = 'Tax invoice issued under VAT Act §20(4) (>R5,000)';
-      fintechView = 'EFT settlement via FNB Open Banking API rail';
+      fintechView = 'Instant EFT settlement via Capitec Bank (****5013)';
     } else if (/dell/i.test(tx.description)) {
       vatView = `Capital Input VAT R ${vatAmt.toFixed(2)} Claimable (Box 14)`;
       payrollView = 'Tool-of-trade asset allocation (not a Seventh Schedule fringe benefit)';
       provisionalView = `-R ${netExVat.toFixed(2)} Capital Allowance (§11(e)/§12B)`;
       companyTaxView = `IT14 100% SBC write-off / wear-and-tear §11(e) (-R ${netExVat.toFixed(2)})`;
-      bookkeepingView = `Dr Asset R ${netExVat.toFixed(2)} & Input VAT R ${vatAmt.toFixed(2)} / Cr FNB R ${tx.amount.toFixed(2)}`;
+      bookkeepingView = `Dr Asset R ${netExVat.toFixed(2)} & Input VAT R ${vatAmt.toFixed(2)} / Cr Capitec ****5013 R ${tx.amount.toFixed(2)}`;
       auditView = 'Serial-numbered invoice & Fixed Asset Register proof';
-      fintechView = 'Card/EFT hardware procurement tracked in Asset Subledger';
+      fintechView = 'EFT hardware procurement tracked in Asset Subledger';
     } else if (/allan\s*gray/i.test(tx.description)) {
       vatView = 'Exempt Financial Service (VAT Act §12(a) — R 0.00)';
       payrollView = 'IRP5 Code 4006 / Employer-employee RA §11F payroll deduction benchmark';
       provisionalView = `-R ${tx.amount.toFixed(2)} §11F Retirement Deduction (27.5% cap check)`;
       companyTaxView = 'IT14 Employer fund / §11F retirement contribution reconciliation';
-      bookkeepingView = `Dr Retirement Contribution R ${tx.amount.toFixed(2)} / Cr Nedbank R ${tx.amount.toFixed(2)}`;
+      bookkeepingView = `Dr Retirement Contribution R ${tx.amount.toFixed(2)} / Cr Capitec ****5013 R ${tx.amount.toFixed(2)}`;
       auditView = 'IT3(f) / Allan Gray §11F Contribution Certificate required';
-      fintechView = 'Automated wealth-platform debit order feed (Nedbank → Allan Gray)';
+      fintechView = 'Automated wealth-platform EFT rail (Capitec ****5013 → Allan Gray)';
     } else if (/vodacom/i.test(tx.description)) {
       const claimableVat = round2(vatAmt * apportion);
       const deductibleCost = round2((tx.amount - claimableVat) * apportion);
@@ -411,15 +409,15 @@ export function buildUnifiedEightViewsModel(
       payrollView = '80% business data; 20% private fringe apportionment (IN 47)';
       provisionalView = `-R ${deductibleCost.toFixed(2)} §11(a) Deductible Telecoms (80%)`;
       companyTaxView = `IT14 §11(a) 80% deduction; 20% private portion added back (§23(b)/(g))`;
-      bookkeepingView = `Dr Telecoms 80%/20% & Input VAT R ${claimableVat.toFixed(2)} / Cr FNB R ${tx.amount.toFixed(2)}`;
+      bookkeepingView = `Dr Telecoms 80%/20% & Input VAT R ${claimableVat.toFixed(2)} / Cr Capitec ****5013 R ${tx.amount.toFixed(2)}`;
       auditView = 'Requires Interpretation Note 47 floorplan / usage log substantiation';
-      fintechView = 'Recurring telco debit rail supporting cloud & API uptime';
+      fintechView = 'Recurring telco EFT rail supporting cloud & API uptime';
     } else if (/uber/i.test(tx.description)) {
       vatView = 'Exempt Public Passenger Transport (VAT Act §12(g) — R 0.00)';
       payrollView = 'Reimbursive client travel vs §8(1)(b) travel allowance (Code 3701/3702)';
       provisionalView = `-R ${tx.amount.toFixed(2)} §11(a) Local Business Travel`;
       companyTaxView = `IT14 100% Deductible Travel Expense §11(a) (-R ${tx.amount.toFixed(2)})`;
-      bookkeepingView = `Dr Travel Expense R ${tx.amount.toFixed(2)} / Cr FNB R ${tx.amount.toFixed(2)}`;
+      bookkeepingView = `Dr Travel Expense R ${tx.amount.toFixed(2)} / Cr Capitec ****5013 R ${tx.amount.toFixed(2)}`;
       auditView = 'Corroborate with Vault Logbook #789 & ADR1 Source Code 4015 proof';
       fintechView = 'Digital mobility platform API e-receipt ingestion';
     } else if (/woolworths/i.test(tx.description)) {
@@ -427,7 +425,7 @@ export function buildUnifiedEightViewsModel(
       payrollView = 'Flagged: Seventh Schedule ¶2(c) taxable meal benefit if staff-related';
       provisionalView = 'R 0.00 Excluded from IRP6 deductions (§23(c) / flagged mixed-use)';
       companyTaxView = `IT14 Permanent Tax Add-Back (+R ${tx.amount.toFixed(2)} under §23(c))`;
-      bookkeepingView = `Dr Non-Deductible Entertainment R ${tx.amount.toFixed(2)} / Cr Nedbank R ${tx.amount.toFixed(2)}`;
+      bookkeepingView = `Dr Non-Deductible Entertainment R ${tx.amount.toFixed(2)} / Cr Capitec ****5013 R ${tx.amount.toFixed(2)}`;
       auditView = 'Pre-Audit Shield Flagged (prevents SARS understatement penalty §222)';
       fintechView = 'Merchant MCC 5411 / Café anomaly trigger in mixed-use classifier';
     }

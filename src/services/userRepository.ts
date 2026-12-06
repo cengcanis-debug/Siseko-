@@ -1,6 +1,7 @@
 import { BusinessEntityWorkspace, TaxTransaction, TeamMember } from '../types';
 import { IUserRepository, User, UserStatus } from '../types/user';
 import { hasEntityAccess } from '../utils/sessionSecurity';
+import { maskName, maskEmail } from '../../lib/poipaMask';
 
 const VALID_USER_STATUSES: readonly UserStatus[] = ['active', 'pending', 'suspended'];
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -20,8 +21,8 @@ export function mapUserStatusToTeamStatus(status: UserStatus): TeamMember['statu
 export function teamMemberToUser(member: TeamMember): User {
   return {
     id: member.id,
-    name: member.name,
-    email: member.email,
+    name: maskName(member.name),
+    email: maskEmail(member.email),
     status: mapTeamStatusToUserStatus(member.status)
   };
 }
@@ -137,7 +138,7 @@ export class TeamMemberUserRepository implements IUserRepository {
     }
     if (!hasEntityAccess(member, entityId)) {
       throw new Error(
-        `ACCESS_DENIED_ENTITY_ISOLATION: User ${member.name} (${member.role}) is not authorized to view entity ${entityId}.`
+        `ACCESS_DENIED_ENTITY_ISOLATION: User ${maskName(member.name)} (${member.role}) is not authorized to view entity ${entityId}.`
       );
     }
     const entity = entities.find(e => e.id === entityId);

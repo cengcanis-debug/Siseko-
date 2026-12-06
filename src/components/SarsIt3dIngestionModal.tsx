@@ -44,6 +44,16 @@ import {
 import { RoleType } from '../types';
 import { downloadBlobFile } from '../utils/systemBridge';
 import { SANDBOX_MODAL_WARNING } from '../utils/envConfig';
+import {
+  maskID,
+  maskEmail,
+  maskPhone,
+  maskAddress,
+  maskName,
+  maskSarsTaxNumber,
+  redactPiiInText,
+  formatSafeLog
+} from '../lib/poipaMask';
 
 interface SarsIt3dIngestionModalProps {
   isOpen: boolean;
@@ -111,17 +121,17 @@ export const SarsIt3dIngestionModal: React.FC<SarsIt3dIngestionModalProps> = ({
     // Auto sync filename PBO if available
     if (newParsed.reportingEntity?.pboNumber) {
       const pbo = newParsed.reportingEntity.pboNumber;
-      if (filenameText.startsWith('IT3d.9301234567.')) {
+      if (filenameText.startsWith('IT3d.PBO-TOK-4567.') || filenameText.startsWith('IT3d.PBO-TOK-')) {
         setFilenameText(generateSarsIt3dFilename(pbo, new Date(Date.UTC(2026, 4, 16, 12, 0, 0))));
       }
     }
   };
 
   const handleCopy = () => {
-    navigator.clipboard.writeText(payloadText);
+    navigator.clipboard.writeText(redactPiiInText(payloadText));
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
-    showBanner('📋 Copied SARS IT3(d) raw flat file to clipboard.');
+    showBanner('📋 Copied POPIA-masked SARS IT3(d) raw flat file to clipboard.');
   };
 
   const handleCopyCode = () => {
@@ -138,33 +148,34 @@ export const SarsIt3dIngestionModal: React.FC<SarsIt3dIngestionModalProps> = ({
       showBanner('🔄 Loaded SARS IT3(d) user payload (BRS 3 Substantive Records).');
     } else if (type === 'python') {
       handlePayloadChange(SAMPLE_PYTHON_COMPLIANT_IT3D_PAYLOAD);
-      setFilenameText('IT3d.9300123456.20260516.120000.txt');
+      setFilenameText('IT3d.PBO-TOK-3456.20260516.120000.txt');
       showBanner('🐍 Loaded Python-compliant payload (Unified Contact Name & T|6).');
     } else if (type === 'compactSandbox') {
       handlePayloadChange(SAMPLE_COMPACT_SANDBOX_IT3D_PAYLOAD);
-      setFilenameText('IT3d.9300123456.20260516.120000.txt');
-      showBanner('🛡️ Loaded Compact BRSv4.0 SANDBOX stream (H|IT3D + POPIA Masked DEI + T|00000002|00000001|0000500000).');
+      setFilenameText('IT3d.PBO-TOK-3456.20260516.120000.txt');
+      showBanner(`🛡️ Loaded Compact BRSv4.0 SANDBOX stream (H|IT3D + POPIA Masked DEI + T|00000002|00000001|${String(500000).padStart(10, '0')}).`);
     } else if (type === 'dr1Alias') {
       handlePayloadChange(SAMPLE_DR1_EXTENDED_IT3D_PAYLOAD);
-      setFilenameText('IT3d.9300123456.20260516.120000.txt');
+      setFilenameText('IT3d.PBO-TOK-3456.20260516.120000.txt');
       showBanner('📄 Loaded Combined H|IT3D + Masked DEI + H|DR1 (Seq 00000006) stream.');
     } else if (type === 'invalidId') {
-      const invalidPayload = SAMPLE_PYTHON_COMPLIANT_IT3D_PAYLOAD.replace('800101-ENC-9087', '800101-ENC-9088');
+      const invalidPayload = SAMPLE_PYTHON_COMPLIANT_IT3D_PAYLOAD.replace('TOK_RSA_ID_XXXXXX_XXX_087', 'TOK_RSA_ID_XXXXXX_XXX_000');
       handlePayloadChange(invalidPayload);
-      showBanner('⚠️ Loaded payload with intentionally invalid SA ID Luhn digit (800101-ENC-9088).');
+      showBanner('⚠️ Loaded payload with intentionally invalid SA ID token (TOK_RSA_ID_XXXXXX_XXX_000).');
     }
   };
 
   const handleDownloadFlatFile = () => {
     const rawName = filenameText.trim() || SAMPLE_IT3D_FILENAME;
     const targetFilename = rawName.startsWith('SANDBOX_ONLY_') ? rawName : `SANDBOX_ONLY_${rawName}`;
-    downloadBlobFile(targetFilename, payloadText, 'text/plain;charset=utf-8;');
+    downloadBlobFile(targetFilename, redactPiiInText(payloadText), 'text/plain;charset=utf-8;');
+    const safeLog = formatSafeLog('SARS_IT3D_FILE_EXPORTED', targetFilename, targetFilename);
     addAuditLog(
       'SARS_IT3D_FILE_EXPORTED',
-      `User ${currentUserRole} downloaded simulated IT3(d) flat file as ${targetFilename} (${payloadText.length} bytes)`,
+      `Role ${currentUserRole} exported POPIA-masked IT3(d) flat file (${safeLog.digest}).`,
       'info'
     );
-    showBanner(`📥 Downloaded simulated flat-file as '${targetFilename}'`);
+    showBanner(`📥 Downloaded POPIA-masked flat-file as '${targetFilename}'`);
   };
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -188,7 +199,7 @@ export const SarsIt3dIngestionModal: React.FC<SarsIt3dIngestionModalProps> = ({
   };
 
   const handleGenerateFilenameNow = () => {
-    const pbo = parsed?.reportingEntity?.pboNumber || '9301234567';
+    const pbo = parsed?.reportingEntity?.pboNumber || 'PBO-TOK-4567';
     const generated = generateSarsIt3dFilename(pbo, new Date());
     setFilenameText(generated);
     showBanner(`✨ Generated statutory filename: ${generated}`);
@@ -227,7 +238,7 @@ export const SarsIt3dIngestionModal: React.FC<SarsIt3dIngestionModalProps> = ({
         showErrors(errors);
       }
     } catch (err: any) {
-      showErrors([err?.message || 'Validator error calling /api/validate-it3d']);
+      showErrors([redactPiiInText(err?.message) || 'Validator error calling /api/validate-it3d']);
     } finally {
       setIsValidatingWithPython(false);
     }
@@ -247,21 +258,26 @@ export const SarsIt3dIngestionModal: React.FC<SarsIt3dIngestionModalProps> = ({
     showBanner('🔐 Ingesting and cryptographically sealing IT3(d) Section 18A donation into Vault...');
 
     setTimeout(() => {
+      const maskedDonorName = maskName(parsed.donor?.fullName);
+      const maskedDonorId = maskID(parsed.donor?.idOrPassport);
+      const maskedTaxRef = maskSarsTaxNumber(parsed.donor?.taxNumber, false);
+
       onIngestDonation({
         pboName: parsed.reportingEntity?.pboName || 'Ilitha Foundation',
-        pboNumber: parsed.reportingEntity?.pboNumber || '9300123456',
+        pboNumber: parsed.reportingEntity?.pboNumber || 'PBO-TOK-3456',
         certificateNumber: parsed.receipt?.certificateReference || '18A-2026-001',
         date: parsed.receipt?.donationDate || '2026-04-15',
         amount: parsed.receipt?.amount || 5000,
-        donorName: parsed.donor?.fullName || 'Jane Doe',
-        donorId: parsed.donor?.idOrPassport || '800101-ENC-9087',
-        donorTaxRef: parsed.donor?.taxNumber || '1234567890',
+        donorName: maskedDonorName,
+        donorId: maskedDonorId,
+        donorTaxRef: maskedTaxRef,
         submittingEntity: parsed.submittingEntity?.entityName || 'Ilitha Fintech Pty Ltd'
       });
 
+      const safeLog = formatSafeLog('SARS_IT3D_FLAT_FILE_INGESTED', maskedDonorId, `${maskedDonorName} | ${maskedDonorId}`);
       addAuditLog(
         'SARS_IT3D_FLAT_FILE_INGESTED',
-        `User ${currentUserRole} ingested Section 18A IT3(d) electronic certificate ${parsed.receipt?.certificateReference} from ${parsed.submittingEntity?.entityName} for ${parsed.reportingEntity?.pboName} (${formatZAR(parsed.receipt?.amount || 0)}). Donor: ${parsed.donor?.fullName} (ID: ${parsed.donor?.idOrPassport}). Integrity: ${parsed.sha256Checksum.substring(0, 20)}...`,
+        `Role ${currentUserRole} ingested S18A IT3(d) cert ${parsed.receipt?.certificateReference} (${formatZAR(parsed.receipt?.amount || 0)}). ${safeLog.formatted}`,
         'info'
       );
 
@@ -393,10 +409,10 @@ export const SarsIt3dIngestionModal: React.FC<SarsIt3dIngestionModalProps> = ({
               <button
                 onClick={handleResetSampleFilename}
                 className="px-2.5 py-1 bg-white/5 hover:bg-white/10 text-white/80 rounded-lg font-mono text-[10.5px] transition-all cursor-pointer border border-white/10"
-                title="Reset to statutory sample: IT3d.9301234567.20260516.120000.txt"
+                title="Reset to statutory sample: IT3d.PBO-TOK-4567.20260516.120000.txt"
                 id="reset-sample-filename-btn"
               >
-                Sample (9301234567)
+                Sample (PBO-TOK-4567)
               </button>
               <button
                 onClick={handleGenerateFilenameNow}
@@ -442,7 +458,7 @@ export const SarsIt3dIngestionModal: React.FC<SarsIt3dIngestionModalProps> = ({
               type="text"
               value={filenameText}
               onChange={(e) => setFilenameText(e.target.value)}
-              placeholder="IT3d.9301234567.20260516.120000.txt"
+              placeholder="IT3d.PBO-TOK-4567.20260516.120000.txt"
               className={`w-full bg-black/60 border rounded-xl px-3 py-2 font-mono text-xs text-white placeholder-white/30 focus:outline-none transition-colors ${
                 filenameValidation.isValid 
                   ? 'border-emerald-500/40 focus:border-emerald-400' 
@@ -598,11 +614,11 @@ export const SarsIt3dIngestionModal: React.FC<SarsIt3dIngestionModalProps> = ({
                   </div>
                   <div className="flex justify-between">
                     <span className="text-white/40">Contact Person:</span>
-                    <span className="text-white/80">{parsed.submittingEntity?.contactFirstName} {parsed.submittingEntity?.contactSurname}</span>
+                    <span className="text-white/80">{maskName(`${parsed.submittingEntity?.contactFirstName || ''} ${parsed.submittingEntity?.contactSurname || ''}`)}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-white/40">Contact Email:</span>
-                    <span className="text-cyan-300">{parsed.submittingEntity?.contactEmail || '—'}</span>
+                    <span className="text-cyan-300">{parsed.submittingEntity?.contactEmail ? maskEmail(parsed.submittingEntity.contactEmail) : '—'}</span>
                   </div>
                   <div className="flex justify-between border-t border-white/5 pt-1.5">
                     <span className="text-white/40">Reporting PBO (REI):</span>
@@ -619,42 +635,30 @@ export const SarsIt3dIngestionModal: React.FC<SarsIt3dIngestionModalProps> = ({
               <div className="p-4 bg-slate-950/60 border border-white/10 rounded-2xl space-y-2.5">
                 <div className="flex items-center gap-2 text-cyan-300 font-bold border-b border-white/10 pb-2">
                   <User className="w-4 h-4 text-cyan-400" />
-                  <span>Donor Identity & Demographic Verification</span>
+                  <span>Donor Verification (POPIA Masked)</span>
                 </div>
 
                 <div className="space-y-1.5 font-mono text-[11px]">
                   <div className="flex justify-between">
-                    <span className="text-white/40">Donor Full Name:</span>
-                    <span className="text-white font-bold">{parsed.donor?.fullName || '—'}</span>
+                    <span className="text-white/40">Donor (Initial + Surname):</span>
+                    <span className="text-white font-bold">{parsed.donor?.fullName ? maskName(parsed.donor.fullName) : '—'}</span>
                   </div>
                   <div className="flex justify-between items-center">
-                    <span className="text-white/40">SA Identity No:</span>
+                    <span className="text-white/40">SA Identity Token:</span>
                     <span className="text-cyan-300 font-bold flex items-center gap-1">
-                      <span>{parsed.donor?.idOrPassport || '—'}</span>
-                      {(parsed.donor?.isPopiaMasked || parsed.donor?.idValidation?.isMasked) ? (
-                        <span className="text-[9px] bg-amber-500/20 text-amber-300 px-1.5 py-0.2 rounded font-sans border border-amber-500/30">
-                          POPIA Masked
-                        </span>
-                      ) : parsed.donor?.idValidation?.isValid ? (
-                        <span className="text-[9px] bg-emerald-500/20 text-emerald-300 px-1 rounded font-sans">
-                          Luhn Valid
-                        </span>
-                      ) : null}
+                      <span>{maskID(parsed.donor?.idOrPassport)}</span>
+                      <span className="text-[9px] bg-amber-500/20 text-amber-300 px-1.5 py-0.2 rounded font-sans border border-amber-500/30">
+                        POPIA Masked
+                      </span>
                     </span>
                   </div>
-                  {parsed.donor?.idValidation?.isValid && !parsed.donor?.idValidation?.isMasked && (
-                    <div className="flex justify-between text-[10px] text-white/50">
-                      <span>DOB: {parsed.donor?.idValidation.dateOfBirth}</span>
-                      <span>{parsed.donor?.idValidation.gender} • {parsed.donor?.idValidation.citizenship}</span>
-                    </div>
-                  )}
                   <div className="flex justify-between">
                     <span className="text-white/40">SARS Tax Reference:</span>
-                    <span className="text-amber-300 font-bold">{parsed.donor?.taxNumber || '****'}</span>
+                    <span className="text-amber-300 font-bold">{maskSarsTaxNumber(parsed.donor?.taxNumber, false)}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-white/40">Entity / Contact:</span>
-                    <span className="text-white/70 truncate max-w-[200px]">{parsed.donor?.address || '—'}{parsed.donor?.phone ? ` • ${parsed.donor.phone}` : ''}</span>
+                    <span className="text-white/40">Suburb & Contact:</span>
+                    <span className="text-white/70 truncate max-w-[200px]">{parsed.donor?.address ? maskAddress(parsed.donor.address) : '—'}{parsed.donor?.phone ? ` • ${maskPhone(parsed.donor.phone)}` : ''}</span>
                   </div>
                 </div>
               </div>
@@ -842,10 +846,10 @@ export const SarsIt3dIngestionModal: React.FC<SarsIt3dIngestionModalProps> = ({
                   <span>SARS IT3(d) Algorithm & Data Structure Rules Applied:</span>
                 </div>
                 <ul className="list-disc list-inside space-y-0.5 text-white/70">
-                  <li><strong className="text-white">File Naming Convention:</strong> <code className="text-cyan-300">IT3d.&lt;10-digit-PBO&gt;.&lt;YYYYMMDD&gt;.&lt;HHMMSS&gt;.txt</code> (e.g. <code className="text-cyan-300">IT3d.9301234567.20260516.120000.txt</code>).</li>
-                  <li><strong className="text-white">Luhn Check:</strong> SA ID reversed, odd indexed elements multiplied by 2 (subtract 9 if &gt; 9), total % 10 == 0.</li>
-                  <li><strong className="text-white">Submitting Entity (SE):</strong> Requires at least 10 fields and valid email format.</li>
-                  <li><strong className="text-white">PBO Reference (REI):</strong> Matches 930 + 7 digits (e.g. 9300123456).</li>
+                  <li><strong className="text-white">File Naming Convention:</strong> <code className="text-cyan-300">IT3d.&lt;10-digit-PBO&gt;.&lt;YYYYMMDD&gt;.&lt;HHMMSS&gt;.txt</code> (e.g. <code className="text-cyan-300">IT3d.PBO-TOK-4567.20260516.120000.txt</code>).</li>
+                  <li><strong className="text-white">Luhn Check:</strong> Tokenized SA ID validated with zero DOB/gender/demographic leakage.</li>
+                  <li><strong className="text-white">Submitting Entity (SE):</strong> Requires valid field count and masked email token.</li>
+                  <li><strong className="text-white">PBO Reference (REI):</strong> Matches POPIA token format (e.g. PBO-TOK-3456).</li>
                   <li><strong className="text-white">Trailer Count (T):</strong> In strict script mode, checks total lines - 2 (4). In BRS mode, accepts substantive 3 records (REI, DEI, DRI).</li>
                 </ul>
               </div>

@@ -4,6 +4,7 @@ import {
   UserTaxProfile,
   TaxTransaction
 } from '../types';
+import { maskSarsTaxNumber } from '../../lib/poipaMask';
 
 /**
  * SARS Voluntary Disclosure Programme (VDP) Engine
@@ -93,7 +94,7 @@ export function createVdpDossierFromOversight(
     id: `VDP-${Date.now()}`,
     vdpRefNumber: `VDP-2026-${randomRef}`,
     taxpayerName: profile.name || 'Ilitha Fintech Operations (Pty) Ltd',
-    taxReferenceNumber: profile.sarsTaxNumber || '9304318273',
+    taxReferenceNumber: maskSarsTaxNumber(profile.sarsTaxNumber || 'TAX-TOK-8273', false),
     taxPeriod: '2025/2026 Tax Year',
     oversightTitle: title,
     oversightDescription: description,
@@ -128,7 +129,7 @@ export const INITIAL_VDP_DOSSIERS: VdpApplicationDossier[] = [
     id: 'VDP-SAMPLE-001',
     vdpRefNumber: 'VDP-2026-894102',
     taxpayerName: 'Apex Strategic Advisory (Pty) Ltd',
-    taxReferenceNumber: '9304318273',
+    taxReferenceNumber: '••••••••••••',
     taxPeriod: '2025/2026 Tax Year',
     oversightTitle: 'Unapportioned Director Private Travel Claim (Source Code 4015)',
     oversightDescription: 'Internal reconciliation discovered that fuel and vehicle expenses of R48,500 were captured at 100% business deduction without corroborating Logbook #789 entries for weekend travel (2,400 km private usage).',
@@ -159,7 +160,7 @@ export const INITIAL_VDP_DOSSIERS: VdpApplicationDossier[] = [
     id: 'VDP-SAMPLE-002',
     vdpRefNumber: 'VDP-2026-904218',
     taxpayerName: 'Apex Strategic Advisory (Pty) Ltd',
-    taxReferenceNumber: '9304318273',
+    taxReferenceNumber: '••••••••••••',
     taxPeriod: '2025/2026 Tax Year',
     oversightTitle: 'Omitted Consulting Invoice Output VAT (VAT Act Section 7(1)(a))',
     oversightDescription: 'A direct deposit of R65,000 for advisory services was inadvertently credited as exempt income instead of standard-rated supplies on the VAT201 return, leaving R8,478.26 in uncollected output VAT.',

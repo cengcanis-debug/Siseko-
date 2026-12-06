@@ -46,9 +46,9 @@ import {
   maskVatNumber,
   maskCompanyTaxRef,
   maskPayeNumber,
-  sanitizeSandboxEmail,
   maskCompanyAddress
 } from '../utils/popiaMasking';
+import { formatSafeLog, maskEmail, maskName, redactPiiInText, verifyAdminUnmaskedExport } from '../lib/poipaMask';
 import { 
   SandboxStage, 
   StatutoryCertificate, 
@@ -302,14 +302,14 @@ export const SandboxStageAndCertificatesPanel: React.FC<SandboxStageAndCertifica
     }, 950);
   };
 
-  // Switch Live Production Gateway
+  // Simulated Switchover Readiness Check (keeps Sandbox Mode locked ON)
   const handleConfirmProductionSwitchover = () => {
-    setGatewayMode('PRODUCTION_LIVE');
+    setGatewayMode('SANDBOX_SIMULATION');
     setIsProdAccreditationOpen(false);
 
     const today = new Date().toISOString().split('T')[0];
 
-    // Mark Stage 5 as COMPLETED
+    // Mark Stage 5 readiness drill completed while remaining in Sandbox Simulation mode
     setStages(prev => prev.map(s => {
       if (s.id === 5) {
         return {
@@ -333,11 +333,11 @@ export const SandboxStageAndCertificatesPanel: React.FC<SandboxStageAndCertifica
     setSelectedStageId(5);
 
     addAuditLog(
-      'PRODUCTION_GATEWAY_SWITCHOVER_EXECUTED',
-      `SARS ISV Production Gateway simulated by ${currentUserRole}. Accreditation pending regulatory approval. Ingress set to simulation bridge.`,
+      'SANDBOX_READINESS_DRILL_EXECUTED',
+      `SARS ISV readiness drill executed by ${currentUserRole}. Sandbox Mode kept strictly ON (/api/sars-gateway/v3).`,
       'info'
     );
-    showBanner('🚀 SIMULATION GATEWAY ACTIVE: System operates in simulation mode pending regulatory accreditation approval.');
+    showBanner('🧪 SANDBOX MODE LOCKED ON: Readiness drill completed strictly inside Sandbox Simulation mode.');
   };
 
   // Ping Gateway Health Check
@@ -379,24 +379,45 @@ DQEBAQUAA4IBDwAwggEKAoIBAQC7rOqW8xV91k9L8P4mQ9A8bC2mD1xY5k8R9a7
     addAuditLog('CERTIFICATE_PEM_DOWNLOADED', `Downloaded PEM certificate for ${cert.code}.`, 'info');
   };
 
-  // Download Official Dossier PDF Simulation (masked by default unless Show Full Details toggle enabled)
-  const handleDownloadDossierPdf = (includeUnmasked = false) => {
-    if (currentUserRole !== 'Owner' && currentUserRole !== 'Accountant' && currentUserRole !== 'Auditor') {
+  // Download Official Dossier PDF Simulation (masked by default; unmasked BLOCKED unless Department Admin / SARS Admin + LegalPaywall + reason)
+  const handleDownloadDossierPdf = (
+    includeUnmasked = false,
+    authCtx?: { legalPaywallAccepted?: boolean; reason?: string; adminRoleOverride?: string }
+  ) => {
+    if (currentUserRole !== 'Owner' && currentUserRole !== 'Admin' && currentUserRole !== 'Accountant' && currentUserRole !== 'Auditor') {
       showBanner(`⛔ Access Denied: Role "${currentUserRole}" is not authorized to export production dossiers. Requires Owner, Accountant, or Auditor.`);
       return;
     }
 
-    const maskInExport = !includeUnmasked && isSandboxEnvironment(gatewayMode);
-    const cipcVal = maskCipcNumber(DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.cipcRegistration, maskInExport);
-    const taxRefVal = maskCompanyTaxRef(DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.sarsTaxReference, maskInExport);
-    const vatVal = maskVatNumber('4910284910', maskInExport);
-    const payeVal = maskPayeNumber('7910284910', maskInExport);
-    const addrVal = maskCompanyAddress(DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.registeredAddress || '6787 Unique Homes, Mangaung, Bloemfontein 9301', maskInExport);
-    const emailVal = maskInExport ? SANDBOX_SUPPORT_EMAIL : sanitizeSandboxEmail(SANDBOX_SUPPORT_EMAIL, false);
+    if (includeUnmasked) {
+      const adminGate = verifyAdminUnmaskedExport({
+        isAuthenticated: true,
+        legalPaywallAccepted: Boolean(authCtx?.legalPaywallAccepted),
+        reason: authCtx?.reason || '',
+        actorRole: authCtx?.adminRoleOverride || currentUserRole
+      });
+      if (!adminGate.authorized) {
+        addAuditLog(
+          'UNMASKED_EXPORT_BLOCKED',
+          formatSafeLog('ISV_DOSSIER_UNMASKED_BLOCKED', currentUserRole, 'BLOCKED').formatted,
+          'warn'
+        );
+        showBanner(`⛔ ${adminGate.error || 'Unmasked ZAtax export blocked.'}`);
+        return;
+      }
+    }
 
-    const dossierText = `${SANDBOX_SIMULATION_BADGE}
+    const maskInExport = !includeUnmasked;
+    const cipcVal = maskCipcNumber(DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.cipcRegistration || '••••/••••••/07', maskInExport, includeUnmasked);
+    const taxRefVal = maskCompanyTaxRef(DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.sarsTaxReference || 'TAX-TOK-8273', maskInExport, includeUnmasked);
+    const vatVal = maskVatNumber('VAT-TOK-4910', maskInExport, includeUnmasked);
+    const payeVal = maskPayeNumber('PAYE-TOK-4910', maskInExport, includeUnmasked);
+    const addrVal = maskCompanyAddress(DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.registeredAddress || 'Mangaung, Bloemfontein', true);
+    const emailVal = maskEmail(SANDBOX_SUPPORT_EMAIL);
+
+    const dossierText = redactPiiInText(`${SANDBOX_SIMULATION_BADGE}
 ${SANDBOX_DRAFT_DISCLAIMER}
-${!maskInExport ? ISV_FULL_DETAILS_WARNING : `SANDBOX PROTECTION: ${SANDBOX_MASKED_BADGE}`}
+SANDBOX PROTECTION: ${SANDBOX_MASKED_BADGE}
 ================================================================================
 REPUBLIC OF SOUTH AFRICA • SARS ISV ONBOARDING APPLICATION (DRAFT)
 CANDIDATE DOSSIER: ISV DIRECT GATEWAY ONBOARDING & TESTING
@@ -409,12 +430,12 @@ Applicant Candidate Entity: ${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.entityNam
 CIPC Registration: ${cipcVal}
 VAT Registration: ${vatVal}
 PAYE Reference: ${payeVal}
-Director: ${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.directorName || 'V Zenzile'}
-Lead Developer: ${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.leadDeveloper || 'S Cengcani'}
+Director: ${maskName(DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.directorName || 'V. Zenzile')}
+Lead Developer: ${maskName(DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.leadDeveloper || 'S. Cengcani')}
 Support / Technical Email: ${emailVal}
 Registered Address: ${addrVal}
 SARS Tax Reference: ${taxRefVal}
-Public Officer: ${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.publicOfficerName} (${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.publicOfficerDesignation})
+Public Officer: ${maskName(DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.publicOfficerName)} (${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.publicOfficerDesignation})
 Issue Date: ${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.issuedDate}
 Valid Through: ${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.validThrough}
 
@@ -426,7 +447,7 @@ ${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.cryptographicVerificationSeal}
 Hardware Signing Key: ${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.digitalSigningKeyId}
 Evaluation Notice: ${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.sarsExcoSignoff}
 ${SANDBOX_EXPORT_FOOTER}
-================================================================================`;
+================================================================================`);
 
     downloadBlobFile(
       `SANDBOX_ONLY_ISV_Accreditation_Dossier_${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.accreditationNumber}.txt`,
@@ -435,15 +456,12 @@ ${SANDBOX_EXPORT_FOOTER}
     );
 
     showBanner('📥 Exported SANDBOX_ONLY SARS ISV Accreditation Dossier.');
-    addAuditLog('PROD_ACCREDITATION_DOSSIER_DOWNLOADED', `Exported SARS ISV Accreditation Dossier (${maskInExport ? 'Identifiers Masked' : 'Full Unmasked Details'}).`, 'info');
+    addAuditLog('PROD_ACCREDITATION_DOSSIER_DOWNLOADED', formatSafeLog('DOSSIER_EXPORT', currentUserRole, maskInExport ? 'MASKED' : 'AUDIT_LAST4').formatted, 'info');
   };
 
   const probeIP = `${CANONICAL_SANDBOX_HOST}:1364`;
-  const viteMode = typeof import.meta !== 'undefined' ? (import.meta as any).env?.VITE_SARS_MODE : undefined;
-  const isProduction = gatewayMode === 'PRODUCTION_LIVE' || viteMode === 'production';
-  const displayProbe = isProduction
-    ? 'Probe EDI No (Production HSM Secured - Cloud HSM)'
-    : `Probe Sandbox EDI (${probeIP} • Isolated: ${GOVTECH_ISOLATED_TARGET})`;
+  const isProduction = false; // Sandbox Mode locked ON
+  const displayProbe = `Probe Sandbox EDI (${probeIP} • Isolated: ${GOVTECH_ISOLATED_TARGET})`;
 
   return (
     <div className="space-y-6 animate-fadeIn" id="sandbox-stage-certificates-panel">
@@ -493,7 +511,7 @@ ${SANDBOX_EXPORT_FOOTER}
                 </p>
                 {!isProduction && (
                   <p className="text-[11px] font-mono text-slate-300 pt-1">
-                    {DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.entityName} · CIPC {maskCipcNumber(DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.cipcRegistration, true)} · VAT {maskVatNumber('4910284910', true)} · Tax Ref {maskCompanyTaxRef(DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.sarsTaxReference, true)} · PAYE {maskPayeNumber('7910284910', true)} · <span className="text-cyan-300">{SANDBOX_SUPPORT_EMAIL}</span>
+                    {DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.entityName} · CIPC {maskCipcNumber(DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.cipcRegistration, true, false)} · VAT {maskVatNumber('VAT-TOK-4910', true, false)} · Tax Ref {maskCompanyTaxRef(DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.sarsTaxReference, true, false)} · PAYE {maskPayeNumber('PAYE-TOK-4910', true, false)} · <span className="text-cyan-300">{maskEmail(SANDBOX_SUPPORT_EMAIL)}</span>
                   </p>
                 )}
               </div>
@@ -518,23 +536,15 @@ ${SANDBOX_EXPORT_FOOTER}
               
               <button
                 onClick={() => {
-                  if (outstandingCertificates.length > 0) {
-                    showBanner('⚠️ Outstanding certificates must be verified before switching to Production!');
-                  } else {
-                    setIsProdAccreditationOpen(true);
-                  }
+                  setGatewayMode('SANDBOX_SIMULATION');
+                  showBanner('🔒 Sandbox Mode Locked ON: Live Production Gateway switchover is disabled.');
                 }}
-                className={`px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                  gatewayMode === 'PRODUCTION_LIVE'
-                    ? 'bg-emerald-500 text-white shadow-md'
-                    : outstandingCertificates.length > 0
-                    ? 'text-white/40 hover:text-white/60'
-                    : 'text-emerald-300 hover:bg-emerald-500/20'
-                }`}
+                className="px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer flex items-center gap-1.5 text-white/40 hover:text-white/70"
                 id="select-prod-mode-btn"
+                title="Locked to Sandbox Simulation mode"
               >
-                <Zap className="w-3.5 h-3.5" />
-                <span>Production Live</span>
+                <Lock className="w-3.5 h-3.5 text-amber-400" />
+                <span>Production Live (Locked)</span>
               </button>
             </div>
 
@@ -1022,7 +1032,7 @@ ${SANDBOX_EXPORT_FOOTER}
         currentUserRole={currentUserRole}
         gatewayMode={gatewayMode}
         onConfirmProductionSwitchover={handleConfirmProductionSwitchover}
-        onDownloadDossierPdf={(includeUnmasked) => handleDownloadDossierPdf(includeUnmasked)}
+        onDownloadDossierPdf={(includeUnmasked, authCtx) => handleDownloadDossierPdf(includeUnmasked, authCtx)}
       />
 
     </div>

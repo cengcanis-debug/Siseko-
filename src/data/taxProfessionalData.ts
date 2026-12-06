@@ -11,7 +11,7 @@ export const initialPractitioners: TaxPractitionerInvite[] = [
   {
     id: 'PRAC-001',
     practitionerName: 'Sample Tax Reviewer A (Simulated)',
-    practitionerEmail: 'support@ilithafintech.co.za',
+    practitionerEmail: 's***@*****.co.za',
     firmName: 'Sample Advisory Practice (Requires External Verification)',
     sarsPrNumber: 'SIM-PRAC-001',
     professionalBody: 'SAIT',
@@ -40,7 +40,7 @@ export const initialPractitioners: TaxPractitionerInvite[] = [
   {
     id: 'PRAC-002',
     practitionerName: 'Sample Auditor B (Simulated)',
-    practitionerEmail: 'support@ilithafintech.co.za',
+    practitionerEmail: 's***@*****.co.za',
     firmName: 'Sample Accounting Practice (Requires External Verification)',
     sarsPrNumber: 'SIM-PRAC-002',
     professionalBody: 'SAICA',
@@ -181,7 +181,7 @@ export const initialAdvisoryMessages: AdvisoryMessage[] = [
     id: 'MSG-001',
     threadId: 'THREAD-001',
     senderRole: 'Taxpayer',
-    senderName: 'V Zenzile (Owner)',
+    senderName: 'V. Zenzile (Owner)',
     timestamp: '2026-10-14T14:10:00Z',
     message: 'Simulated workflow note: Review ITA34 Notice of Assessment Source Code 4015 writeback (R0) alongside Logbook #789 and Vehicle Purchase Agreement for our draft Rule 7 objection.',
     attachments: [
@@ -248,7 +248,7 @@ export const initialAdvisoryMessages: AdvisoryMessage[] = [
     id: 'MSG-004',
     threadId: 'THREAD-002',
     senderRole: 'Taxpayer',
-    senderName: 'V Zenzile (Owner)',
+    senderName: 'V. Zenzile (Owner)',
     timestamp: '2026-10-10T09:15:00Z',
     message: 'Simulated workflow check: verify our Section 12BA 125% allowance calculation worksheet (R450,000 cost) against the attached CoC.',
     attachments: [
@@ -301,7 +301,7 @@ export const initialConsultations: ConsultationBooking[] = [
       'ITA34_Notice_of_Assessment_2026.pdf',
       'SARS_Rule7_Objection_Brief.pdf'
     ],
-    notes: 'Please ensure both directors (V Zenzile & S Cengcani) are on the call to authorize the digital dispute submission.',
+    notes: 'Please ensure both directors (V. Zenzile & S. Cengcani) are on the call to authorize the digital dispute submission.',
     createdAt: '2026-10-14T16:30:00Z'
   },
   {

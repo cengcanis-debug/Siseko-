@@ -35,12 +35,13 @@ import {
 import {
   auditTransaction,
   batchAuditLedger,
+  calculatePreAuditDefenseMetrics,
   LedgerAuditSummary
 } from '../utils/sarsPreAuditEngine';
-import { formatZAR } from '../utils/taxCalculations';
+import { formatZAR, generateLiveTaxSnapshot } from '../utils/taxCalculations';
 import { ImmediatePreAuditModal } from './ImmediatePreAuditModal';
 import { downloadBlobFile } from '../utils/systemBridge';
-import { maskCompanyTaxRef } from '../utils/popiaMasking';
+import { maskSarsTaxNumber, maskName, redactPiiInText } from '../lib/poipaMask';
 import { isSandboxEnvironment, SANDBOX_SIMULATION_BADGE, SANDBOX_DRAFT_DISCLAIMER, SANDBOX_SYSTEM_SIM_DISCLAIMER, SANDBOX_EXPORT_FOOTER } from '../utils/envConfig';
 import {
   suggestCategoryForPendingTransaction,
@@ -58,6 +59,7 @@ interface SarsPreAuditShieldProps {
   addAuditLog: (action: string, details: string, severity?: 'info' | 'warn' | 'crit') => void;
   showBanner: (msg: string) => void;
   categorizationRules?: CategorizationRule[];
+  liveTaxableIncome?: number;
   onNavigateToVdp?: (oversight?: {
     title: string;
     desc?: string;
@@ -78,6 +80,7 @@ export const SarsPreAuditShield: React.FC<SarsPreAuditShieldProps> = ({
   addAuditLog,
   showBanner,
   categorizationRules = [],
+  liveTaxableIncome: liveTaxableIncomeProp,
   onNavigateToVdp
 }) => {
   // 1. Interactive Transaction Feed Form State
@@ -126,6 +129,13 @@ export const SarsPreAuditShield: React.FC<SarsPreAuditShieldProps> = ({
   const { results: ledgerAuditMap, summary: auditSummary } = useMemo(() => {
     return batchAuditLedger(transactions, profile, ['LOGBOOK_789', 'VEHICLE_PURCHASE_AGREEMENT']);
   }, [transactions, profile]);
+
+  const liveTaxableIncome = useMemo(() => {
+    if (typeof liveTaxableIncomeProp === 'number' && Number.isFinite(liveTaxableIncomeProp)) {
+      return liveTaxableIncomeProp;
+    }
+    return generateLiveTaxSnapshot(transactions, [], profile).netTaxableIncome;
+  }, [liveTaxableIncomeProp, transactions, profile]);
 
   // Automated Tagging Engine: Suggest categories using keyword matching against historical ledger and user rules
   const taggingSuggestions = useMemo(() => {
@@ -203,6 +213,18 @@ export const SarsPreAuditShield: React.FC<SarsPreAuditShieldProps> = ({
 
   // Commit transaction to ledger from modal
   const handleConfirmAddToLedger = (adjustedTx?: Partial<TaxTransaction>) => {
+    if (!modalTx) return;
+    if (!adjustedTx && modalAuditResult) {
+      const defenseCheck = calculatePreAuditDefenseMetrics(
+        modalAuditResult.totalPotentialSarsExposureZAR,
+        liveTaxableIncome,
+        modalAuditResult.defenseScore
+      );
+      if (!defenseCheck.canCommitToLedger) {
+        showBanner(defenseCheck.warningMessage || 'Score not calculated — cannot commit');
+        return;
+      }
+    }
     const finalTx = (adjustedTx ? { ...modalTx, ...adjustedTx } : modalTx) as TaxTransaction;
     setTransactions(prev => [finalTx, ...prev]);
 
@@ -291,7 +313,7 @@ export const SarsPreAuditShield: React.FC<SarsPreAuditShieldProps> = ({
       '# SARS PRE-AUDIT DEFENSE DOSSIER (SIMULATED / DRAFT)',
       `# SUBMISSION REFERENCE: ${submissionRef}`,
       `# EXPORT TIMESTAMP: ${timestamp}`,
-      `# TAXPAYER: ${profile.name} (Tax Ref: ${maskCompanyTaxRef(profile.sarsTaxNumber || '9304318273', isSandbox)})`,
+      `# TAXPAYER: ${maskName(profile.name)} (Tax Ref: ${maskSarsTaxNumber(profile.sarsTaxNumber, false)})`,
       `# PRE-AUDIT EXPOSURE ASSESSED: ${formatZAR(auditSummary.totalNetSarsExposureZAR)}`,
       `# COMPLIANCE RATIO: ${auditSummary.cleanTransactionsCount}/${transactions.length} (${Math.round((auditSummary.cleanTransactionsCount / Math.max(1, transactions.length)) * 100)}%)`,
       `# DISCLAIMER: ${SANDBOX_SYSTEM_SIM_DISCLAIMER}`,
@@ -315,7 +337,7 @@ export const SarsPreAuditShield: React.FC<SarsPreAuditShieldProps> = ({
       ].join(',');
     });
 
-    const csvContent = [...headerLines, ...dataLines, ...(isSandbox ? ['', `# ${SANDBOX_EXPORT_FOOTER}`] : [])].join('\n');
+    const csvContent = redactPiiInText([...headerLines, ...dataLines, ...(isSandbox ? ['', `# ${SANDBOX_EXPORT_FOOTER}`] : [])].join('\n'));
     downloadBlobFile(
       `${isSandbox ? 'SANDBOX_ONLY_' : ''}PreAudit_Defense_Draft_${submissionRef}.csv`,
       csvContent,
@@ -1017,6 +1039,7 @@ export const SarsPreAuditShield: React.FC<SarsPreAuditShieldProps> = ({
         onConfirmAddToLedger={handleConfirmAddToLedger}
         currentUserRole={currentUserRole}
         showBanner={showBanner}
+        taxableIncomeZAR={liveTaxableIncome}
         onInitiateVdp={(tx, audit) => {
           setIsModalOpen(false);
           if (onNavigateToVdp) {

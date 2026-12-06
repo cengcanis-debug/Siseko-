@@ -15,7 +15,7 @@ import {
 import { TaxTransaction, InvoiceRecord, UserTaxProfile, TaxCycleSnapshot } from '../types';
 import { formatZAR, generateLiveTaxSnapshot } from '../utils/taxCalculations';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
-import { maskCompanyTaxRef } from '../utils/popiaMasking';
+import { maskSarsTaxNumber, maskName, redactPiiInText } from '../lib/poipaMask';
 import {
   isSandboxEnvironment,
   SANDBOX_SIMULATION_BADGE,
@@ -401,8 +401,8 @@ export default function TaxVisuals({ transactions, invoices, profile, snapshot }
     const isSandbox = isSandboxEnvironment();
     const timestamp = new Date().toISOString();
     const submissionRef = generateSubmissionRef('SARS-STATEMENT');
-    const companyName = profile?.name || 'Ilitha Fintech Operations (Pty) Ltd';
-    const taxNumber = maskCompanyTaxRef(profile?.sarsTaxNumber || '9304318273', isSandbox);
+    const companyName = maskName(profile?.name || 'Sandton Entity');
+    const taxNumber = maskSarsTaxNumber(profile?.sarsTaxNumber, false);
 
     const content = [
       SANDBOX_SIMULATION_BADGE,
@@ -439,7 +439,7 @@ export default function TaxVisuals({ transactions, invoices, profile, snapshot }
 
     downloadBlobFile(
       `SANDBOX_ONLY_Tax_Statement_${submissionRef}.txt`,
-      content,
+      redactPiiInText(content),
       'text/plain;charset=utf-8;'
     );
   };

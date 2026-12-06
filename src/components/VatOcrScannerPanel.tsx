@@ -25,7 +25,7 @@ import {
 import { CategorizationRule, InvoiceRecord, RoleType, UserTaxProfile } from '../types';
 import { scanInvoiceOCR } from '../services/api';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
-import { maskVatNumber } from '../utils/popiaMasking';
+import { maskVatNumber, maskAddress, maskName, redactPiiInText } from '../lib/poipaMask';
 import { isSandboxEnvironment } from '../utils/envConfig';
 import { TaxRulesConfig } from '../utils/taxCalculations';
 import {
@@ -105,12 +105,12 @@ const SA_RECEIPT_PRESETS: ReceiptSamplePreset[] = [
     rawText: [
       'MAKRO COMMERCIAL SUPPLIES (PTY) LTD',
       'TAX INVOICE # MK-98214',
-      'VAT Reg No: ****2831 | CIPC: ****/07',
+      'VAT Reg No: VAT-TOK-2831 | CIPC: CIPC-TOK-07',
       'Date: 2026-11-10',
       'Description: Ergonomic server room workstation & backup UPS battery equipment',
-      'Bill To: Ilitha Fintech Operations (Pty) Ltd',
-      'Buyer Address: 45 Protea Rd, Sandton, 2196',
-      'Buyer VAT: ****4821',
+      'Bill To: Sandton Entity Operations',
+      'Buyer Address: Sandton, Johannesburg',
+      'Buyer VAT: VAT-TOK-4821',
       'VAT (15%): R1875.00',
       'Total Due: R14375.00'
     ].join('\n'),
@@ -129,7 +129,7 @@ const SA_RECEIPT_PRESETS: ReceiptSamplePreset[] = [
     rawText: [
       'MAKRO WHOLESALE WAREHOUSE',
       'TAX INVOICE # MK-MIX-310',
-      'VAT Reg No: 4920192831',
+      'VAT Reg No: VAT-TOK-2831',
       'Date: 2026-11-13',
       'Description: Office stationery reams (15% VAT) + Staff breakroom milk & maize (0% Zero-Rated)',
       'VAT (15%): R300.00',
@@ -153,7 +153,7 @@ const SA_RECEIPT_PRESETS: ReceiptSamplePreset[] = [
     rawText: [
       'ENGEN SANDTON MOTORS (PTY) LTD',
       'TAX INVOICE # ENG-44109',
-      'VAT Reg No: 4410293847',
+      'VAT Reg No: VAT-TOK-3847',
       'Date: 2026-11-12',
       'Description: 52.4L Dynamic Diesel 50ppm Fuel Purchase (Zero-Rated Schedule 2)',
       'VAT (15%): R0.00',
@@ -174,7 +174,7 @@ const SA_RECEIPT_PRESETS: ReceiptSamplePreset[] = [
     rawText: [
       'TASHAS ROSEBANK RESTAURANT',
       'TAX INVOICE # TSH-77201',
-      'VAT Reg No: 4820193745',
+      'VAT Reg No: VAT-TOK-3745',
       'Date: 2026-11-11',
       'Description: Client lunch meeting & catering hospitality with prospective enterprise buyer',
       'VAT (15%): R240.00',
@@ -194,11 +194,11 @@ const SA_RECEIPT_PRESETS: ReceiptSamplePreset[] = [
     rawText: [
       'INCREDIBLE CONNECTION RETAIL',
       'TAX INVOICE # IC-55920',
-      'VAT Reg No: 4510293841',
+      'VAT Reg No: VAT-TOK-3841',
       'Date: 2026-11-09',
-      'Bill To: Ilitha Fintech Operations (Pty) Ltd',
-      'Buyer Address: 45 Protea Rd, Sandton, 2196',
-      'Buyer VAT: ****4821',
+      'Bill To: Sandton Entity Operations',
+      'Buyer Address: Sandton, Johannesburg',
+      'Buyer VAT: VAT-TOK-4821',
       'Description: Office 27-inch monitor & USB-C dock hardware equipment',
       'VAT (15%): R780.00',
       'Total Due: R5980.00'
@@ -272,8 +272,8 @@ export const VatOcrScannerPanel: React.FC<VatOcrScannerPanelProps> = ({
       attestedEvidence: [],
       extraction: {
         supplierName: 'Makro Commercial Supplies (Pty) Ltd',
-        vatNumber: '4920192831',
-        merchantRegNo: '2018/412901/07',
+        vatNumber: 'VAT-TOK-2831',
+        merchantRegNo: 'CIPC-TOK-07',
         invoiceNumber: 'MK-98214',
         date: '2026-11-10',
         netAmount: 12500.0,
@@ -283,9 +283,9 @@ export const VatOcrScannerPanel: React.FC<VatOcrScannerPanelProps> = ({
         accountingClassification: 'Input Tax',
         category: 'Equipment',
         description: 'Ergonomic server room workstation & backup UPS battery hardware',
-        buyerCompanyName: profile?.name || 'Ilitha Fintech Operations (Pty) Ltd',
-        buyerAddress: profile?.address || '45 Protea Rd, Sandton, 2196',
-        buyerVatNumber: maskVatNumber(profile?.vatNumber || '4010294821', isSandboxEnvironment()),
+        buyerCompanyName: maskName(profile?.name || 'Sandton Entity'),
+        buyerAddress: maskAddress(profile?.address || 'Sandton, Johannesburg'),
+        buyerVatNumber: profile?.vatNumber || 'VAT-TOK-4821',
         isCapitalAsset: true,
         confidence: 0.96
       }
@@ -527,7 +527,7 @@ export const VatOcrScannerPanel: React.FC<VatOcrScannerPanelProps> = ({
       invoice: {
         id: `INV-SCAN-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 90 + 10)}`,
         supplierName: ext.supplierName,
-        vatNumber: (ext.vatNumber || '').replace(/\D/g, '') || '0000000000',
+        vatNumber: /^VAT-TOK-/i.test(String(ext.vatNumber || '')) ? String(ext.vatNumber) : maskVatNumber(ext.vatNumber, false),
         merchantRegNo: ext.merchantRegNo,
         invoiceNumber: ext.invoiceNumber || `INV-${Date.now().toString().slice(-5)}`,
         date: ext.date || new Date().toISOString().split('T')[0],
@@ -546,9 +546,9 @@ export const VatOcrScannerPanel: React.FC<VatOcrScannerPanelProps> = ({
         accountingClassification: ext.accountingClassification || 'Input Tax',
         isFullTaxInvoiceRequired: cls.invoiceTier === 'FULL_TAX_INVOICE_REQUIRED',
         hasFullTaxInvoiceFields: cls.hasFullTaxInvoiceFields,
-        buyerCompanyName: ext.buyerCompanyName,
-        buyerAddress: ext.buyerAddress,
-        buyerVatNumber: ext.buyerVatNumber,
+        buyerCompanyName: ext.buyerCompanyName ? maskName(ext.buyerCompanyName) : undefined,
+        buyerAddress: ext.buyerAddress ? maskAddress(ext.buyerAddress) : undefined,
+        buyerVatNumber: ext.buyerVatNumber ? maskVatNumber(ext.buyerVatNumber, false) : undefined,
         isPetrolInvoice: Boolean(ext.isFuelReceipt),
         explanation: cls.explanation,
         confidence: ext.confidence ?? 0.92,
@@ -590,7 +590,7 @@ export const VatOcrScannerPanel: React.FC<VatOcrScannerPanelProps> = ({
       reasonCode: draftReasonCode,
       notes: draftOverrideNotes.trim() || `Confirmed [${draftTaxCode}] categorization under practitioner review.`,
       overriddenByRole: currentUserRole,
-      overriddenByName: profile?.name || currentUserRole,
+      overriddenByName: maskName(profile?.name || currentUserRole),
       overriddenAt: new Date().toISOString()
     };
 
@@ -614,7 +614,7 @@ export const VatOcrScannerPanel: React.FC<VatOcrScannerPanelProps> = ({
       reasonCode: nextOverride.reasonCode,
       notes: nextOverride.notes,
       actorRole: currentUserRole,
-      actorName: profile?.name || currentUserRole,
+      actorName: maskName(profile?.name || currentUserRole),
       regimeChecksum
     });
 
@@ -750,7 +750,7 @@ export const VatOcrScannerPanel: React.FC<VatOcrScannerPanelProps> = ({
         esc(inv.id),
         esc(inv.date),
         esc(inv.supplierName),
-        esc(maskVatNumber(inv.vatNumber, isSandbox)),
+        esc(maskVatNumber(inv.vatNumber, false)),
         esc(inv.invoiceNumber),
         esc(inv.sarsTaxCode || '4005'),
         esc(inv.category),
@@ -767,7 +767,7 @@ export const VatOcrScannerPanel: React.FC<VatOcrScannerPanelProps> = ({
 
     downloadBlobFile(
       `${isSandbox ? 'SANDBOX_ONLY_' : ''}Classified_Invoices_${ref}.csv`,
-      [...headers, ...rows].join('\n'),
+      redactPiiInText([...headers, ...rows].join('\n')),
       'text/csv;charset=utf-8;'
     );
     addAuditLog('INVOICE_SCHEDULE_EXPORTED', `Exported ${existingInvoices.length} classified invoices to CSV (${ref}).`);
@@ -1669,7 +1669,7 @@ export const VatOcrScannerPanel: React.FC<VatOcrScannerPanelProps> = ({
                     <td className="py-2 pr-3">
                       <div className="font-semibold text-white">{inv.supplierName}</div>
                       <div className="text-[10px] font-mono text-white/45">
-                        #{inv.invoiceNumber} · VAT {inv.vatNumber} · Code {inv.sarsTaxCode || '4005'}
+                        #{inv.invoiceNumber} · VAT {maskVatNumber(inv.vatNumber, false)} · Code {inv.sarsTaxCode || '4005'}
                       </div>
                     </td>
                     <td className="py-2 pr-3 whitespace-nowrap">

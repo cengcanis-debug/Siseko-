@@ -15,7 +15,8 @@ Features:
 import os
 import re
 import json
-from datetime import datetime
+import hashlib
+from datetime import datetime, timezone
 from typing import Dict, Any, Optional
 
 class SARSVatOcrWorkflow:
@@ -34,7 +35,8 @@ class SARSVatOcrWorkflow:
         
         print("[INIT] SARS VAT 201 OCR Engine Initialized.")
         if self.google_creds_path:
-            print(f"[INIT] Google Cloud Vision credentials detected at: {self.google_creds_path}")
+            creds_digest = hashlib.sha256(self.google_creds_path.encode("utf-8")).hexdigest()[:16]
+            print(f"[INIT] sha256:{creds_digest} | [CREDENTIALS_CONFIGURED] | {datetime.now(timezone.utc).isoformat()}")
         else:
             print("[INIT] No cloud credentials detected. Operating in mock-assisted parsing mode for testing.")
 
@@ -77,7 +79,8 @@ class SARSVatOcrWorkflow:
                     lines.append(item.get('Text', ''))
             return "\n".join(lines)
         except Exception as e:
-            print(f"[WARNING] AWS Textract integration failed or boto3 not installed: {e}. Using fallback.")
+            err_digest = hashlib.sha256(repr(e).encode("utf-8")).hexdigest()[:16]
+            print(f"[WARNING] sha256:{err_digest} | AWS_TEXTRACT_FALLBACK:{type(e).__name__} | {datetime.now(timezone.utc).isoformat()}")
             return self._get_mock_raw_invoice_text()
 
     def parse_sars_invoice(self, raw_text: str, is_business_purchase: bool = True) -> Dict[str, Any]:
@@ -156,11 +159,17 @@ class SARSVatOcrWorkflow:
         if is_full_tax_invoice_required and not has_full_tax_invoice_fields:
             compliance_status = "NON-COMPLIANT (Full Tax Invoice Requirements Not Met)"
 
+        masked_buyer_addr = "Sandton, Johannesburg" if buyer_address != "N/A" else "N/A"
+        masked_buyer_name = "Verified Corporate Client (POPIA Minimized)" if buyer_name != "N/A" else "N/A"
+        masked_merchant_vat = "••••••••••••" if merchant_vat != "N/A" else "N/A"
+        masked_merchant_reg = "••••/••••••/••" if merchant_reg != "N/A" else "N/A"
+        masked_buyer_vat = "••••••••••••" if buyer_vat else "N/A"
+
         invoice_payload = {
             "merchant_metadata": {
                 "merchant_name": merchant_name,
-                "merchant_vat_number": merchant_vat,
-                "registration_number": merchant_reg,
+                "merchant_vat_number": masked_merchant_vat,
+                "registration_number": masked_merchant_reg,
                 "invoice_date": invoice_date,
                 "invoice_number": invoice_number
             },
@@ -178,15 +187,15 @@ class SARSVatOcrWorkflow:
             "accounting_classification": classification,
             "sars_compliance": {
                 "exceeds_r25k_threshold": is_full_tax_invoice_required,
-                "buyer_company_name": buyer_name,
-                "buyer_address": buyer_address,
-                "buyer_vat_number": buyer_vat or "N/A",
+                "buyer_company_name": masked_buyer_name,
+                "buyer_address": masked_buyer_addr,
+                "buyer_vat_number": masked_buyer_vat,
                 "has_full_tax_invoice_fields": has_full_tax_invoice_fields if is_full_tax_invoice_required else True,
                 "compliance_status": compliance_status,
                 "compliance_gaps": compliance_gaps,
-                "sars_rule_applied": "Section 20(4) of South African VAT Act (Invoices exceeding R25,000 must include full buyer identity, address, and VAT registration)"
+                "sars_rule_applied": "Section 20(4) of South African VAT Act (Invoices exceeding R25,000 must include buyer identity, suburb/town, and VAT registration)"
             },
-            "system_audit_timestamp": datetime.now().isoformat()
+            "system_audit_timestamp": datetime.now(timezone.utc).isoformat()
         }
 
         print(f"[STATUS] Extracted transaction classified as '{classification}' and marked '{compliance_status}'.")
@@ -200,25 +209,25 @@ class SARSVatOcrWorkflow:
         return "Unknown Supplier"
 
     def _extract_registration_number(self, text: str) -> str:
-        # South African CIPC registration pattern, e.g., 2015/012345/07
-        pattern = r"\b(19|20)\d{2}/\d{5,6}/(07|08|23|30)\b"
+        # South African CIPC registration pattern or POPIA token
+        pattern = r"\b(?:CIPC-TOK-\d{2}|(?:19|20)\d{2}/\d{5,6}/(?:07|08|23|30))\b"
         match = re.search(pattern, text)
         return match.group(0) if match else "N/A"
 
     def _extract_vat_number(self, text: str) -> str:
-        # SARS standard 10-digit VAT registration number starting with '4'
-        pattern = r"\b4\d{9}\b"
+        # SARS standard 10-digit VAT registration number or POPIA VAT token
+        pattern = r"\b(?:VAT-TOK-\d{4}|4\d{9})\b"
         matches = re.findall(pattern, text)
         if matches:
             return matches[0]
         return "N/A"
 
     def _extract_buyer_vat_number(self, text: str) -> Optional[str]:
-        # SARS standard 10-digit VAT registration number starting with '4' but associated with the buyer
-        pattern = r"\b4\d{9}\b"
+        # SARS standard 10-digit VAT registration number or POPIA token associated with buyer
+        pattern = r"\b(?:VAT-TOK-\d{4}|4\d{9})\b"
         matches = re.findall(pattern, text)
         if len(matches) > 1:
-            return matches[1] # Typically the second VAT number is the buyer's VAT
+            return matches[1]
         return None
 
     def _extract_invoice_date(self, text: str) -> str:
@@ -254,19 +263,19 @@ class SARSVatOcrWorkflow:
         return match.group(1).strip() if match else default
 
     def _get_mock_raw_invoice_text(self) -> str:
-        # High value mock receipt to test full compliance
+        # High value POPIA-masked mock receipt to test full compliance
         return """
         HELIOLUX SOLAR SOLUTIONS JHB (PTY) LTD
-        CIPC Registration No: 2018/092813/07
-        VAT Registration No: 4010992388
+        CIPC Registration No: CIPC-TOK-07
+        VAT Registration No: VAT-TOK-2388
         Tax Invoice
         
         Invoice Number: SUN-INV-992
         Date: 2026-06-28
         
         Bill To: South Africa Consulting Services Pty Ltd
-        Delivery Address: 12 Sandton Drive, Sandton, Johannesburg
-        Client VAT Number: 4890112345
+        Delivery Address: Sandton, Johannesburg
+        Client VAT Number: VAT-TOK-2345
         
         Item 1: Commercial Grade Inverter (10kW) - R30,000.00 (VAT 15%)
         Item 2: Solar Photovoltaic Modules x12 - R15,000.00 (VAT 15%)

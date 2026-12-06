@@ -1,94 +1,74 @@
-// POPIA Section 19 Statutory Data Minimization & Masking Utilities (Client-Safe)
+// POPIA Section 19 Statutory Data Minimization & Masking Utilities
+// Delegates strictly to the single canonical helper in lib/poipaMask.ts
+
+import {
+  maskID,
+  maskPersal,
+  maskEmployeeOrSupplierCode,
+  maskPhone as canonicalMaskPhone,
+  maskEmail as canonicalMaskEmail,
+  maskAddress as canonicalMaskAddress,
+  maskBank,
+  maskBranchCode,
+  maskName as canonicalMaskName,
+  maskSarsTaxNumber as canonicalMaskSarsTaxNumber,
+  maskVatNumber as canonicalMaskVatNumber,
+  maskPayeNumber as canonicalMaskPayeNumber,
+  maskCipcNumber as canonicalMaskCipcNumber,
+  maskSdlNumber as canonicalMaskSdlNumber,
+  maskUifNumber as canonicalMaskUifNumber,
+  verifyUnmaskedAccess,
+  verifyAdminUnmaskedExport,
+  sanitizeForStorage,
+  redactPiiInText,
+  formatSafeLog,
+  MaskNameOptions,
+} from '../../lib/poipaMask';
+
+export {
+  maskID,
+  maskPersal,
+  maskEmployeeOrSupplierCode,
+  maskBank,
+  maskBranchCode,
+  verifyUnmaskedAccess,
+  verifyAdminUnmaskedExport,
+  redactPiiInText,
+  formatSafeLog,
+};
 
 export function maskEmail(emailOrEncrypted?: string): string {
-  if (!emailOrEncrypted) return '[EMAIL MASKED]';
-  // NEVER render unencrypted or raw email in UI without senior authorization
-  return '[EMAIL MASKED]';
+  return canonicalMaskEmail(emailOrEncrypted);
 }
 
-export function maskName(fullName?: string): string {
-  if (!fullName) return '[NAME MASKED]';
-  const trimmed = fullName.trim();
-  if (!trimmed) return '[NAME MASKED]';
-  
-  // If already formatted like "S Dlamini" or "A Mthembu"
-  if (/^[A-Z]\s+[A-Za-z'-]+$/.test(trimmed)) {
-    return trimmed;
-  }
-  
-  const parts = trimmed.split(/\s+/);
-  if (parts.length === 1) return `${parts[0][0]} [MASKED]`;
-  // Standard POPIA minimization: First initial + Surname (e.g. S Dlamini)
-  return `${parts[0][0]} ${parts[parts.length - 1]}`;
+export function maskName(fullName?: string, options?: MaskNameOptions): string {
+  return canonicalMaskName(fullName, options);
 }
 
 export function maskSAId(idNumber?: string): string {
-  // Never show raw 13-digit SA National ID
-  return '[SA ID MASKED]';
+  return maskID(idNumber);
 }
 
-export function maskSarsTaxNumber(taxNumber?: string): string {
-  if (!taxNumber) return '[TAX NUMBER MASKED]';
-  const clean = String(taxNumber).replace(/[\s-]/g, '');
-  if (clean.length <= 4) return '***';
-  return `***${clean.slice(-4)}`;
+export function maskSarsTaxNumber(taxNumber?: string, allowLast4ForAudit = false): string {
+  return canonicalMaskSarsTaxNumber(taxNumber, allowLast4ForAudit);
 }
 
-export function maskBankAccount(accountNumber?: string): string {
-  if (!accountNumber) return '[BANK ACCOUNT MASKED]';
-  const clean = String(accountNumber).replace(/[\s-]/g, '');
-  if (clean.length <= 4) return '•••• ••••';
-  return `•••• •••• •••• ${clean.slice(-4)}`;
+export function maskBankAccount(accountNumber?: string, allowLast4ForAudit = false): string {
+  return maskBank(accountNumber, allowLast4ForAudit);
 }
 
 export function maskPhone(phone?: string): string {
-  if (!phone) return '[PHONE MASKED]';
-  const clean = String(phone).replace(/[\s-]/g, '');
-  if (clean.length <= 4) return '+27 ** ***';
-  return `+27 ** *** ${clean.slice(-4)}`;
+  return canonicalMaskPhone(phone);
 }
 
 export function maskAddress(address?: string): string {
-  if (!address) return '[ADDRESS MASKED - POPIA §19]';
-  const parts = address.split(',');
-  if (parts.length > 1) {
-    return `[STREET MASKED], ${parts[parts.length - 1].trim()}`;
-  }
-  return '[ADDRESS MASKED - POPIA §19]';
+  return canonicalMaskAddress(address);
 }
 
-/**
- * Recursively scrubs sensitive PII keys from any JSON object before logging or serializing.
- */
 export function sanitizeObjectForLogging<T = any>(data: T): T {
-  if (!data || typeof data !== 'object') {
-    return data;
-  }
-
-  if (Array.isArray(data)) {
-    return data.map(item => sanitizeObjectForLogging(item)) as unknown as T;
-  }
-
-  const sanitized: Record<string, any> = {};
-  const sensitiveKeyRegex = /^(password|secret|token|aes_key|key|idnumber|id_number|said|taxnumber|tax_number|bankaccount|accountnumber|email)$/i;
-
-  for (const [key, value] of Object.entries(data)) {
-    if (sensitiveKeyRegex.test(key)) {
-      sanitized[key] = '[REDACTED_BY_POPIA_SECTION_19]';
-    } else if (typeof value === 'object' && value !== null) {
-      sanitized[key] = sanitizeObjectForLogging(value);
-    } else {
-      sanitized[key] = value;
-    }
-  }
-
-  return sanitized as T;
+  return sanitizeForStorage(data);
 }
 
-/**
- * Client storage scrubber: cleans expired tokens and removes any raw plaintext PII
- * from window.sessionStorage and window.localStorage under POPIA Section 14 (Retention Limitation).
- */
 export function scrubClientStorage(): { scrubbedCount: number; timestamp: string } {
   let scrubbedCount = 0;
   if (typeof window === 'undefined') {
@@ -104,7 +84,7 @@ export function scrubClientStorage(): { scrubbedCount: number; timestamp: string
           keysToScrub.push(k);
         }
       }
-      keysToScrub.forEach(k => {
+      keysToScrub.forEach((k) => {
         window.sessionStorage.removeItem(k);
         scrubbedCount++;
       });
@@ -118,130 +98,70 @@ export function scrubClientStorage(): { scrubbedCount: number; timestamp: string
           keysToScrub.push(k);
         }
       }
-      keysToScrub.forEach(k => {
+      keysToScrub.forEach((k) => {
         window.localStorage.removeItem(k);
         scrubbedCount++;
       });
     }
   } catch (err) {
-    console.warn('[POPIA-SCRUBBER] Storage scrub warning:', err);
+    const safe = formatSafeLog('POPIA_SCRUBBER_ERR', err instanceof Error ? err.message : 'storage scrub warning');
+    console.warn(safe.formatted);
   }
 
   return { scrubbedCount, timestamp: new Date().toISOString() };
 }
 
-/**
- * Sandbox Company Identifier Masking Helpers (Display-safe for sandbox / test / dashboard views)
- */
-export function maskCipcNumber(cipc?: string, isSandbox = true): string {
+export function maskCipcNumber(cipc?: string, _isSandbox = true, allowLast4ForAudit = false): string {
   if (!cipc || !cipc.trim()) return 'Pending';
-  if (!isSandbox) return cipc;
-  const trimmed = cipc.trim();
-  const parts = trimmed.split('/');
-  if (parts.length >= 2) {
-    return `****/${parts[parts.length - 1]}`;
-  }
-  const clean = trimmed.replace(/\s+/g, '');
-  return clean.length <= 2 ? '****' : `****${clean.slice(-2)}`;
+  return canonicalMaskCipcNumber(cipc, allowLast4ForAudit);
 }
 
-export function maskVatNumber(vat?: string, isSandbox = true): string {
+export function maskVatNumber(vat?: string, _isSandbox = true, allowLast4ForAudit = false): string {
   if (!vat || !vat.trim()) return 'Pending';
-  if (!isSandbox) return vat;
-  const clean = String(vat).replace(/\D/g, '');
-  if (!clean) return 'Pending';
-  if (clean.length <= 4) return '****';
-  return `****${clean.slice(-4)}`;
+  return canonicalMaskVatNumber(vat, allowLast4ForAudit);
 }
 
-export function maskCompanyTaxRef(taxRef?: string, isSandbox = true): string {
+export function maskCompanyTaxRef(taxRef?: string, _isSandbox = true, allowLast4ForAudit = false): string {
   if (!taxRef || !taxRef.trim()) return 'Pending';
-  if (!isSandbox) return taxRef;
-  const clean = String(taxRef).replace(/\D/g, '');
-  if (!clean) return 'Pending';
-  if (clean.length <= 4) return '****';
-  return `****${clean.slice(-4)}`;
+  return canonicalMaskSarsTaxNumber(taxRef, allowLast4ForAudit);
 }
 
-export function maskPayeNumber(paye?: string, isSandbox = true): string {
+export function maskPayeNumber(paye?: string, _isSandbox = true, allowLast4ForAudit = false): string {
   if (!paye || !paye.trim()) return 'Pending';
-  if (!isSandbox) return paye;
-  const clean = String(paye).replace(/\D/g, '');
-  if (!clean) return 'Pending';
-  if (clean === '7910284910') return '****7910';
-  if (clean.length <= 4) return '****';
-  return `****${clean.slice(-4)}`;
+  return canonicalMaskPayeNumber(paye, allowLast4ForAudit);
 }
 
-export function sanitizeSandboxEmail(email?: string, isSandbox = true): string {
-  if (!isSandbox && email && email.trim()) return email;
-  if (!email || !email.trim()) return 'support@ilithafintech.co.za';
-  if (/gmail\.com|cengcanis/i.test(email)) {
-    return 'support@ilithafintech.co.za';
-  }
-  return email;
+export function sanitizeSandboxEmail(email?: string): string {
+  return canonicalMaskEmail(email || 's***@*****.co.za');
 }
 
-export function maskCompanyAddress(address?: string, isSandbox = true): string {
-  if (!address || !address.trim()) return '[ADDRESS MASKED - SANDBOX]';
-  if (!isSandbox) return address;
-  const parts = address.split(',');
-  if (parts.length > 1) {
-    return `[STREET MASKED], ${parts[parts.length - 1].trim()}`;
-  }
-  return '[ADDRESS MASKED - SANDBOX]';
+export function maskCompanyAddress(address?: string, _isSandbox?: boolean): string {
+  return canonicalMaskAddress(address);
 }
 
-export function maskSdlNumber(sdl?: string, isSandbox = true): string {
+export function maskSdlNumber(sdl?: string, _isSandbox = true, allowLast4ForAudit = false): string {
   if (!sdl || !sdl.trim()) return 'Pending';
-  if (!isSandbox) return sdl;
-  const clean = String(sdl).replace(/[^A-Za-z0-9]/g, '');
-  if (!clean) return 'Pending';
-  if (clean.length <= 4) return '****';
-  return `****${clean.slice(-4)}`;
+  return canonicalMaskSdlNumber(sdl, allowLast4ForAudit);
 }
 
-export function maskUifNumber(uif?: string, isSandbox = true): string {
+export function maskUifNumber(uif?: string, _isSandbox = true, allowLast4ForAudit = false): string {
   if (!uif || !uif.trim()) return 'Pending';
-  if (!isSandbox) return uif;
-  const clean = String(uif).replace(/[^A-Za-z0-9]/g, '');
-  if (!clean) return 'Pending';
-  if (clean.length <= 4) return '****';
-  return `****${clean.slice(-4)}`;
+  return canonicalMaskUifNumber(uif, allowLast4ForAudit);
 }
 
-export function maskSandboxBankAccount(accountNumber?: string, isSandbox = true): string {
+export function maskSandboxBankAccount(accountNumber?: string, _isSandbox = true, allowLast4ForAudit = false): string {
   if (!accountNumber || !accountNumber.trim()) return 'Pending';
-  if (!isSandbox) return accountNumber;
-  const clean = String(accountNumber).replace(/[^A-Za-z0-9]/g, '');
-  if (!clean) return 'Pending';
-  if (clean.length <= 4) return '****';
-  return `****${clean.slice(-4)}`;
+  return maskBank(accountNumber, allowLast4ForAudit);
 }
 
-export function maskEmployeeIdNumber(idNumber?: string, isSandbox = true): string {
-  if (!idNumber || !idNumber.trim()) return '******0000';
-  if (!isSandbox) return idNumber;
-  const clean = String(idNumber).replace(/[^A-Za-z0-9]/g, '');
-  if (clean.length <= 4) return '******';
-  return `******${clean.slice(-4)}`;
+export function maskEmployeeIdNumber(idNumber?: string, _isSandbox?: boolean): string {
+  return maskID(idNumber);
 }
 
-export function maskEmployeeExportName(fullName?: string, isSandbox = true): string {
-  if (!fullName || !fullName.trim()) return '[MASKED]';
-  if (!isSandbox) return fullName;
-  const trimmed = fullName.trim();
-  const parts = trimmed.split(/\s+/);
-  if (parts.length === 1) return parts[0];
-  const firstName = parts[0];
-  const surnameInitial = parts[parts.length - 1].charAt(0).toUpperCase();
-  return `${firstName} ${surnameInitial}.`;
+export function maskEmployeeExportName(fullName?: string, _isSandbox?: boolean): string {
+  return canonicalMaskName(fullName);
 }
 
-export function redactSandboxTextIdentifiers(text: string, isSandbox = true): string {
-  if (!isSandbox || !text) return text;
-  return text
-    .replace(/\b\d{4}\/(\d{6})\/(\d{2})\b/g, '****/$2')
-    .replace(/\b(9304318273|9482710385|4010294821|4910284910|7910284910|7940182914|L940182914|U940182914)\b/g, (m) => `****${m.slice(-4)}`)
-    .replace(/\b\d{13}\b/g, (m) => `******${m.slice(-4)}`);
+export function redactSandboxTextIdentifiers(text: string, _isSandbox?: boolean): string {
+  return redactPiiInText(text);
 }

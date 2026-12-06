@@ -5,6 +5,14 @@
  * Public Finance Management Act (PFMA) No. 1 of 1999, and Public Service Act §30.
  */
 
+import {
+  maskID,
+  maskName,
+  maskPersal,
+  maskCsdNumber,
+  formatSafeLog,
+} from '../../lib/poipaMask';
+
 export interface DirectorCsdRecord {
   directorId: string; // SA ID Number (13 digits) or Passport
   directorName: string;
@@ -22,7 +30,7 @@ export interface Sbd4DeclarationRequest {
   tenderReferenceNumber: string;
   bidderCompanyName: string;
   companyRegistrationNumber: string;
-  csdMasterNumber: string; // e.g. MAAA0123456
+  csdMasterNumber: string; // e.g. MA*******56
   directors: DirectorCsdRecord[];
   isRelatedToOrganPersonnel: boolean;
   relatedPersonnelDetails?: {
@@ -84,29 +92,44 @@ export function evaluateSbdConflictAndCollusion(
   let stateEmployeeCount = 0;
   let unauthorizedStateEmployeeCount = 0;
 
-  auditLog.push(`[${new Date().toISOString()}] Initiating SBD 4 / CSD Director PERSAL cross-matching for ${sbd4.bidderCompanyName} (CSD: ${sbd4.csdMasterNumber})`);
+  const maskedBidderCsd = maskCsdNumber(sbd4.csdMasterNumber);
+  auditLog.push(
+    formatSafeLog('SBD4_CSD_MATCH_START', `${sbd4.bidderCompanyName}|${sbd4.csdMasterNumber}`, `${sbd4.bidderCompanyName} (CSD: ${maskedBidderCsd})`).formatted
+  );
 
   // 1. Evaluate SBD 4 Directors against CSD / PERSAL Records
   sbd4.directors.forEach((director) => {
-    const maskedId = director.directorId.length === 13 
-      ? `${director.directorId.substring(0, 6)}****${director.directorId.substring(10)}` 
-      : 'ID-PROTECTED';
+    const maskedId = maskID(director.directorId);
+    const maskedDirName = maskName(director.directorName);
+    const maskedDirPersal = director.persalNumber ? maskPersal(director.persalNumber) : 'TOK_PERSAL_XXXX_000';
 
     if (director.isStateEmployee) {
       stateEmployeeCount++;
-      auditLog.push(`[SBD4_FLAG] Director ${director.directorName} flagged as State Employee at "${director.organOfState || 'Unknown Organ of State'}" (PERSAL: ${director.persalNumber || 'N/A'}).`);
+      auditLog.push(
+        formatSafeLog(
+          'SBD4_FLAG',
+          `${director.directorId}|${director.persalNumber || ''}`,
+          `Director ${maskedDirName} flagged as State Employee at "${director.organOfState || 'Unknown Organ of State'}" (PERSAL: ${maskedDirPersal})`
+        ).formatted
+      );
 
       if (!director.hasSec30WrittenApproval) {
         unauthorizedStateEmployeeCount++;
         conflictedDirectors.push({
-          directorName: director.directorName,
+          directorName: maskedDirName,
           idNumberMasked: maskedId,
           organOfState: director.organOfState || 'State Organ',
-          persalNumber: director.persalNumber || 'UNREGISTERED_PERSAL',
+          persalNumber: maskedDirPersal,
           violationReason: 'Prohibited from doing business with the State under Public Administration Management Act §8 and Treasury Reg 16A9 without Executive Authority Section 30 approval.'
         });
       } else {
-        auditLog.push(`[SBD4_CLEARANCE] Director ${director.directorName} has valid Section 30 approval dated ${director.approvalDate || 'Recently Verified'}.`);
+        auditLog.push(
+          formatSafeLog(
+            'SBD4_CLEARANCE',
+            director.directorId,
+            `Director ${maskedDirName} has valid Section 30 approval dated ${director.approvalDate || 'Recently Verified'}`
+          ).formatted
+        );
       }
     }
   });

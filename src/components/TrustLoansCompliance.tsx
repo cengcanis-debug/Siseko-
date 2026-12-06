@@ -24,7 +24,7 @@ import {
 import { TrustLoanAccount, RoleType, It3tDistributionRecord } from '../types';
 import { formatZAR } from '../utils/taxCalculations';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
-import { maskCompanyTaxRef, maskEmployeeExportName } from '../utils/popiaMasking';
+import { maskSarsTaxNumber, maskName, redactPiiInText } from '../lib/poipaMask';
 import { isSandboxEnvironment, SANDBOX_SIMULATION_BADGE, SANDBOX_DRAFT_DISCLAIMER, SANDBOX_SYSTEM_SIM_DISCLAIMER, SANDBOX_EXPORT_FOOTER } from '../utils/envConfig';
 
 interface TrustLoansComplianceProps {
@@ -54,7 +54,7 @@ export const TrustLoansCompliance: React.FC<TrustLoansComplianceProps> = ({
 
   // Form state for new IT3(t) distribution
   const [newBeneficiaryName, setNewBeneficiaryName] = useState('');
-  const [newBeneficiaryRef, setNewBeneficiaryRef] = useState('9123456780');
+  const [newBeneficiaryRef, setNewBeneficiaryRef] = useState('SARS-TOK-6780');
   const [newBeneficiaryType, setNewBeneficiaryType] = useState<It3tDistributionRecord['beneficiaryType']>('INDIVIDUAL_RESIDENT');
   const [newIncomeCategory, setNewIncomeCategory] = useState<It3tDistributionRecord['incomeCategory']>('CAPITAL_GAIN');
   const [newVestedAmountStr, setNewVestedAmountStr] = useState('150000');
@@ -230,7 +230,7 @@ export const TrustLoansCompliance: React.FC<TrustLoansComplianceProps> = ({
   };
 
   const handleCopyWorkpaper = (text: string) => {
-    navigator.clipboard.writeText(text);
+    navigator.clipboard.writeText(redactPiiInText(text));
     showBanner("Section 7C Disclosure Workpaper copied to clipboard!");
   };
 
@@ -244,13 +244,13 @@ SARS SECTION 7C COMPLIANCE & DISCLOSURE WORKPAPER (IT144 SUPPLEMENT)
 ======================================================================
 COMPILATION DATE: ${new Date().toLocaleDateString('en-ZA')}
 TAX YEAR OF ASSESSMENT: FY2026 (Year ended 28 February 2026)
-TAXPAYER / LENDER PROFILE: ${activeProfileName}
+TAXPAYER / LENDER PROFILE: ${maskName(activeProfileName)}
 ----------------------------------------------------------------------
 
 1. TRUST LOAN INFORMATION:
    - Trust Name: ${loan.trustName}
-   - Trust Registration Number: ${loan.registrationNumber}
-   - Lender Name: ${loan.lenderName}
+   - Trust Registration Number: ${maskSarsTaxNumber(loan.registrationNumber, false)}
+   - Lender Name: ${maskName(loan.lenderName)}
    - Date of Loan Agreement: ${loan.dateIssued}
    - Original Loan Principal: ${formatZAR(loan.principalAmount)}
    - Outstanding Balance at Year-End: ${formatZAR(loan.outstandingBalance)}
@@ -316,10 +316,13 @@ TAXPAYER / LENDER PROFILE: ${activeProfileName}
       withholdingTax = vestedAmount * 0.15;
     }
 
+    const maskedBeneficiaryName = maskName(newBeneficiaryName);
+    const maskedBeneficiaryRef = maskSarsTaxNumber(newBeneficiaryRef, false);
+
     const newRecord: It3tDistributionRecord = {
       id: `IT3T-${Date.now()}`,
-      beneficiaryName: newBeneficiaryName,
-      beneficiaryIdOrRef: newBeneficiaryRef,
+      beneficiaryName: maskedBeneficiaryName,
+      beneficiaryIdOrRef: maskedBeneficiaryRef,
       beneficiaryType: newBeneficiaryType,
       incomeCategory: newIncomeCategory,
       vestedAmountZAR: vestedAmount,
@@ -332,9 +335,9 @@ TAXPAYER / LENDER PROFILE: ${activeProfileName}
     setIt3tRecords(prev => [newRecord, ...prev]);
     addAuditLog(
       'IT3T_DISTRIBUTION_VESTED',
-      `Vested ${formatZAR(vestedAmount)} (${newIncomeCategory}) to ${newBeneficiaryName} under ${newConduitSection}. Taxable: ${formatZAR(taxableAmount)}, WHT: ${formatZAR(withholdingTax)}.`
+      `Vested ${formatZAR(vestedAmount)} (${newIncomeCategory}) to ${maskedBeneficiaryName} under ${newConduitSection}. Taxable: ${formatZAR(taxableAmount)}, WHT: ${formatZAR(withholdingTax)}.`
     );
-    showBanner(`🛡️ Vested IT3(t) distribution of ${formatZAR(vestedAmount)} to ${newBeneficiaryName}!`);
+    showBanner(`🛡️ Vested IT3(t) distribution of ${formatZAR(vestedAmount)} to ${maskedBeneficiaryName}!`);
     setNewBeneficiaryName('');
     setNewVestedAmountStr('100000');
   };
@@ -346,14 +349,14 @@ TAXPAYER / LENDER PROFILE: ${activeProfileName}
     }
 
     const isSandbox = isSandboxEnvironment();
-    const csvContent = [
+    const csvContent = redactPiiInText([
       ...(isSandbox ? [`# ${SANDBOX_SIMULATION_BADGE}`, `# ${SANDBOX_DRAFT_DISCLAIMER}`] : []),
       'RecordID,BeneficiaryName,TaxReferenceNumber,BeneficiaryType,IncomeCategory,VestedAmountZAR,TaxableAmountZAR,WithholdingTaxZAR,StatutoryConduitSection',
       ...it3tRecords.map(r => 
-        `"${r.id}","${isSandbox && r.beneficiaryType === 'INDIVIDUAL' ? maskEmployeeExportName(r.beneficiaryName, true) : r.beneficiaryName}","${maskCompanyTaxRef(r.beneficiaryIdOrRef, isSandbox)}","${r.beneficiaryType}","${r.incomeCategory}",${r.vestedAmountZAR},${r.taxableAmountZAR},${r.withholdingTaxZAR},"${r.conduitSectionApplied}"`
+        `"${r.id}","${maskName(r.beneficiaryName)}","${maskSarsTaxNumber(r.beneficiaryIdOrRef, false)}","${r.beneficiaryType}","${r.incomeCategory}",${r.vestedAmountZAR},${r.taxableAmountZAR},${r.withholdingTaxZAR},"${r.conduitSectionApplied}"`
       ),
       ...(isSandbox ? ['', `# ${SANDBOX_EXPORT_FOOTER}`] : [])
-    ].join('\n');
+    ].join('\n'));
 
     const it3tRef = generateSubmissionRef('SIM-IT3T');
     downloadBlobFile(
@@ -381,7 +384,7 @@ TAXPAYER / LENDER PROFILE: ${activeProfileName}
       '# REPUBLIC OF SOUTH AFRICA - INCOME TAX ACT 58 OF 1962',
       '# SECTION 7C TRUST LOANS DEEMED DONATION & IT144 SCHEDULE (SIMULATED / DRAFT)',
       `# SUBMISSION REFERENCE: ${submissionRef}`,
-      `# TAXPAYER ENTITY: ${activeProfileName}`,
+      `# TAXPAYER ENTITY: ${maskName(activeProfileName)}`,
       `# EXPORT TIMESTAMP: ${timestamp}`,
       `# TOTAL LOAN PRINCIPAL: ${totalLoansValue}`,
       `# GROSS DEEMED DONATION: ${totalDeemedDonationBeforeExemption}`,
@@ -395,9 +398,9 @@ TAXPAYER / LENDER PROFILE: ${activeProfileName}
 
     const rows = calculatedLoans.map(l => [
       `"${l.id}"`,
-      `"${l.lenderName.replace(/"/g, '""')}"`,
+      `"${maskName(l.lenderName).replace(/"/g, '""')}"`,
       `"${l.trustName.replace(/"/g, '""')}"`,
-      `"${maskCompanyTaxRef(l.trustRegistrationNumber, isSandbox)}"`,
+      `"${maskSarsTaxNumber(l.registrationNumber, false)}"`,
       l.principalAmount,
       l.outstandingBalance,
       `${l.interestRateCharged}%`,
@@ -409,7 +412,7 @@ TAXPAYER / LENDER PROFILE: ${activeProfileName}
       `"${l.exclusionReason}"`
     ].join(','));
 
-    const csvContent = [...headers, ...rows, ...(isSandbox ? ['', `# ${SANDBOX_EXPORT_FOOTER}`] : [])].join('\n');
+    const csvContent = redactPiiInText([...headers, ...rows, ...(isSandbox ? ['', `# ${SANDBOX_EXPORT_FOOTER}`] : [])].join('\n'));
     downloadBlobFile(
       `${isSandbox ? 'SANDBOX_ONLY_' : ''}Section7C_Trust_Loans_${submissionRef}.csv`,
       csvContent,
@@ -644,9 +647,9 @@ TAXPAYER / LENDER PROFILE: ${activeProfileName}
                   <tr key={loan.id} className="hover:bg-white/5 transition-colors group">
                     <td className="py-3 pl-2">
                       <div className="font-bold text-white font-display text-[12px]">{loan.trustName}</div>
-                      <div className="text-[9.5px] text-white/40 mt-0.5">{loan.registrationNumber}</div>
+                      <div className="text-[9.5px] text-white/40 mt-0.5">{maskSarsTaxNumber(loan.registrationNumber, false)}</div>
                     </td>
-                    <td className="py-3 text-white/80">{loan.lenderName}</td>
+                    <td className="py-3 text-white/80">{maskName(loan.lenderName)}</td>
                     <td className="py-3 text-right">
                       <div className="text-white font-bold">{formatZAR(loan.principalAmount)}</div>
                       <div className="text-[9.5px] text-white/40 mt-0.5">Bal: {formatZAR(loan.outstandingBalance)}</div>
@@ -980,7 +983,7 @@ TAXPAYER / LENDER PROFILE: ${activeProfileName}
         </p>
 
         <div className="pt-1 text-[11px] text-slate-400 font-mono flex items-center justify-between border-t border-white/10">
-          <span>Trust: {activeProfileName ? `${activeProfileName} Family Trust` : 'Registered Enterprise Trust'} • Master&apos;s Office: Master of the High Court</span>
+          <span>Trust: {activeProfileName ? `${maskName(activeProfileName)} Trust` : 'Registered Enterprise Trust'} • Master&apos;s Office: Master of the High Court</span>
           <span className="text-amber-300 font-bold">Acting as: {userRole}</span>
         </div>
       </div>
@@ -1204,8 +1207,8 @@ TAXPAYER / LENDER PROFILE: ${activeProfileName}
                 it3tRecords.map(rec => (
                   <tr key={rec.id} className="hover:bg-white/[0.02] transition">
                     <td className="py-3 pl-2">
-                      <div className="font-bold text-white font-sans">{rec.beneficiaryName}</div>
-                      <div className="text-[10px] text-cyan-400">Ref: {rec.beneficiaryIdOrRef} ({rec.beneficiaryType.replace(/_/g, ' ')})</div>
+                      <div className="font-bold text-white font-sans">{maskName(rec.beneficiaryName)}</div>
+                      <div className="text-[10px] text-cyan-400">Ref: {maskSarsTaxNumber(rec.beneficiaryIdOrRef, false)} ({rec.beneficiaryType.replace(/_/g, ' ')})</div>
                     </td>
 
                     <td className="py-3 text-[11px] text-slate-300">

@@ -37,13 +37,15 @@ import {
   isSandboxEnvironment
 } from '../utils/envConfig';
 import {
-  maskCompanyTaxRef,
-  maskEmployeeExportName,
-  maskEmployeeIdNumber,
+  maskEmployeeOrSupplierCode,
+  maskID,
+  maskName,
   maskPayeNumber,
+  maskSarsTaxNumber,
   maskSdlNumber,
-  maskUifNumber
-} from '../utils/popiaMasking';
+  maskUifNumber,
+  redactPiiInText
+} from '../lib/poipaMask';
 
 interface Emp501InterimReconciliationProps {
   profile: UserTaxProfile;
@@ -186,11 +188,11 @@ export const Emp501InterimReconciliation: React.FC<Emp501InterimReconciliationPr
   // Export SARS BRS-Compliant EMP501 Electronic File (masked + labelled in Sandbox)
   const handleDownloadBrsFile = () => {
     const submissionRef = declaration.submissionRef || generateSubmissionRef('EMP501');
-    const maskedPaye = maskPayeNumber(declaration.payeReferenceNumber, isSandbox);
-    const maskedSdl = maskSdlNumber(declaration.sdlReferenceNumber, isSandbox);
-    const maskedUif = maskUifNumber(declaration.uifReferenceNumber, isSandbox);
+    const maskedPaye = maskPayeNumber(declaration.payeReferenceNumber, false);
+    const maskedSdl = maskSdlNumber(declaration.sdlReferenceNumber, false);
+    const maskedUif = maskUifNumber(declaration.uifReferenceNumber, false);
 
-    const content = [
+    const content = redactPiiInText([
       'SANDBOX SIMULATION - NOT LODGED WITH SARS',
       'DRAFT - SIMULATION ONLY - NOT A FILED OBJECTION OR ADVISORY OPINION - REQUIRES PRACTITIONER SIGN-OFF BEFORE USE',
       '=========================================================================',
@@ -200,7 +202,7 @@ export const Emp501InterimReconciliation: React.FC<Emp501InterimReconciliationPr
       '=========================================================================',
       `SUBMISSION REFERENCE     : ${submissionRef}${isSandbox ? ' (SANDBOX SIMULATION)' : ''}`,
       `DATE OF GENERATION       : ${new Date().toISOString()}`,
-      `EMPLOYER LEGAL ENTITY    : ${profile.name}`,
+      `EMPLOYER LEGAL ENTITY    : ${maskName(profile.name)}`,
       `PAYE REFERENCE NUMBER    : ${maskedPaye}`,
       `SDL REFERENCE NUMBER     : ${maskedSdl}`,
       `UIF REFERENCE NUMBER     : ${maskedUif}`,
@@ -229,16 +231,17 @@ export const Emp501InterimReconciliation: React.FC<Emp501InterimReconciliationPr
       'MONTHLY BREAKDOWN SCHEDULE (EMP201 vs PRN PAYMENTS):',
       '-------------------------------------------------------------------------',
       ...monthlyRecords.map(m => 
-        `Month: ${m.monthLabel.padEnd(12)} | PAYE: ${formatZAR(m.payeDeclared).padEnd(12)} | ETI: ${formatZAR(m.etiClaimed).padEnd(11)} | Net: ${formatZAR(m.netLiability).padEnd(12)} | Paid: ${formatZAR(m.paymentMade).padEnd(12)} | PRN: ${isSandbox ? '****' + m.paymentReferenceNumber.slice(-4) : m.paymentReferenceNumber} | Status: ${m.status}`
+        `Month: ${m.monthLabel.padEnd(12)} | PAYE: ${formatZAR(m.payeDeclared).padEnd(12)} | ETI: ${formatZAR(m.etiClaimed).padEnd(11)} | Net: ${formatZAR(m.netLiability).padEnd(12)} | Paid: ${formatZAR(m.paymentMade).padEnd(12)} | PRN: ${maskEmployeeOrSupplierCode(m.paymentReferenceNumber)} | Status: ${m.status}`
       ),
       '',
-      'INDIVIDUAL EMPLOYEE IRP5 CERTIFICATES SUMMARY (POPIA MASKED):',
+      'AGGREGATED PAYROLL COHORT SUMMARY (POPIA DE-LINKED - NO PERSON + AMOUNT PAIRING):',
       '-------------------------------------------------------------------------',
-      ...certificates.map(c => {
-        const expName = maskEmployeeExportName(c.employeeName, isSandbox);
-        const expId = maskEmployeeIdNumber(c.employeeIdNumber, isSandbox);
-        return `Cert: ${c.certificateNumber} | ${expName.padEnd(20)} | ID: ${expId} | Gross: ${formatZAR(c.grossRemuneration).padEnd(12)} | PAYE: ${formatZAR(c.payeWithheld).padEnd(11)} | ETI: ${formatZAR(c.etiClaimed)}`;
-      }),
+      `- Validated BRS Certificates    : ${certificates.filter(c => c.isValidated).length} / ${certificates.length}`,
+      `- Aggregate Gross Remuneration  : ${formatZAR(certificates.reduce((s, c) => s + c.grossRemuneration, 0))}`,
+      `- Aggregate PAYE Withheld       : ${formatZAR(totalCertificateTax)}`,
+      `- Aggregate UIF Contributions   : ${formatZAR(certificates.reduce((s, c) => s + c.uifContribution, 0))}`,
+      `- Aggregate ETI Claimed         : ${formatZAR(certificates.reduce((s, c) => s + c.etiClaimed, 0))}`,
+      '- Individual Name/Amount Rows   : OMITTED BY DEFAULT (Requires Department Admin / SARS Admin + Audit Log)',
       '',
       'SIMULATED INTEGRITY VERIFICATION:',
       '-------------------------------------------------------------------------',
@@ -246,7 +249,7 @@ export const Emp501InterimReconciliation: React.FC<Emp501InterimReconciliationPr
       'REVIEW NOTICE            : System-generated simulation - requires practitioner review',
       '=========================================================================',
       'File Name Prefix: SANDBOX_ONLY_'
-    ].join('\n');
+    ].join('\n'));
 
     downloadBlobFile(
       `SANDBOX_ONLY_EMP501_Interim_Recon_${submissionRef}.txt`,
@@ -362,10 +365,10 @@ export const Emp501InterimReconciliation: React.FC<Emp501InterimReconciliationPr
           <div className="p-3 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-1">
             <span className="text-[11px] text-slate-500 font-mono block">PAYE Registration Ref</span>
             <span className="font-mono text-cyan-300 font-bold text-sm block truncate">
-              PAYE {maskPayeNumber(declaration.payeReferenceNumber, isSandbox)}
+              PAYE {maskPayeNumber(declaration.payeReferenceNumber, false)}
             </span>
             <span className="text-[10px] text-slate-400 block truncate">
-              SDL {maskSdlNumber(declaration.sdlReferenceNumber, isSandbox)} • UIF {maskUifNumber(declaration.uifReferenceNumber, isSandbox)}
+              SDL {maskSdlNumber(declaration.sdlReferenceNumber, false)} • UIF {maskUifNumber(declaration.uifReferenceNumber, false)}
             </span>
           </div>
 
@@ -535,7 +538,7 @@ export const Emp501InterimReconciliation: React.FC<Emp501InterimReconciliationPr
                         {formatZAR(record.paymentMade)}
                       </td>
                       <td className="py-3 px-3.5 text-cyan-300 text-[11px]">
-                        {record.paymentReferenceNumber}
+                        {maskEmployeeOrSupplierCode(record.paymentReferenceNumber)}
                       </td>
                       <td className="py-3 px-3.5 text-center">
                         <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
@@ -601,8 +604,8 @@ export const Emp501InterimReconciliation: React.FC<Emp501InterimReconciliationPr
                     <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-purple-500/20 text-purple-300 border border-purple-500/30">
                       {cert.certificateNumber}
                     </span>
-                    <h4 className="font-bold text-white text-sm mt-1 truncate">{maskEmployeeExportName(cert.employeeName, isSandbox)}</h4>
-                    <span className="text-[11px] text-slate-400 font-mono block">ID: {maskEmployeeIdNumber(cert.employeeIdNumber, isSandbox)}</span>
+                    <h4 className="font-bold text-white text-sm mt-1 truncate">Statutory Certificate ({cert.certificateType})</h4>
+                    <span className="text-[11px] text-slate-400 font-mono block">ID Token: {maskID(cert.employeeIdNumber)}</span>
                   </div>
                   <span className="px-1.5 py-0.5 rounded text-[9px] font-mono bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 shrink-0">
                     {cert.isValidated ? 'BRS VALID' : 'ACTION'}
@@ -813,12 +816,12 @@ export const Emp501InterimReconciliation: React.FC<Emp501InterimReconciliationPr
             <div className="space-y-2 text-xs font-mono bg-black/40 p-4 rounded-2xl border border-white/10">
               <div className="flex justify-between border-b border-white/5 pb-1">
                 <span className="text-slate-400">Employer:</span>
-                <span className="text-white font-bold">{profile.name}</span>
+                <span className="text-white font-bold">{maskName(profile.name)}</span>
               </div>
               <div className="flex justify-between border-b border-white/5 pb-1">
                 <span className="text-slate-400">PAYE / SDL / UIF:</span>
                 <span className="text-cyan-300 font-bold" id="emp501-confirm-modal-refs">
-                  PAYE {maskPayeNumber(declaration.payeReferenceNumber, isSandbox)} • SDL {maskSdlNumber(declaration.sdlReferenceNumber, isSandbox)} • UIF {maskUifNumber(declaration.uifReferenceNumber, isSandbox)}
+                  PAYE {maskPayeNumber(declaration.payeReferenceNumber, false)} • SDL {maskSdlNumber(declaration.sdlReferenceNumber, false)} • UIF {maskUifNumber(declaration.uifReferenceNumber, false)}
                 </span>
               </div>
               <div className="flex justify-between border-b border-white/5 pb-1">
@@ -892,8 +895,8 @@ export const Emp501InterimReconciliation: React.FC<Emp501InterimReconciliationPr
                 <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-purple-500/20 text-purple-300 border border-purple-500/30">
                   {selectedCert.certificateNumber}
                 </span>
-                <h3 className="font-bold text-white text-base mt-1">{maskEmployeeExportName(selectedCert.employeeName, isSandbox)}</h3>
-                <span className="text-xs text-slate-400 font-mono">Tax Ref: {maskCompanyTaxRef(selectedCert.taxNumber, isSandbox)}</span>
+                <h3 className="font-bold text-white text-base mt-1">De-linked Payroll Record ({selectedCert.certificateType})</h3>
+                <span className="text-xs text-slate-400 font-mono">Tax Ref: {maskSarsTaxNumber(selectedCert.taxNumber, false)}</span>
               </div>
               <button
                 onClick={() => setSelectedCert(null)}
@@ -906,7 +909,7 @@ export const Emp501InterimReconciliation: React.FC<Emp501InterimReconciliationPr
             <div className="space-y-2.5 text-xs font-mono bg-black/40 p-4 rounded-2xl border border-white/10">
               <div className="flex justify-between border-b border-white/5 pb-1">
                 <span className="text-slate-400">SA ID Number:</span>
-                <span className="text-white">{maskEmployeeIdNumber(selectedCert.employeeIdNumber, isSandbox)}</span>
+                <span className="text-white">{maskID(selectedCert.employeeIdNumber)}</span>
               </div>
               <div className="flex justify-between border-b border-white/5 pb-1">
                 <span className="text-slate-400">Certificate Type:</span>

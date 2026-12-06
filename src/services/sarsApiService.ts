@@ -131,7 +131,7 @@ export class SarsApiService {
    * Get common headers including the SARS_API_KEY authorization header
    */
   private getHeaders(): Record<string, string> {
-    const apiKey = this.config.sarsApiKey || 'sandbox_isv_key_mock_9304318273';
+    const apiKey = this.config.sarsApiKey || 'sandbox_isv_key_mock_tok';
     return {
       'Content-Type': 'application/json',
       'Accept': 'application/json',
@@ -170,11 +170,13 @@ export class SarsApiService {
     const reference = `SARS-VAL-${Date.now().toString(36).toUpperCase()}`;
 
     const buildLocalMockValidation = (): SarsValidationResponse => {
-      const isTaxNumValid = /^\d{10}$/.test(request.taxNumber.trim());
-      const isIdValid = /^\d{13}$/.test(request.idNumber.trim());
+      const taxClean = request.taxNumber.trim();
+      const idClean = request.idNumber.trim();
+      const isTaxNumValid = /^\d{10}$/.test(taxClean) || /^TAX-TOK-\d{4}$/i.test(taxClean);
+      const isIdValid = /^\d{13}$/.test(idClean) || /^TOK_RSA_ID_XXXXXX_XXX_\d{3}$/i.test(idClean);
       const errors: string[] = [];
-      if (!isTaxNumValid) errors.push('SARS Tax Number must contain exactly 10 numeric digits.');
-      if (!isIdValid) errors.push('South African ID number must contain exactly 13 digits.');
+      if (!isTaxNumValid) errors.push('SARS Tax Number must contain 10 numeric digits or TAX-TOK reference.');
+      if (!isIdValid) errors.push('South African ID number must contain 13 digits or TOK_RSA_ID token.');
       const isValid = errors.length === 0;
       return {
         success: true,

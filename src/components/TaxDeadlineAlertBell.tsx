@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { BusinessEntityWorkspace } from '../types';
 import { getUpcomingTaxDeadlines, TaxDeadlineItem } from '../utils/taxDeadlines';
+import { maskName } from '../lib/poipaMask';
 
 interface TaxDeadlineAlertBellProps {
   activeEntity: BusinessEntityWorkspace;
@@ -201,7 +202,7 @@ export const TaxDeadlineAlertBell: React.FC<TaxDeadlineAlertBellProps> = ({
                   </span>
                 </div>
                 <p className="text-[10px] text-slate-400 truncate max-w-[210px]">
-                  {activeEntity.profile.name}
+                  {maskName(activeEntity.profile.name)}
                 </p>
               </div>
             </div>

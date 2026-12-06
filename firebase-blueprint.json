@@ -1,0 +1,465 @@
+{
+  "entities": {
+    "ZataxPaymentOrder": {
+      "title": "ZataxPaymentOrder",
+      "description": "Instant EFT payment order and proof of payment submission for ZAtax plans (R149 / R499 / R1,200). Must be verified by Admin before entitlement activation.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Authenticated user UID",
+          "minLength": 4,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "emailMasked": {
+          "type": "string",
+          "description": "POPIA-masked payer email",
+          "minLength": 5,
+          "maxLength": 120
+        },
+        "plan": {
+          "type": "string",
+          "enum": ["lite", "pro", "wealth"],
+          "description": "Selected ZAtax subscription tier"
+        },
+        "planLabel": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "amountZar": {
+          "type": "number",
+          "description": "ZAR tariff amount (149, 499, or 1200)"
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["instant_eft"],
+          "description": "Must strictly be instant_eft"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending_verification", "verified", "rejected"],
+          "description": "Must be pending_verification on create"
+        },
+        "beneficiaryName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "bankName": {
+          "type": "string",
+          "enum": ["Capitec Bank"],
+          "description": "Capitec EFT only"
+        },
+        "accountMasked": {
+          "type": "string",
+          "enum": ["****5013"],
+          "description": "Strictly masked Capitec account"
+        },
+        "branchCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 16
+        },
+        "swiftCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 20
+        },
+        "reference": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64
+        },
+        "proofFileName": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "proofSummary": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 500
+        },
+        "proofUploadedAt": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 64
+        },
+        "reviewedByMasked": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "reviewNote": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "emailMasked",
+        "plan",
+        "planLabel",
+        "amountZar",
+        "paymentMethod",
+        "status",
+        "beneficiaryName",
+        "bankName",
+        "accountMasked",
+        "branchCode",
+        "swiftCode",
+        "reference",
+        "proofFileName",
+        "proofSummary",
+        "proofUploadedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ZataxPaidEntitlement": {
+      "title": "ZataxPaidEntitlement",
+      "description": "Server/Admin-verified subscription entitlement unlocking ZAtax compliance modules and filing packs.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uidPrefix": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 16
+        },
+        "emailMasked": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 120
+        },
+        "plan": {
+          "type": "string",
+          "enum": ["lite", "pro", "wealth"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ACTIVE", "SUSPENDED", "REVOKED"]
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["instant_eft", "admin_grant"]
+        },
+        "amountZar": {
+          "type": "number"
+        },
+        "orderId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128
+        },
+        "grantedBy": {
+          "type": "string",
+          "enum": ["ADMIN"]
+        },
+        "grantedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "uidPrefix",
+        "emailMasked",
+        "plan",
+        "status",
+        "paymentMethod",
+        "amountZar",
+        "orderId",
+        "grantedBy",
+        "grantedAt",
+        "updatedAt"
+      ]
+    },
+    "ZataxComplianceRecord": {
+      "title": "ZataxComplianceRecord",
+      "description": "User-entered South African SARS / CIPC / UIF compliance inputs and ITR12 / EMP201 / VAT201 draft parameters stored under user entitlement namespace.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "entityName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "entityType": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "sarsTaxNumberMasked": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 40
+        },
+        "cipcNumberMasked": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 40
+        },
+        "uifReferenceMasked": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 40
+        },
+        "vatNumberMasked": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "payeNumberMasked": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "taxYear": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 20
+        },
+        "grossIncomeZar": {
+          "type": "number"
+        },
+        "deductibleExpensesZar": {
+          "type": "number"
+        },
+        "payrollRemunerationZar": {
+          "type": "number"
+        },
+        "payeWithheldZar": {
+          "type": "number"
+        },
+        "uifContributionZar": {
+          "type": "number"
+        },
+        "sdlContributionZar": {
+          "type": "number"
+        },
+        "etiClaimZar": {
+          "type": "number"
+        },
+        "outputVatZar": {
+          "type": "number"
+        },
+        "inputVatZar": {
+          "type": "number"
+        },
+        "sarsStatus": {
+          "type": "string",
+          "enum": ["COMPLIANT", "ATTENTION_REQUIRED", "PENDING_CHECK"]
+        },
+        "cipcStatus": {
+          "type": "string",
+          "enum": ["ANNUAL_RETURN_CURRENT", "OVERDUE", "PENDING_CHECK"]
+        },
+        "uifStatus": {
+          "type": "string",
+          "enum": ["UFILING_CURRENT", "DECLARATION_DUE", "PENDING_CHECK"]
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "entityName",
+        "entityType",
+        "sarsTaxNumberMasked",
+        "cipcNumberMasked",
+        "uifReferenceMasked",
+        "taxYear",
+        "grossIncomeZar",
+        "deductibleExpensesZar",
+        "payrollRemunerationZar",
+        "payeWithheldZar",
+        "uifContributionZar",
+        "sdlContributionZar",
+        "etiClaimZar",
+        "outputVatZar",
+        "inputVatZar",
+        "sarsStatus",
+        "cipcStatus",
+        "uifStatus",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ZataxAdminVault": {
+      "title": "ZataxAdminVault",
+      "description": "Confidential Admin-only vault storing encrypted ZAtax settlement details and keys. Never readable or writable by non-admin clients.",
+      "type": "object",
+      "properties": {
+        "adminUid": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "beneficiaryName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "bankName": {
+          "type": "string",
+          "enum": ["Capitec Bank"]
+        },
+        "branchCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 20
+        },
+        "swiftCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 20
+        },
+        "accountMasked": {
+          "type": "string",
+          "enum": ["****5013"]
+        },
+        "fullAccountSecret": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 512
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "adminUid",
+        "beneficiaryName",
+        "bankName",
+        "branchCode",
+        "swiftCode",
+        "accountMasked",
+        "fullAccountSecret",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ZataxAuditLog": {
+      "title": "ZataxAuditLog",
+      "description": "Immutable security and payment verification audit log. No raw bank numbers or full emails permitted.",
+      "type": "object",
+      "properties": {
+        "actorUid": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorUidPrefix": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 16
+        },
+        "actorEmailMasked": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 80
+        },
+        "actorRole": {
+          "type": "string",
+          "enum": ["ADMIN", "CLIENT", "SYSTEM"]
+        },
+        "action": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 80
+        },
+        "details": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 400
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["info", "warn", "crit"]
+        },
+        "maskedRef": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "actorUid",
+        "actorUidPrefix",
+        "actorEmailMasked",
+        "actorRole",
+        "action",
+        "details",
+        "severity",
+        "maskedRef",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/zataxPaymentOrders/{orderId}": {
+      "schema": { "$ref": "#/entities/ZataxPaymentOrder" },
+      "description": "ZAtax Instant EFT payment orders and proof uploads"
+    },
+    "/zataxPaidEntitlements/{uid}": {
+      "schema": { "$ref": "#/entities/ZataxPaidEntitlement" },
+      "description": "Admin-granted active entitlements for ZAtax users"
+    },
+    "/zataxPaidEntitlements/{uid}/complianceRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/ZataxComplianceRecord" },
+      "description": "Real user SARS/CIPC/UIF inputs and filing draft parameters"
+    },
+    "/zataxAdminVault/{docId}": {
+      "schema": { "$ref": "#/entities/ZataxAdminVault" },
+      "description": "Admin-only settlement vault for confidential Capitec full account access"
+    },
+    "/zataxAuditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ZataxAuditLog" },
+      "description": "Immutable ZAtax audit log collection"
+    }
+  }
+}

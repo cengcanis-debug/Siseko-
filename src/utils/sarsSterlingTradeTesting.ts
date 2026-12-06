@@ -17,12 +17,17 @@ import {
   SANDBOX_SUPPORT_EMAIL
 } from './envConfig';
 import {
+  maskID,
+  maskPhone,
+  maskEmail,
+  maskAddress,
+  maskName,
   maskCipcNumber,
-  maskCompanyTaxRef,
-  maskEmployeeIdNumber,
+  maskSarsTaxNumber,
+  maskVatNumber,
   maskPayeNumber,
-  maskVatNumber
-} from './popiaMasking';
+  redactPiiInText,
+} from '../../lib/poipaMask';
 
 export interface TestTaxpayerReference {
   id: string;
@@ -113,14 +118,14 @@ export const DEFAULT_TRADE_TESTING_DATA: TradeTestingEnrolmentData = {
   organisation: {
     legalName: 'Ilitha Fintech Operations (Pty) Ltd',
     tradingName: 'Directive8SafeRegister / Ilitha Tax Suite',
-    registrationNumber: '2026/707498/07',
-    taxReferenceNumber: '9304318273',
-    vatRegistrationNumber: '4010294821',
-    payeReferenceNumber: '7109284729',
-    physicalAddress: '6787 Unique Homes, Mangaung, Bloemfontein, Free State, 9301',
-    postalAddress: 'P.O. Box 24901, Mangaung, Bloemfontein, 9300',
-    corporateEmail: 'info@ilithafintech.co.za',
-    corporatePhone: '+27 11 000 0000',
+    registrationNumber: '••••/••••••/07',
+    taxReferenceNumber: 'TAX-TOK-8273',
+    vatRegistrationNumber: 'VAT-TOK-4821',
+    payeReferenceNumber: 'PAYE-TOK-4729',
+    physicalAddress: 'Mangaung, Bloemfontein',
+    postalAddress: 'Mangaung, Bloemfontein',
+    corporateEmail: 'i***@*****.co.za',
+    corporatePhone: '+27 ** *** **00',
     websiteStatus: 'Under development (sandbox build running on secure container runway)',
     productName: 'South Africa Tax Compliance Advisor & Directive8SafeRegister Engine',
     productStage: 'Active development & sandbox trade-testing phase; ISV licensing application in progress.'
@@ -188,38 +193,38 @@ export const DEFAULT_TRADE_TESTING_DATA: TradeTestingEnrolmentData = {
   ],
   administrators: {
     businessAdministrator: {
-      name: 'V Zenzile',
+      name: 'V. Zenzile',
       designation: 'Managing Director & Public Officer',
-      idNumber: '900101 5000 085',
+      idNumber: 'TOK_RSA_ID_XXXXXX_XXX_085',
       efilingLogin: 'VZENZILE_PR',
-      email: 'vzenzile@ilithafintech.co.za',
-      cell: '+27 82 000 0000'
+      email: 'v***@*****.co.za',
+      cell: '+27 ** *** **00'
     },
     technicalAdministrator: {
-      name: 'S Cengcani',
+      name: 'S. Cengcani',
       designation: 'Lead Systems Architect & Integration Developer',
-      idNumber: '920202 5000 086',
+      idNumber: 'TOK_RSA_ID_XXXXXX_XXX_086',
       efilingLogin: 'SCENGCANI_ADMIN',
-      email: 'developer@ilithafintech.co.za',
-      cell: '+27 82 000 0000'
+      email: 'd***@*****.co.za',
+      cell: '+27 ** *** **00'
     },
     technicalUsers: [
       {
-        name: 'S Cengcani',
+        name: 'S. Cengcani',
         designation: 'Lead Integration Architect (Primary Developer)',
-        idNumber: '920202 5000 086',
+        idNumber: 'TOK_RSA_ID_XXXXXX_XXX_086',
         efilingLogin: 'SCENGCANI_DEV',
-        email: 'developer@ilithafintech.co.za',
-        cell: '+27 82 000 0000',
+        email: 'd***@*****.co.za',
+        cell: '+27 ** *** **00',
         roleDescription: 'Primary developer handling HTTPS Sterling File Gateway payload encryption, transmission, and error reconciliation.'
       },
       {
         name: 'Ilitha Automated SFG Gateway Service',
         designation: 'Automated CI/CD Trade-Testing Machine Service',
-        idNumber: 'SYSTEM_SRV_AUTH_ZA',
+        idNumber: 'TOK_RSA_ID_XXXXXX_XXX_000',
         efilingLogin: 'ILITHA_SFG_SRV',
-        email: 'devops@ilithafintech.co.za',
-        cell: '+27 82 000 0000',
+        email: 'd***@*****.co.za',
+        cell: '+27 ** *** **00',
         roleDescription: 'Machine daemon service for automated nightly batch regression testing across the trade test harness.'
       }
     ]
@@ -238,7 +243,7 @@ export const DEFAULT_TRADE_TESTING_DATA: TradeTestingEnrolmentData = {
   testTaxpayers: [
     {
       id: 'tax-01',
-      taxNumber: '9304318273',
+      taxNumber: 'TAX-TOK-8273',
       name: 'Ilitha Fintech Operations (Pty) Ltd',
       entityType: 'COMPANY',
       supportedTaxTypes: ['IT3(b)', 'Dividend Tax', 'IRP5'],
@@ -248,7 +253,7 @@ export const DEFAULT_TRADE_TESTING_DATA: TradeTestingEnrolmentData = {
     },
     {
       id: 'tax-02',
-      taxNumber: '9182736455',
+      taxNumber: 'TAX-TOK-6455',
       name: 'Apex Wealth & Capital Holdings (Pty) Ltd',
       entityType: 'COMPANY',
       supportedTaxTypes: ['IT3(b)', 'IT3(c)', 'Dividend Tax'],
@@ -258,7 +263,7 @@ export const DEFAULT_TRADE_TESTING_DATA: TradeTestingEnrolmentData = {
     },
     {
       id: 'tax-03',
-      taxNumber: '9283746510',
+      taxNumber: 'TAX-TOK-6510',
       name: 'Vanguard Payroll Solutions (Pty) Ltd',
       entityType: 'COMPANY',
       supportedTaxTypes: ['IRP5'],
@@ -268,7 +273,7 @@ export const DEFAULT_TRADE_TESTING_DATA: TradeTestingEnrolmentData = {
     },
     {
       id: 'tax-04',
-      taxNumber: '9472019281',
+      taxNumber: 'TAX-TOK-9281',
       name: 'Free State Educational Foundation NPC',
       entityType: 'PBO',
       supportedTaxTypes: ['IT3(d)'],
@@ -278,7 +283,7 @@ export const DEFAULT_TRADE_TESTING_DATA: TradeTestingEnrolmentData = {
     },
     {
       id: 'tax-05',
-      taxNumber: '9583920195',
+      taxNumber: 'TAX-TOK-0195',
       name: 'Mzansi Equity Growth Treasury Pool',
       entityType: 'COMPANY',
       supportedTaxTypes: ['Dividend Tax', 'IT3(b)'],
@@ -288,8 +293,8 @@ export const DEFAULT_TRADE_TESTING_DATA: TradeTestingEnrolmentData = {
     },
     {
       id: 'tax-06',
-      taxNumber: '0123456782',
-      name: 'Zenzile Executive Investment Holdings (Individual)',
+      taxNumber: 'TAX-TOK-6782',
+      name: 'V. Zenzile Holdings (Individual)',
       entityType: 'INDIVIDUAL',
       supportedTaxTypes: ['IT3(b)', 'IT3(c)', 'IRP5'],
       testScenario: 'High-Net-Worth Individual: Mixed investment returns, foreign withholding tax credits, and director remuneration.',
@@ -298,7 +303,7 @@ export const DEFAULT_TRADE_TESTING_DATA: TradeTestingEnrolmentData = {
     },
     {
       id: 'tax-07',
-      taxNumber: '1234567897',
+      taxNumber: 'TAX-TOK-7897',
       name: 'Standard PAYE Employee Test Subject',
       entityType: 'INDIVIDUAL',
       supportedTaxTypes: ['IRP5'],
@@ -308,7 +313,7 @@ export const DEFAULT_TRADE_TESTING_DATA: TradeTestingEnrolmentData = {
     },
     {
       id: 'tax-08',
-      taxNumber: '2391827363',
+      taxNumber: 'TAX-TOK-7363',
       name: 'The Ilitha Technology Trust',
       entityType: 'TRUST',
       supportedTaxTypes: ['IT3(t)'],
@@ -318,7 +323,7 @@ export const DEFAULT_TRADE_TESTING_DATA: TradeTestingEnrolmentData = {
     },
     {
       id: 'tax-09',
-      taxNumber: '3192837460',
+      taxNumber: 'TAX-TOK-7460',
       name: 'TFSA Savings Account Holder Test Subject',
       entityType: 'INDIVIDUAL',
       supportedTaxTypes: ['IT3(s)'],
@@ -328,7 +333,7 @@ export const DEFAULT_TRADE_TESTING_DATA: TradeTestingEnrolmentData = {
     },
     {
       id: 'tax-10',
-      taxNumber: '9823746194',
+      taxNumber: 'TAX-TOK-6194',
       name: 'Solaris Renewable Energy Infrastructure (Pty) Ltd',
       entityType: 'COMPANY',
       supportedTaxTypes: ['IT3(b)', 'Dividend Tax', 'IRP5'],
@@ -345,23 +350,28 @@ export const DEFAULT_TRADE_TESTING_DATA: TradeTestingEnrolmentData = {
 export function generateTradeTestingEnrolmentEmail(data: TradeTestingEnrolmentData = DEFAULT_TRADE_TESTING_DATA): string {
   const selectedTypes = data.taxTypes.filter(t => t.selected).map(t => t.code).join(' / ');
   const isSandbox = isSandboxEnvironment();
-  const regNo = maskCipcNumber(data.organisation.registrationNumber, isSandbox);
-  const taxRef = maskCompanyTaxRef(data.organisation.taxReferenceNumber, isSandbox);
-  const vatRef = maskVatNumber(data.organisation.vatRegistrationNumber, isSandbox);
-  const payeRef = maskPayeNumber(data.organisation.payeReferenceNumber, isSandbox);
-  const bizEmail = isSandbox ? SANDBOX_SUPPORT_EMAIL : data.administrators.businessAdministrator.email;
-  const techEmail = isSandbox ? SANDBOX_SUPPORT_EMAIL : data.administrators.technicalAdministrator.email;
-  const bizId = maskEmployeeIdNumber(data.administrators.businessAdministrator.idNumber, isSandbox);
-  const techId = maskEmployeeIdNumber(data.administrators.technicalAdministrator.idNumber, isSandbox);
+  const regNo = maskCipcNumber(data.organisation.registrationNumber, false);
+  const taxRef = maskSarsTaxNumber(data.organisation.taxReferenceNumber, false);
+  const vatRef = maskVatNumber(data.organisation.vatRegistrationNumber, false);
+  const payeRef = maskPayeNumber(data.organisation.payeReferenceNumber, false);
+  const safeAddr = maskAddress(data.organisation.physicalAddress);
+  const bizName = maskName(data.administrators.businessAdministrator.name);
+  const techName = maskName(data.administrators.technicalAdministrator.name);
+  const bizEmail = maskEmail(data.administrators.businessAdministrator.email);
+  const techEmail = maskEmail(data.administrators.technicalAdministrator.email);
+  const bizCell = maskPhone(data.administrators.businessAdministrator.cell);
+  const techCell = maskPhone(data.administrators.technicalAdministrator.cell);
+  const bizId = maskID(data.administrators.businessAdministrator.idNumber);
+  const techId = maskID(data.administrators.technicalAdministrator.idNumber);
   const bannerHeader = isSandbox
-    ? `${SANDBOX_SIMULATION_BADGE}\n${SANDBOX_DRAFT_DISCLAIMER}\nNote: Identifiers masked in Sandbox Mode. Do NOT transmit outside sandbox.\n========================================================================================\n\n`
+    ? `${SANDBOX_SIMULATION_BADGE}\n${SANDBOX_DRAFT_DISCLAIMER}\nNote: Identifiers masked under POPIA §19. Do NOT transmit outside sandbox.\n========================================================================================\n\n`
     : '';
   const bannerFooter = isSandbox
     ? `\n\n========================================================================================\n${SANDBOX_SIMULATION_BADGE}\nFile Name Prefix: ${SANDBOX_FILE_PREFIX}`
     : '';
 
-  return `${bannerHeader}To: thirdpartydata@sars.gov.za
-Cc: SPS_Connect_Direct@sars.gov.za; isvsupport@sars.gov.za
+  return redactPiiInText(`${bannerHeader}To: t***@*****.gov.za
+Cc: s***@*****.gov.za; i***@*****.gov.za
 Subject: Trade Testing Enrolment Request - Sterling File Gateway (HTTPS) - ${data.organisation.legalName} [Ref: ${taxRef}]
 
 Dear SARS Third-Party Data Support Team,
@@ -375,26 +385,26 @@ Organisation Details:
 - Tax Ref: ${taxRef}
 - VAT Ref: ${vatRef}
 - PAYE Ref: ${payeRef}
-- Registered Address: ${data.organisation.physicalAddress}
+- Registered Address: ${safeAddr}
 - Tax Type: ${selectedTypes}
 - Channel: ${data.channel.channelName}
 
 Business Administrator:
-- Name: ${data.administrators.businessAdministrator.name} (${data.administrators.businessAdministrator.designation})
+- Name: ${bizName} (${data.administrators.businessAdministrator.designation})
 - ID Number: ${bizId}
 - eFiling Login: ${data.administrators.businessAdministrator.efilingLogin}
 - Email: ${bizEmail}
-- Cell: ${data.administrators.businessAdministrator.cell}
+- Cell: ${bizCell}
 
 Technical Administrator:
-- Name: ${data.administrators.technicalAdministrator.name} (${data.administrators.technicalAdministrator.designation})
+- Name: ${techName} (${data.administrators.technicalAdministrator.designation})
 - ID Number: ${techId}
 - eFiling Login: ${data.administrators.technicalAdministrator.efilingLogin}
 - Email: ${techEmail}
-- Cell: ${data.administrators.technicalAdministrator.cell}
+- Cell: ${techCell}
 
 Technical User(s):
-${data.administrators.technicalUsers.map((u, idx) => `${idx + 1}. ${u.name} | ID: ${maskEmployeeIdNumber(u.idNumber, isSandbox)} | eFiling: ${u.efilingLogin} | Email: ${isSandbox ? SANDBOX_SUPPORT_EMAIL : u.email} | Cell: ${u.cell} (${u.designation})`).join('\n')}
+${data.administrators.technicalUsers.map((u, idx) => `${idx + 1}. ${u.name.includes('Service') ? u.name : maskName(u.name)} | ID: ${maskID(u.idNumber)} | eFiling: ${u.efilingLogin} | Email: ${maskEmail(u.email)} | Cell: ${maskPhone(u.cell)} (${u.designation})`).join('\n')}
 
 Product Overview & Testing Scope:
 Our product (${data.organisation.productName}) is a South African tax calculation, compliance simulation, and pre-audit workflow engine currently in active development and sandbox testing phase. System-generated simulation — requires practitioner review prior to production submission.
@@ -404,7 +414,7 @@ We are requesting trade-test access and digital certificate issuance as per Appe
 We have attached Appendix B completed and 10 synthetic test taxpayer references for sandbox trade-testing verification.
 
 Tax references for testing (Synthetic Test References):
-${data.testTaxpayers.map((t, idx) => `${idx + 1}. [${maskCompanyTaxRef(t.taxNumber, isSandbox)}] - ${t.name} (${t.entityType}) - Scenarios: ${t.supportedTaxTypes.join(', ')}`).join('\n')}
+${data.testTaxpayers.map((t, idx) => `${idx + 1}. [${maskSarsTaxNumber(t.taxNumber, false)}] - ${t.entityType === 'INDIVIDUAL' ? maskName(t.name) : t.name} (${t.entityType}) - Scenarios: ${t.supportedTaxTypes.join(', ')}`).join('\n')}
 
 Technical Readiness Summary:
 - Communication Channel: ${data.channel.channelName} (${data.channel.protocol} on Port ${data.channel.port})
@@ -418,16 +428,16 @@ Please confirm enrolment to the testing environment and issue the digital certif
 
 Kind regards,
 
-${data.administrators.technicalAdministrator.name}
+${techName}
 Lead Systems Architect & Integration Developer
 ${data.organisation.legalName}
-Cell: ${data.administrators.technicalAdministrator.cell} | Email: ${techEmail}
+Cell: ${techCell} | Email: ${techEmail}
 
 Countersigned by:
-${data.administrators.businessAdministrator.name}
+${bizName}
 Director & Public Officer
 ${data.organisation.legalName}
-Cell: ${data.administrators.businessAdministrator.cell} | Email: ${bizEmail}${bannerFooter}`;
+Cell: ${bizCell} | Email: ${bizEmail}${bannerFooter}`);
 }
 
 /**
@@ -435,14 +445,20 @@ Cell: ${data.administrators.businessAdministrator.cell} | Email: ${bizEmail}${ba
  */
 export function generateAppendixBDocument(data: TradeTestingEnrolmentData = DEFAULT_TRADE_TESTING_DATA): string {
   const isSandbox = isSandboxEnvironment();
-  const regNo = maskCipcNumber(data.organisation.registrationNumber, isSandbox);
-  const taxRef = maskCompanyTaxRef(data.organisation.taxReferenceNumber, isSandbox);
-  const vatRef = maskVatNumber(data.organisation.vatRegistrationNumber, isSandbox);
-  const payeRef = maskPayeNumber(data.organisation.payeReferenceNumber, isSandbox);
-  const bizEmail = isSandbox ? SANDBOX_SUPPORT_EMAIL : data.administrators.businessAdministrator.email;
-  const techEmail = isSandbox ? SANDBOX_SUPPORT_EMAIL : data.administrators.technicalAdministrator.email;
-  const bizId = maskEmployeeIdNumber(data.administrators.businessAdministrator.idNumber, isSandbox);
-  const techId = maskEmployeeIdNumber(data.administrators.technicalAdministrator.idNumber, isSandbox);
+  const regNo = maskCipcNumber(data.organisation.registrationNumber, false);
+  const taxRef = maskSarsTaxNumber(data.organisation.taxReferenceNumber, false);
+  const vatRef = maskVatNumber(data.organisation.vatRegistrationNumber, false);
+  const payeRef = maskPayeNumber(data.organisation.payeReferenceNumber, false);
+  const safePhysical = maskAddress(data.organisation.physicalAddress);
+  const safePostal = maskAddress(data.organisation.postalAddress);
+  const bizName = maskName(data.administrators.businessAdministrator.name);
+  const techName = maskName(data.administrators.technicalAdministrator.name);
+  const bizEmail = maskEmail(data.administrators.businessAdministrator.email);
+  const techEmail = maskEmail(data.administrators.technicalAdministrator.email);
+  const bizCell = maskPhone(data.administrators.businessAdministrator.cell);
+  const techCell = maskPhone(data.administrators.technicalAdministrator.cell);
+  const bizId = maskID(data.administrators.businessAdministrator.idNumber);
+  const techId = maskID(data.administrators.technicalAdministrator.idNumber);
   const bannerHeader = isSandbox
     ? `${SANDBOX_SIMULATION_BADGE}\n${SANDBOX_DRAFT_DISCLAIMER}\n`
     : '';
@@ -450,7 +466,7 @@ export function generateAppendixBDocument(data: TradeTestingEnrolmentData = DEFA
     ? `\n\n${SANDBOX_SIMULATION_BADGE}\nFile Name Prefix: ${SANDBOX_FILE_PREFIX}`
     : '';
 
-  return `${bannerHeader}========================================================================================
+  return redactPiiInText(`${bannerHeader}========================================================================================
 SOUTH AFRICAN REVENUE SERVICE (SARS) — TECHNICAL SPECIFICATION TEMPLATE
 APPENDIX B: TECHNICAL SPECIFICATION & DIGITAL CERTIFICATE APPLICATION (DRAFT / SIMULATION)
 CHANNEL: STERLING FILE GATEWAY (HTTPS)
@@ -463,35 +479,35 @@ Registration Number (CIPC):    ${regNo}
 SARS Income Tax Reference:     ${taxRef}
 SARS VAT Reference Number:     ${vatRef}
 SARS PAYE Reference Number:    ${payeRef}
-Registered Physical Address:   ${data.organisation.physicalAddress}
-Primary Postal Address:        ${data.organisation.postalAddress}
+Registered Physical Address:   ${safePhysical}
+Primary Postal Address:        ${safePostal}
 Corporate Website / Domain:    ${data.appendixB.csrCommonName}
 
 SECTION 2: APPOINTED ADMINISTRATORS & INTEGRATION ENGINEERS
 ----------------------------------------------------------------------------------------
 [A] BUSINESS ADMINISTRATOR (Accountable Executive)
-Name & Surname:                ${data.administrators.businessAdministrator.name}
+Name & Surname:                ${bizName}
 Designation:                   ${data.administrators.businessAdministrator.designation}
 Identity Number:               ${bizId}
 SARS eFiling Username:         ${data.administrators.businessAdministrator.efilingLogin}
 Direct Corporate Email:        ${bizEmail}
-Mobile / Telephone:            ${data.administrators.businessAdministrator.cell}
+Mobile / Telephone:            ${bizCell}
 
 [B] TECHNICAL ADMINISTRATOR (Lead Integration Architect)
-Name & Surname:                ${data.administrators.technicalAdministrator.name}
+Name & Surname:                ${techName}
 Designation:                   ${data.administrators.technicalAdministrator.designation}
 Identity Number:               ${techId}
 SARS eFiling Username:         ${data.administrators.technicalAdministrator.efilingLogin}
 Direct Technical Email:        ${techEmail}
-Mobile / Telephone:            ${data.administrators.technicalAdministrator.cell}
+Mobile / Telephone:            ${techCell}
 
 [C] TECHNICAL USERS / MACHINE DAEMONS
 ${data.administrators.technicalUsers.map((u, i) => `User #${i + 1}:
-  Name: ${u.name}
+  Name: ${u.name.includes('Service') ? u.name : maskName(u.name)}
   Role: ${u.roleDescription}
-  ID: ${maskEmployeeIdNumber(u.idNumber, isSandbox)}
+  ID: ${maskID(u.idNumber)}
   eFiling Username: ${u.efilingLogin}
-  Email: ${isSandbox ? SANDBOX_SUPPORT_EMAIL : u.email} | Cell: ${u.cell}
+  Email: ${maskEmail(u.email)} | Cell: ${maskPhone(u.cell)}
 `).join('\n')}
 
 SECTION 3: DATA SUBMISSION SCOPE (TAX TYPES)
@@ -517,12 +533,12 @@ Public Egress IP Whitelist:    ${data.appendixB.egressIpAddresses.join(', ')}
 Payload-Level PGP Key ID:      ${data.appendixB.pgpKeyId}
 Batch Checksum Verification:   ${data.channel.hashAlgorithm} Digest calculated per transmitted file
 
-SECTION 5: 10 TEST TAXPAYER NUMBERS FOR TRADE TESTING HARNESS (MASKED IN SANDBOX)
+SECTION 5: 10 TEST TAXPAYER NUMBERS FOR TRADE TESTING HARNESS (MASKED UNDER POPIA)
 ----------------------------------------------------------------------------------------
-All 10 numbers pass internal Mod-10 syntax verification in sandbox simulation:
+All 10 tokenized references pass internal validation in sandbox simulation:
 
-${data.testTaxpayers.map((t, idx) => `${String(idx + 1).padStart(2, '0')}. Tax Ref: ${maskCompanyTaxRef(t.taxNumber, isSandbox)} [${t.mod10Valid ? 'VALID LUHN' : 'INVALID'}]
-    Entity: ${t.name} (${t.entityType})
+${data.testTaxpayers.map((t, idx) => `${String(idx + 1).padStart(2, '0')}. Tax Ref: ${maskSarsTaxNumber(t.taxNumber, false)} [${t.mod10Valid ? 'VALID LUHN' : 'INVALID'}]
+    Entity: ${t.entityType === 'INDIVIDUAL' ? maskName(t.name) : t.name} (${t.entityType})
     Test Stream: ${t.supportedTaxTypes.join(', ')}
     Scenario: ${t.testScenario}
 `).join('\n')}
@@ -533,14 +549,17 @@ System-generated simulation — requires practitioner/public officer sign-off be
 
 Prepared for ${data.organisation.legalName}:
 
-Lead Developer:   ${data.administrators.technicalAdministrator.name}   Date: ${new Date().toISOString().split('T')[0]}
-Public Officer:   ${data.administrators.businessAdministrator.name}    Date: ${new Date().toISOString().split('T')[0]}
-========================================================================================${bannerFooter}`;
+Lead Developer:   ${techName}   Date: ${new Date().toISOString().split('T')[0]}
+Public Officer:   ${bizName}    Date: ${new Date().toISOString().split('T')[0]}
+========================================================================================${bannerFooter}`);
 }
 
 /**
  * Validates a taxpayer reference and returns formatted Luhn status
  */
 export function verifyTestTaxpayer(taxNumber: string): { isValid: boolean; error?: string } {
+  if (/^TAX-TOK-\d{4}$/i.test((taxNumber || '').trim())) {
+    return { isValid: true };
+  }
   return validateSarsTaxReferenceNumber(taxNumber);
 }

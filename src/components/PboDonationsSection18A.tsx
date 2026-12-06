@@ -20,7 +20,14 @@ import { RoleType, UserTaxProfile } from '../types';
 import { SarsIt3dIngestionModal } from './SarsIt3dIngestionModal';
 import { SAMPLE_USER_IT3D_PAYLOAD } from '../utils/sarsIt3dParser';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
-import { maskCompanyTaxRef, maskEmployeeIdNumber } from '../utils/popiaMasking';
+import {
+  maskSarsTaxNumber,
+  maskID,
+  maskName,
+  maskEmployeeOrSupplierCode,
+  redactPiiInText,
+  formatSafeLog
+} from '../lib/poipaMask';
 import { isSandboxEnvironment, SANDBOX_SIMULATION_BADGE, SANDBOX_DRAFT_DISCLAIMER, SANDBOX_SYSTEM_SIM_DISCLAIMER, SANDBOX_EXPORT_FOOTER } from '../utils/envConfig';
 
 interface DonationRecord {
@@ -62,27 +69,27 @@ export const PboDonationsSection18A: React.FC<PboDonationsSection18AProps> = ({
     {
       id: 'pbo-1',
       pboName: 'Gift of the Givers Foundation',
-      pboNumber: '930005432',
+      pboNumber: 'PBO-TOK-5432',
       certificateNumber: 'IT3D-2026-GG-849102',
       date: '2026-04-12',
       amount: 45000,
       natureOfDonation: 'cash',
       it3dVerified: true,
-      donorName: profile?.name || 'Ilitha Fintech Operations (Pty) Ltd',
-      donorTaxRef: maskCompanyTaxRef(profile?.sarsTaxNumber || '9304318273', isSandbox),
+      donorName: maskName(profile?.name || 'Ilitha Fintech'),
+      donorTaxRef: maskSarsTaxNumber(profile?.sarsTaxNumber, false),
       submittingEntity: 'Gift of the Givers Trust'
     },
     {
       id: 'pbo-2',
       pboName: 'Nelson Mandela Children\'s Fund',
-      pboNumber: '930001890',
+      pboNumber: 'PBO-TOK-1890',
       certificateNumber: 'IT3D-2026-NMCF-301984',
       date: '2026-07-20',
       amount: 25000,
       natureOfDonation: 'cash',
       it3dVerified: true,
-      donorName: profile?.name || 'Ilitha Fintech Operations (Pty) Ltd',
-      donorTaxRef: maskCompanyTaxRef(profile?.sarsTaxNumber || '9304318273', isSandbox),
+      donorName: maskName(profile?.name || 'Ilitha Fintech'),
+      donorTaxRef: maskSarsTaxNumber(profile?.sarsTaxNumber, false),
       submittingEntity: 'NMCF Financial Administration'
     }
   ]);
@@ -152,23 +159,20 @@ export const PboDonationsSection18A: React.FC<PboDonationsSection18AProps> = ({
     donorTaxRef: string;
     submittingEntity: string;
   }) => {
-    const safeDonorId = isSandbox && /^\d{13}$/.test(data.donorId)
-      ? maskEmployeeIdNumber(data.donorId, true)
-      : data.donorId;
-    const safeDonorTaxRef = data.donorTaxRef.startsWith('*')
-      ? data.donorTaxRef
-      : maskCompanyTaxRef(data.donorTaxRef, isSandbox);
+    const safeDonorId = maskID(data.donorId);
+    const safeDonorTaxRef = maskSarsTaxNumber(data.donorTaxRef, false);
+    const safeDonorName = maskName(data.donorName);
 
     const newRecord: DonationRecord = {
       id: `pbo-it3d-${Date.now()}`,
       pboName: data.pboName,
-      pboNumber: data.pboNumber,
+      pboNumber: data.pboNumber.startsWith('PBO-TOK-') ? data.pboNumber : maskEmployeeOrSupplierCode(data.pboNumber),
       certificateNumber: data.certificateNumber,
       date: data.date,
       amount: data.amount,
       natureOfDonation: 'cash',
       it3dVerified: true,
-      donorName: data.donorName,
+      donorName: safeDonorName,
       donorId: safeDonorId,
       donorTaxRef: safeDonorTaxRef,
       submittingEntity: data.submittingEntity
@@ -197,15 +201,15 @@ export const PboDonationsSection18A: React.FC<PboDonationsSection18AProps> = ({
 
     const timestamp = new Date().toISOString();
     const submissionRef = generateSubmissionRef('SIM-S18A');
-    const taxpayerName = profile?.name || 'Ilitha Fintech Operations (Pty) Ltd';
-    const taxNumber = maskCompanyTaxRef(profile?.sarsTaxNumber || '9304318273', isSandbox);
+    const taxpayerName = maskName(profile?.name || 'Ilitha Fintech');
+    const taxNumber = maskSarsTaxNumber(profile?.sarsTaxNumber, false);
 
     const headers = [
       ...(isSandbox ? [`# ${SANDBOX_SIMULATION_BADGE}`, `# ${SANDBOX_DRAFT_DISCLAIMER}`] : []),
       '# =====================================================================',
-      '# REPUBLIC OF SOUTH AFRICA - SECTION 18A PBO SCHEDULE (SIMULATED / DRAFT)',
+      '# REPUBLIC OF SOUTH AFRICA - SECTION 18A PBO SCHEDULE (POPIA MASKED)',
       `# SUBMISSION REFERENCE: ${submissionRef}`,
-      `# TAXPAYER: ${taxpayerName} [Tax Ref: ${taxNumber}]`,
+      `# TAXPAYER CLASSIFICATION: Registered Donor Cohort [Tax Ref: ${taxNumber}]`,
       `# EXPORT TIMESTAMP: ${timestamp}`,
       `# TAXABLE INCOME ASSESSED: ${taxableIncome}`,
       `# TOTAL PBO DONATIONS CLAIMED: ${totalDonations}`,
@@ -215,7 +219,7 @@ export const PboDonationsSection18A: React.FC<PboDonationsSection18AProps> = ({
       `# DISCLAIMER: ${SANDBOX_SYSTEM_SIM_DISCLAIMER}`,
       '# =====================================================================',
       '',
-      'RECORD_ID,PBO_NAME,PBO_NUMBER,IT3D_CERTIFICATE_NO,DONATION_DATE,AMOUNT_ZAR,NATURE_OF_DONATION,IT3D_VERIFIED,DONOR_NAME,DONOR_TAX_REF'
+      'RECORD_ID,PBO_NAME,PBO_NUMBER,IT3D_CERTIFICATE_NO,DONATION_DATE,AMOUNT_ZAR,NATURE_OF_DONATION,IT3D_VERIFIED,DONOR_CLASSIFICATION,DONOR_TAX_REF'
     ];
 
     const rows = donations.map(d => [
@@ -227,20 +231,21 @@ export const PboDonationsSection18A: React.FC<PboDonationsSection18AProps> = ({
       d.amount,
       `"${d.natureOfDonation}"`,
       d.it3dVerified,
-      `"${d.donorName || taxpayerName}"`,
-      `"${(d.donorTaxRef && d.donorTaxRef.startsWith('*')) ? d.donorTaxRef : maskCompanyTaxRef(d.donorTaxRef || taxNumber, isSandbox)}"`
+      '"POPIA_DELINKED_DONOR"',
+      `"${maskSarsTaxNumber(d.donorTaxRef || taxNumber, false)}"`
     ].join(','));
 
-    const csvContent = [...headers, ...rows, ...(isSandbox ? ['', `# ${SANDBOX_EXPORT_FOOTER}`] : [])].join('\n');
+    const csvContent = redactPiiInText([...headers, ...rows, ...(isSandbox ? ['', `# ${SANDBOX_EXPORT_FOOTER}`] : [])].join('\n'));
     downloadBlobFile(
       `${isSandbox ? 'SANDBOX_ONLY_' : ''}Section18A_Schedule_${submissionRef}.csv`,
       csvContent,
       'text/csv;charset=utf-8;'
     );
 
+    const safeLog = formatSafeLog('SECTION_18A_SCHEDULE_DOWNLOADED', submissionRef, submissionRef);
     addAuditLog(
       'SECTION_18A_SCHEDULE_DOWNLOADED',
-      `Exported simulated Section 18A Schedule CSV (${submissionRef}) containing ${donations.length} records. Allowable deduction: ${formatZAR(allowableDeduction)}.`,
+      `Exported POPIA-masked Section 18A Schedule CSV (${safeLog.digest}) containing ${donations.length} records.`,
       'info'
     );
     showBanner(`📥 Section 18A PBO Schedule (${submissionRef}) downloaded!`);
@@ -385,7 +390,7 @@ export const PboDonationsSection18A: React.FC<PboDonationsSection18AProps> = ({
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="border-b border-white/10 text-[9.5px] uppercase font-bold text-white/40 font-mono">
-                <th className="pb-2">PBO Name & Donor Details</th>
+                <th className="pb-2">PBO Beneficiary & Receipt Token</th>
                 <th className="pb-2">PBO Ref #</th>
                 <th className="pb-2">IT3(d) Certificate</th>
                 <th className="pb-2">Date</th>
@@ -399,10 +404,9 @@ export const PboDonationsSection18A: React.FC<PboDonationsSection18AProps> = ({
                 <tr key={d.id} className="hover:bg-white/5 transition-colors">
                   <td className="py-2.5 text-white font-sans">
                     <div className="font-bold text-white">{d.pboName}</div>
-                    {d.donorName && (
+                    {(d.donorId || d.submittingEntity) && (
                       <div className="text-[10px] text-cyan-300 font-mono flex items-center gap-1 mt-0.5">
-                        <span>Donor: {d.donorName}</span>
-                        {d.donorId && <span className="text-white/40">({d.donorId})</span>}
+                        {d.donorId && <span>Token: {maskID(d.donorId)}</span>}
                         {d.submittingEntity && <span className="text-white/40">• via {d.submittingEntity}</span>}
                       </div>
                     )}

@@ -13,7 +13,7 @@ import {
 import { EntityProfile } from '../types';
 import { DEFAULT_TAX_RULES, TaxRulesConfig } from '../utils/taxCalculations';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
-import { maskCompanyTaxRef } from '../utils/popiaMasking';
+import { maskSarsTaxNumber, maskName, redactPiiInText } from '../lib/poipaMask';
 import {
   isSandboxEnvironment,
   SANDBOX_SIMULATION_BADGE,
@@ -80,8 +80,8 @@ export const SbcAdvisoryWizard: React.FC<SbcAdvisoryWizardProps> = ({
     const isSandbox = isSandboxEnvironment();
     const timestamp = new Date().toISOString();
     const submissionRef = generateSubmissionRef('SIM-SBC');
-    const taxpayerName = profile.profile?.name || 'Ilitha Fintech Operations (Pty) Ltd';
-    const taxNumber = maskCompanyTaxRef(profile.profile?.sarsTaxNumber || '9304318273', isSandbox);
+    const taxpayerName = maskName(profile.profile?.name || 'Sandton Entity');
+    const taxNumber = maskSarsTaxNumber(profile.profile?.sarsTaxNumber, false);
 
     const content = [
       ...(isSandbox ? [`# ${SANDBOX_SIMULATION_BADGE}`, `# ${SANDBOX_DRAFT_DISCLAIMER}`] : []),
@@ -117,7 +117,7 @@ export const SbcAdvisoryWizard: React.FC<SbcAdvisoryWizardProps> = ({
 
     downloadBlobFile(
       `${isSandbox ? 'SANDBOX_ONLY_' : ''}Section12E_SBC_Draft_${submissionRef}.txt`,
-      content,
+      redactPiiInText(content),
       'text/plain;charset=utf-8;'
     );
 

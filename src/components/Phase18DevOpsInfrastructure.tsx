@@ -17,6 +17,7 @@ import {
   Layers,
   ArrowUpRight
 } from 'lucide-react';
+import { formatSafeLog } from '../lib/poipaMask';
 
 interface Phase18Props {
   formatZAR: (val: number) => string;
@@ -52,7 +53,7 @@ export const Phase18DevOpsInfrastructure: React.FC<Phase18Props> = ({
         }
       }
     } catch (err: any) {
-      console.error('Failed to fetch runway metrics', err);
+      console.error(formatSafeLog('RUNWAY_METRICS_FETCH_FAILED', err?.message || 'Unknown error'));
     } finally {
       setLoading(false);
     }
@@ -187,6 +188,41 @@ export const Phase18DevOpsInfrastructure: React.FC<Phase18Props> = ({
           <p className="text-[10px] text-white/40">PostgreSQL Cloud SQL pool</p>
         </div>
       </div>
+
+      {/* SAVED BACKEND PRICING MATRIX & UNIT COST SCHEDULE */}
+      {metrics?.pricing_matrix_zar && (
+        <div className="p-4 bg-slate-900/60 border border-white/10 rounded-2xl space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <h4 className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-2">
+              <DollarSign className="w-4 h-4 text-emerald-400" />
+              <span>Saved Backend MRR Pricing Matrix &amp; Cloud Unit Rates</span>
+            </h4>
+            <span className="text-[11px] font-mono tabular-nums text-white/50">
+              Base R450/mo · R35/connection · R4.50/GB · R15/% CPU
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+            {(['lite', 'pro', 'wealth'] as const).map((tierKey) => {
+              const rate = Number(metrics.pricing_matrix_zar?.[tierKey] || 0);
+              const count = Number(metrics.subscriber_counts?.[tierKey] || 0);
+              return (
+                <div key={tierKey} className="p-3 bg-black/40 border border-white/10 rounded-xl flex items-center justify-between">
+                  <div>
+                    <div className="font-bold text-white capitalize">{tierKey} Tier</div>
+                    <div className="text-[11px] text-white/50 font-mono tabular-nums">
+                      {count} accounts × {formatZAR(rate)}
+                    </div>
+                  </div>
+                  <div className="text-right font-mono tabular-nums">
+                    <div className="text-emerald-400 font-bold">{formatZAR(rate * count)}</div>
+                    <div className="text-[10px] text-white/40">MRR subtotal</div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* SIMULATION SLIDERS */}
       <div className="p-5 bg-gradient-to-br from-slate-900/70 to-slate-950 border border-white/10 rounded-2xl space-y-4">

@@ -34,7 +34,7 @@ import {
 } from '../utils/sarsVdpEngine';
 import { formatZAR } from '../utils/taxCalculations';
 import { downloadBlobFile } from '../utils/systemBridge';
-import { maskCompanyTaxRef } from '../utils/popiaMasking';
+import { maskSarsTaxNumber, maskName, redactPiiInText } from '../lib/poipaMask';
 import { isSandboxEnvironment, SANDBOX_SIMULATION_BADGE, SANDBOX_DRAFT_DISCLAIMER, SANDBOX_SYSTEM_SIM_DISCLAIMER, SANDBOX_EXPORT_FOOTER, SANDBOX_MODAL_WARNING } from '../utils/envConfig';
 
 interface SarsVdpCenterProps {
@@ -208,8 +208,8 @@ export const SarsVdpCenter: React.FC<SarsVdpCenterProps> = ({
     const isSandbox = isSandboxEnvironment();
     const timestamp = new Date().toISOString();
     const submissionRef = dossier.vdpRefNumber || `SIM-VDP01-${Date.now().toString(36).toUpperCase()}`;
-    const companyName = profile?.name || 'Ilitha Fintech Operations (Pty) Ltd';
-    const taxNumber = maskCompanyTaxRef(profile?.sarsTaxNumber || '9304318273', isSandbox);
+    const companyName = maskName(profile?.name || 'Sandton Entity');
+    const taxNumber = maskSarsTaxNumber(profile?.sarsTaxNumber, false);
 
     const content = [
       ...(isSandbox ? [SANDBOX_SIMULATION_BADGE, SANDBOX_DRAFT_DISCLAIMER, ''] : []),
@@ -258,7 +258,7 @@ export const SarsVdpCenter: React.FC<SarsVdpCenterProps> = ({
 
     downloadBlobFile(
       `${isSandbox ? 'SANDBOX_ONLY_' : ''}VDP01_Draft_${submissionRef}.txt`,
-      content,
+      redactPiiInText(content),
       'text/plain;charset=utf-8;'
     );
 
@@ -726,11 +726,11 @@ export const SarsVdpCenter: React.FC<SarsVdpCenterProps> = ({
               <div className="p-4 bg-slate-950 rounded-2xl border border-white/10 space-y-2 font-mono">
                 <div className="flex justify-between border-b border-white/10 pb-1.5">
                   <span className="text-slate-400">Taxpayer Legal Name:</span>
-                  <span className="text-white font-bold">{inspectingDossier.taxpayerName}</span>
+                  <span className="text-white font-bold">{maskName(inspectingDossier.taxpayerName)}</span>
                 </div>
                 <div className="flex justify-between border-b border-white/10 pb-1.5">
                   <span className="text-slate-400">SARS Tax Reference:</span>
-                  <span className="text-white font-bold">{maskCompanyTaxRef(inspectingDossier.taxReferenceNumber, isSandboxEnvironment())}</span>
+                  <span className="text-white font-bold">{maskSarsTaxNumber(inspectingDossier.taxReferenceNumber, false)}</span>
                 </div>
                 <div className="flex justify-between border-b border-white/10 pb-1.5">
                   <span className="text-slate-400">Defaulting Tax Period:</span>

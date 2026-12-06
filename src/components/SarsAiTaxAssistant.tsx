@@ -32,7 +32,7 @@ import {
 import { UserTaxProfile, RoleType, ChatMessage, TaxTopicPrompt, AppToolRecommendation } from '../types';
 import { formatZAR } from '../utils/taxCalculations';
 import { downloadBlobFile } from '../utils/systemBridge';
-import { maskCompanyTaxRef, maskVatNumber } from '../utils/popiaMasking';
+import { maskSarsTaxNumber, maskVatNumber, maskName, redactPiiInText } from '../lib/poipaMask';
 import { isSandboxEnvironment, SANDBOX_SIMULATION_BADGE, SANDBOX_DRAFT_DISCLAIMER, SANDBOX_SYSTEM_SIM_DISCLAIMER, SANDBOX_EXPORT_FOOTER } from '../utils/envConfig';
 
 interface SarsAiTaxAssistantProps {
@@ -175,10 +175,11 @@ export const SarsAiTaxAssistant: React.FC<SarsAiTaxAssistantProps> = ({
     const textToSend = userText.trim();
     if (!textToSend || isLoading) return;
 
+    const safeUserText = redactPiiInText(textToSend);
     const userMsg: ChatMessage = {
       id: `user-${Date.now()}`,
       sender: 'user',
-      text: textToSend,
+      text: safeUserText,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     };
 
@@ -191,14 +192,14 @@ export const SarsAiTaxAssistant: React.FC<SarsAiTaxAssistantProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          question: textToSend,
-          history: messages.slice(-6).map(m => ({ sender: m.sender, text: m.text })),
+          question: safeUserText,
+          history: messages.slice(-6).map(m => ({ sender: m.sender, text: redactPiiInText(m.text) })),
           profile: {
-            name: profile.name,
+            name: maskName(profile.name),
             entityType: profile.entityType,
             vatRegistered: profile.vatRegistered,
-            vatNumber: profile.vatNumber,
-            sarsTaxNumber: profile.sarsTaxNumber,
+            vatNumber: maskVatNumber(profile.vatNumber, false),
+            sarsTaxNumber: maskSarsTaxNumber(profile.sarsTaxNumber, false),
             grossIncome: liveGrossIncome,
             totalDeductions: liveDeductions,
             netTaxLiability: liveNetLiability,
@@ -210,13 +211,13 @@ export const SarsAiTaxAssistant: React.FC<SarsAiTaxAssistantProps> = ({
 
       const data = await response.json();
       if (!response.ok || !data.success) {
-        throw new Error(data.error || 'Failed to receive AI tax response');
+        throw new Error(redactPiiInText(data.error || 'Failed to receive AI tax response'));
       }
 
       const assistantMsg: ChatMessage = {
         id: `assistant-${Date.now()}`,
         sender: 'assistant',
-        text: data.reply || 'No response generated.',
+        text: redactPiiInText(data.reply || 'No response generated.'),
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         suggestedQuestions: data.suggestedQuestions || [],
         recommendedAppTools: data.recommendedAppTools || [],
@@ -225,12 +226,13 @@ export const SarsAiTaxAssistant: React.FC<SarsAiTaxAssistantProps> = ({
       };
 
       setMessages(prev => [...prev, assistantMsg]);
-      addAuditLog('AI_TAX_QUERY_EXECUTED', `Queried SARS AI Assistant: "${textToSend.substring(0, 50)}..."`);
+      addAuditLog('AI_TAX_QUERY_EXECUTED', `Queried SARS AI Assistant: "${safeUserText.substring(0, 50)}..."`);
     } catch (err: any) {
+      const safeErr = redactPiiInText(err?.message || 'Service unavailable');
       const errorMsg: ChatMessage = {
         id: `error-${Date.now()}`,
         sender: 'assistant',
-        text: `### ⚠️ Connection Notice\nCould not query the live model (${err.message}). Utilizing the local South African tax rules engine:\n\nFor statutory queries, please review the **Tax Literacy Hub** or consult an accredited practitioner in **Tax Professional Connect**.`,
+        text: `### ⚠️ Connection Notice\nCould not query the live model (${safeErr}). Utilizing the local South African tax rules engine:\n\nFor statutory queries, please review the **Tax Literacy Hub** or consult an accredited practitioner in **Tax Professional Connect**.`,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         suggestedQuestions: [
           "How do I claim business travel under §8(1)(b)?",
@@ -244,7 +246,7 @@ export const SarsAiTaxAssistant: React.FC<SarsAiTaxAssistantProps> = ({
         modelUsed: 'local-statutory-fallback'
       };
       setMessages(prev => [...prev, errorMsg]);
-      showBanner(`⚠️ AI Assistant Fallback: ${err.message}`);
+      showBanner(`⚠️ AI Assistant Fallback: ${safeErr}`);
     } finally {
       setIsLoading(false);
       inputRef.current?.focus();
@@ -252,7 +254,7 @@ export const SarsAiTaxAssistant: React.FC<SarsAiTaxAssistantProps> = ({
   };
 
   const handleCopyMessage = (msgId: string, text: string) => {
-    navigator.clipboard.writeText(text);
+    navigator.clipboard.writeText(redactPiiInText(text));
     setCopiedMessageId(msgId);
     showBanner('📋 Copied AI response to clipboard');
     setTimeout(() => setCopiedMessageId(null), 2500);
@@ -296,16 +298,16 @@ export const SarsAiTaxAssistant: React.FC<SarsAiTaxAssistantProps> = ({
       'REPUBLIC OF SOUTH AFRICA - TAX COMPLIANCE ADVISOR',
       'AI ADVISORY CHAT TRANSCRIPT (SIMULATED / DRAFT)',
       '=========================================================================',
-      `TAXPAYER LEGAL ENTITY : ${profile.name}`,
+      `TAXPAYER LEGAL ENTITY : ${maskName(profile.name)}`,
       `ENTITY CLASSIFICATION : ${profile.entityType}`,
-      `SARS TAX NUMBER       : ${maskCompanyTaxRef(profile.sarsTaxNumber || '9304318273', isSandbox)}`,
-      `VAT REGISTRATION      : ${profile.vatRegistered ? maskVatNumber(profile.vatNumber || '4910284910', isSandbox) : 'Not Registered'}`,
+      `SARS TAX NUMBER       : ${maskSarsTaxNumber(profile.sarsTaxNumber, false)}`,
+      `VAT REGISTRATION      : ${profile.vatRegistered ? maskVatNumber(profile.vatNumber, false) : 'Not Registered'}`,
       `EXPORT TIMESTAMP      : ${new Date().toISOString()}`,
       `CONSULTED ROLE        : ${currentUserRole}`,
       '=========================================================================',
       '',
       ...messages.map(m => 
-        `[${m.timestamp}] ${m.sender === 'user' ? 'TAXPAYER' : 'AI TAX ASSISTANT'} (${m.modelUsed || 'model'}):\n${m.text}\n`
+        `[${m.timestamp}] ${m.sender === 'user' ? 'TAXPAYER' : 'AI TAX ASSISTANT'} (${m.modelUsed || 'model'}):\n${redactPiiInText(m.text)}\n`
       ),
       '=========================================================================',
       SANDBOX_SYSTEM_SIM_DISCLAIMER,
@@ -315,7 +317,7 @@ export const SarsAiTaxAssistant: React.FC<SarsAiTaxAssistantProps> = ({
 
     downloadBlobFile(
       `${isSandbox ? 'SANDBOX_ONLY_' : ''}AI_Tax_Transcript_${Date.now()}.txt`,
-      transcript,
+      redactPiiInText(transcript),
       'text/plain;charset=utf-8;'
     );
     addAuditLog('AI_CHAT_TRANSCRIPT_EXPORTED', 'Downloaded simulated AI tax consultation transcript.');

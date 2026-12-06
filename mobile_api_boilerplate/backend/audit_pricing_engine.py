@@ -3,6 +3,7 @@ from pydantic import BaseModel, Field
 from typing import List, Optional, Dict, Any
 import os
 import uuid
+import hashlib
 import datetime
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, Column, String, Integer, Float, ForeignKey, DateTime
@@ -180,35 +181,43 @@ async def stripe_payfast_webhook_receiver(payload: StripeWebhookPayload):
     """
     event_type = payload.type
     event_data = payload.data
+    ts = datetime.datetime.now(datetime.timezone.utc).isoformat()
     
     if event_type in ["customer.subscription.created", "customer.subscription.updated"]:
         subscription = event_data.get("object", {})
-        customer_email = subscription.get("customer_email")
-        # Extract metadata
+        raw_email = str(subscription.get("customer_email") or "").strip().lower()
+        masked_email = "n***@*****.co.za"
+        if "@" in raw_email:
+            local, domain = raw_email.split("@", 1)
+            first = "".join(ch for ch in local if ch.isalnum())[:1] or "n"
+            tld = "co.za" if domain.endswith(".co.za") else (domain.split(".")[-1] if "." in domain else "co.za")
+            masked_email = f"{first}***@*****.{tld}"
         metadata = subscription.get("metadata", {})
         tier = metadata.get("account_tier", SubscriptionTier.LITE)
-        
-        # Real production database update code would trigger here:
-        # await update_user_tier(customer_email, tier)
+        event_digest = hashlib.sha256(f"{payload.id}:{raw_email}".encode("utf-8")).hexdigest()[:16]
+        print(f"[BILLING WEBHOOK] sha256:{event_digest} | {masked_email} | {ts}")
         return {
             "processed": True,
             "handler": "Stripe",
-            "email": customer_email,
+            "email": masked_email,
             "updated_tier": tier,
             "status": "active"
         }
         
     elif event_type == "payment.payfast.notify":
-        # Handle standard PayFast Instant Payment Notification (IPN)
-        merchant_id = event_data.get("merchant_id")
+        merchant_id = str(event_data.get("merchant_id") or "")
+        masked_merchant = f"****{merchant_id[-4:]}" if len(merchant_id) >= 4 else "••••••••"
         payment_status = event_data.get("payment_status")
-        custom_str = event_data.get("custom_str") # Holds the user_id/tier metadata
+        custom_str = str(event_data.get("custom_str") or "")
+        meta_digest = hashlib.sha256(custom_str.encode("utf-8")).hexdigest()[:16]
+        print(f"[PAYFAST IPN] sha256:{meta_digest} | {masked_merchant} | {ts}")
         
         return {
             "processed": True,
             "handler": "PayFast IPN",
+            "merchant_id": masked_merchant,
             "status": payment_status,
-            "meta_payload": custom_str
+            "meta_digest": f"sha256:{meta_digest}"
         }
         
     return {"processed": True, "message": "Ignored unhandled webhook action type."}

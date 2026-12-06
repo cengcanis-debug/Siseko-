@@ -1,4 +1,5 @@
 import { RoleType, AppSession, RolePermissions, TeamMember, BusinessEntityWorkspace } from '../types';
+import { maskName, maskEmail, formatSafeLog, sanitizeForStorage } from '../../lib/poipaMask';
 
 /**
  * Generates a cryptographically secure hex string of given byte length.
@@ -218,9 +219,9 @@ export function createSession(params: {
     token,
     role: params.role,
     userId: params.userId || `usr-${params.role.toLowerCase()}`,
-    userName: params.userName || 'V Zenzile',
-    userEmail: params.userEmail || 'vzenzile@ilithafintech.co.za',
-    ipAddress: params.ipAddress || `197.185.${Math.floor(Math.random() * 254)}.${Math.floor(Math.random() * 254)}`,
+    userName: maskName(params.userName || 'V. Zenzile'),
+    userEmail: maskEmail(params.userEmail || 'v***@*****.co.za'),
+    ipAddress: '0.0.0.0 (Masked)',
     createdAt: now.toISOString(),
     expiresAt: expiresAt.toISOString(),
     lastActiveAt: now.toISOString(),
@@ -291,10 +292,17 @@ const SESSION_STORAGE_KEY = 'sa_tax_app_session_v1';
 export function persistSession(session: AppSession): void {
   try {
     if (typeof window !== 'undefined' && window.sessionStorage) {
-      window.sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
+      const safeSession: AppSession = {
+        ...sanitizeForStorage(session),
+        token: session.token,
+        userName: maskName(session.userName),
+        userEmail: maskEmail(session.userEmail),
+        ipAddress: '0.0.0.0 (Masked)',
+      };
+      window.sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(safeSession));
     }
   } catch (err) {
-    console.warn('Unable to persist session to sessionStorage:', err);
+    console.warn(formatSafeLog('SESSION_PERSIST_ERR', err instanceof Error ? err.message : 'persist error').formatted);
   }
 }
 
@@ -310,7 +318,7 @@ export function retrievePersistedSession(): AppSession | null {
       }
     }
   } catch (err) {
-    console.warn('Unable to read persisted session:', err);
+    console.warn(formatSafeLog('SESSION_READ_ERR', err instanceof Error ? err.message : 'read error').formatted);
   }
   return null;
 }

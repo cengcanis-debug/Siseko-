@@ -2,6 +2,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { IUserRepository, User } from '../types/user';
 import { userRepository } from '../services/userRepositoryFactory';
+import { formatSafeLog, redactPiiInText } from '../lib/poipaMask';
 
 export function useUser(userId: string, repository: IUserRepository = userRepository) {
   const [user, setUser] = useState<User | null>(null);
@@ -29,9 +30,10 @@ export function useUser(userId: string, repository: IUserRepository = userReposi
         setUser(fetched);
       }
     } catch (err: any) {
-      console.error(err);
+      const safeErr = formatSafeLog('USER_FETCH_ERR', err?.message || 'load error');
+      console.error(safeErr.formatted);
       if (!isCancelled?.()) {
-        setError(err?.message || 'Failed to load user');
+        setError(redactPiiInText(err?.message || 'Failed to load user'));
       }
     } finally {
       if (!isCancelled?.()) {

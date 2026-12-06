@@ -4,8 +4,10 @@
  * Tax Administration Act (Act 28 of 2011) §256
  */
 
+import { maskSarsTaxNumber } from '../../lib/poipaMask';
+
 export interface SarsTaxPinVerificationRequest {
-  taxpayerReferenceNumber: string; // 10-digit SARS Tax Reference Number (e.g. 9304318273)
+  taxpayerReferenceNumber: string; // 10-digit SARS Tax Reference Number (tokenized)
   taxPin: string; // 8-character or 10-character alphanumeric PIN issued by SARS (e.g. 9821A849X0)
   requestingEntity: {
     entityName: string;
@@ -109,7 +111,7 @@ export function verifySarsTaxPin(
     gatewayTransactionId: `SARS-TCS-${Math.floor(10000000 + Math.random() * 90000000)}`,
     taxpayerName: "KWA-ZULU CIVIL & STRUCTURAL ENGINEERING (PTY) LTD",
     tradingName: "KZ CIVIL TECH",
-    taxpayerReferenceNumber: request.taxpayerReferenceNumber,
+    taxpayerReferenceNumber: maskSarsTaxNumber(request.taxpayerReferenceNumber, false),
     taxPin: request.taxPin.toUpperCase(),
     pinStatus,
     overallComplianceStatus: isDemoCompliant ? 'COMPLIANT' : 'NON_COMPLIANT',

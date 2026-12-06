@@ -2,6 +2,7 @@
 import { IUserRepository } from '../types/user';
 import { MockUserRepository } from './mockUserRepository';
 import { ApiUserRepository } from './apiUserRepository';
+import { formatSafeLog } from '../lib/poipaMask';
 
 function readEnvVar(key: 'VITE_DATA_SOURCE' | 'VITE_SANDBOX_API_URL'): string | undefined {
   const metaEnv = (import.meta as { env?: Record<string, string | undefined> }).env;
@@ -27,13 +28,13 @@ export class UserRepositoryFactory {
     const sandboxApiUrl = options?.sandboxApiUrl ?? defaultSandboxApiUrl;
 
     if (dataSource === 'api') {
-      console.info('🔌 Connected to Sandbox API:', sandboxApiUrl);
+      console.info(formatSafeLog('USER_REPO_INIT', sandboxApiUrl, 'API adapter').formatted);
       return new ApiUserRepository(sandboxApiUrl, {
         getHeaders: options?.getHeaders
       });
     }
 
-    console.info('🧪 Connected to Local Mock Data Adapter');
+    console.info(formatSafeLog('USER_REPO_INIT', 'local-mock', 'Mock adapter').formatted);
     return new MockUserRepository();
   }
 }

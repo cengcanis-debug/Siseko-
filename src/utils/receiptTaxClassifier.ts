@@ -109,6 +109,7 @@ export interface ClassifierOptions {
 }
 
 const VALID_SA_VAT_REGEX = /^4\d{9}$/;
+const TOKENIZED_SA_VAT_REGEX = /^VAT-TOK-[A-Z0-9]{4,}$/i;
 
 function round2(n: number): number {
   return Math.round((Number(n) || 0) * 100) / 100;
@@ -116,6 +117,12 @@ function round2(n: number): number {
 
 function normalizeVatNumber(raw?: string): string {
   return String(raw || '').replace(/\D/g, '');
+}
+
+function isValidSaVatOrToken(raw?: string): boolean {
+  const trimmed = String(raw || '').trim();
+  if (TOKENIZED_SA_VAT_REGEX.test(trimmed)) return true;
+  return VALID_SA_VAT_REGEX.test(normalizeVatNumber(trimmed));
 }
 
 function containsAny(haystack: string, keywords: string[]): boolean {
@@ -145,7 +152,7 @@ export function classifyReceiptSouthAfricanTaxLaw(
 
   const totalAmount = round2(input.totalAmount);
   const cleanSupplierVat = normalizeVatNumber(input.vatNumber);
-  const isValidSupplierVatNumber = VALID_SA_VAT_REGEX.test(cleanSupplierVat);
+  const isValidSupplierVatNumber = isValidSaVatOrToken(input.vatNumber);
 
   const combinedText = [
     input.supplierName || '',
@@ -402,7 +409,7 @@ export function classifyReceiptSouthAfricanTaxLaw(
   const buyerVatClean = normalizeVatNumber(input.buyerVatNumber);
   const hasBuyerCompany = Boolean(input.buyerCompanyName && input.buyerCompanyName.trim().length >= 2);
   const hasBuyerAddress = Boolean(input.buyerAddress && input.buyerAddress.trim().length >= 4);
-  const hasBuyerVat = VALID_SA_VAT_REGEX.test(buyerVatClean);
+  const hasBuyerVat = isValidSaVatOrToken(input.buyerVatNumber) || VALID_SA_VAT_REGEX.test(buyerVatClean);
 
   const hasFullTaxInvoiceFields =
     invoiceTier !== 'FULL_TAX_INVOICE_REQUIRED' ||
@@ -896,9 +903,9 @@ export function parseRawReceiptText(rawText: string): ReceiptOcrExtractionInput 
     .filter(l => !/\b(?:buyer|customer|recipient)\b/i.test(l))
     .join('\n');
   const vatMatch =
-    nonBuyerLines.match(/\bvat\s*(?:reg(?:istration)?\s*(?:no\.?|number)?|no\.?|number|#)?[:\s]*?(4\d{9})\b/i) ||
-    nonBuyerLines.match(/\b(4\d{9})\b/);
-  const cipcMatch = rawText.match(/\b(\d{4}\/\d{6}\/\d{2})\b/);
+    nonBuyerLines.match(/\bvat\s*(?:reg(?:istration)?\s*(?:no\.?|number)?|no\.?|number|#)?[:\s]*?(VAT-TOK-[A-Z0-9]{4,}|4\d{9})\b/i) ||
+    nonBuyerLines.match(/\b(VAT-TOK-[A-Z0-9]{4,}|4\d{9})\b/i);
+  const cipcMatch = rawText.match(/\b(CIPC-TOK-\d{2}|\d{4}\/\d{6}\/\d{2})\b/i);
   const invMatch = rawText.match(/\b(?:tax\s+invoice|invoice|inv|doc(?:ument)?|receipt)\s*(?:no\.?|number|#)?[:\s#]+([A-Z0-9-]{3,20})\b/i);
   const dateMatch =
     rawText.match(/\b(20\d{2}[-/]\d{2}[-/]\d{2})\b/) ||
@@ -910,7 +917,7 @@ export function parseRawReceiptText(rawText: string): ReceiptOcrExtractionInput 
 
   const vatAmtMatch = rawText.match(/(?:vat\s*(?:\(15%\)|15%|amount)?|tax)[:\s]*R?\s*([\d,\s]+\.\d{2})/i);
   const buyerMatch = rawText.match(/(?:bill\s*to|buyer|customer|recipient)[:\s]*([^\n]+)/i);
-  const buyerVatMatch = rawText.match(/(?:buyer|customer|recipient)\s*vat[:\s]*(4\d{9})/i);
+  const buyerVatMatch = rawText.match(/(?:buyer|customer|recipient)\s*vat[:\s]*(VAT-TOK-[A-Z0-9]{4,}|4\d{9})/i);
   const buyerAddrMatch = rawText.match(/(?:buyer|customer|delivery)?\s*address[:\s]*([^\n]+)/i);
 
   const parseNum = (s?: string) => (s ? Number(s.replace(/[\s,]/g, '')) : undefined);

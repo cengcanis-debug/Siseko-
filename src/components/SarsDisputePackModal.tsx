@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { EntityProfile } from '../types';
 import { downloadBlobFile } from '../utils/systemBridge';
-import { maskCompanyTaxRef } from '../utils/popiaMasking';
+import { maskSarsTaxNumber, maskName, redactPiiInText } from '../lib/poipaMask';
 import {
   SANDBOX_SIMULATION_BADGE,
   SANDBOX_DRAFT_DISCLAIMER,
@@ -66,7 +66,7 @@ export const SarsDisputePackModal: React.FC<SarsDisputePackModalProps> = ({
   if (!isOpen) return null;
 
   const isSandbox = isSandboxEnvironment();
-  const maskedTaxRef = maskCompanyTaxRef(profile.sarsTaxNumber || profile.taxNumber || '9304318273', isSandbox);
+  const maskedTaxRef = maskSarsTaxNumber(profile.sarsTaxNumber || profile.taxNumber, false);
 
   const handleCopyText = () => {
     const textToCopy = `${SANDBOX_SIMULATION_BADGE}
@@ -90,7 +90,7 @@ The expenditure was incurred in the production of income and not of a capital na
 Simulated deadline window check: 80-Business-Day window (${daysRemaining} business days remaining) in terms of Section 104 of the Tax Administration Act 28 of 2011.
 ${SANDBOX_SYSTEM_SIM_DISCLAIMER}`;
 
-    navigator.clipboard.writeText(textToCopy);
+    navigator.clipboard.writeText(redactPiiInText(textToCopy));
     setCopied(true);
     setTimeout(() => setCopied(false), 3000);
     showBanner('📋 Draft Rule 7 Legal Grounds copied to clipboard!');
@@ -109,7 +109,7 @@ ${SANDBOX_SYSTEM_SIM_DISCLAIMER}`;
       'SIMULATED / DRAFT - NOT LODGED WITH SARS',
       `OBJECTION REFERENCE: ${submissionRef}`,
       `DATE GENERATED: ${timestamp.substring(0, 10)}`,
-      `TAXPAYER LEGAL ENTITY: ${profile.name || profile.companyName || 'Ilitha Fintech Operations (Pty) Ltd'}`,
+      `TAXPAYER LEGAL ENTITY: ${maskName(profile.name || profile.companyName || 'Sandton Entity')}`,
       `SARS TAX REFERENCE NUMBER: ${maskedTaxRef}`,
       `ASSESSMENT NOTICE NUMBER: ${assessmentNoticeNo} (SIMULATED)`,
       '=========================================================================',
@@ -147,7 +147,7 @@ ${SANDBOX_SYSTEM_SIM_DISCLAIMER}`;
 
     downloadBlobFile(
       `SANDBOX_ONLY_ADR1_Notice_Of_Objection_${submissionRef}.txt`,
-      content,
+      redactPiiInText(content),
       'text/plain;charset=utf-8;'
     );
 
@@ -247,7 +247,7 @@ ${SANDBOX_SYSTEM_SIM_DISCLAIMER}`;
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 font-mono text-[11px]">
                 <div className="p-3 bg-white/5 border border-white/5 rounded-xl space-y-1">
                   <span className="text-[9.5px] uppercase text-white/40 block font-sans font-bold">Taxpayer Particulars</span>
-                  <div className="flex justify-between"><span className="text-white/60 font-sans">Entity Name:</span> <strong className="text-white">{profile.name}</strong></div>
+                  <div className="flex justify-between"><span className="text-white/60 font-sans">Entity Name:</span> <strong className="text-white">{maskName(profile.name || profile.companyName)}</strong></div>
                   <div className="flex justify-between"><span className="text-white/60 font-sans">Income Tax No:</span> <strong className="text-cyan-300">{maskedTaxRef}</strong></div>
                   <div className="flex justify-between"><span className="text-white/60 font-sans">Tax Year:</span> <strong className="text-white">2026 Assessment Cycle</strong></div>
                 </div>

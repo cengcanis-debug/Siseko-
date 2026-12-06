@@ -8,6 +8,62 @@ import {
 } from '../types';
 import { TaxRulesConfig } from './taxCalculations';
 
+export interface PreAuditDefenseMetrics {
+  score: number;
+  label: 'DEFENSIBLE & COMPLIANT' | 'AT RISK' | 'SCORE NOT CALCULATED';
+  canCommitToLedger: boolean;
+  warningMessage: string | null;
+}
+
+/**
+ * Calculates the Pre-Audit Defense Score and status label:
+ * - If Total Worst-Case Exposure = R0 (and score is calculated): Score = 100/100, label = DEFENSIBLE & COMPLIANT
+ * - If Exposure > R0: Score = 100 - (Exposure / Taxable Income * 100), capped at 0, label = AT RISK
+ * - If Score = 0 and Exposure = R0: blocks ledger commit with "Score not calculated — cannot commit"
+ */
+export function calculatePreAuditDefenseMetrics(
+  exposureZAR: number,
+  taxableIncomeZAR: number,
+  explicitScore?: number
+): PreAuditDefenseMetrics {
+  const safeExposure = Number.isFinite(exposureZAR) ? Math.max(0, exposureZAR) : 0;
+  const safeTaxableIncome = Number.isFinite(taxableIncomeZAR) ? taxableIncomeZAR : 0;
+
+  if (safeExposure === 0 && (explicitScore === 0 || !Number.isFinite(exposureZAR))) {
+    return {
+      score: 0,
+      label: 'SCORE NOT CALCULATED',
+      canCommitToLedger: false,
+      warningMessage: 'Score not calculated — cannot commit'
+    };
+  }
+
+  if (safeExposure === 0) {
+    return {
+      score: 100,
+      label: 'DEFENSIBLE & COMPLIANT',
+      canCommitToLedger: true,
+      warningMessage: null
+    };
+  }
+
+  let computed = 0;
+  if (safeTaxableIncome > 0) {
+    const raw = 100 - (safeExposure / safeTaxableIncome) * 100;
+    const rounded = Math.round(raw * 10) / 10;
+    computed = Math.max(0, Math.min(99.9, rounded));
+  } else {
+    computed = 0;
+  }
+
+  return {
+    score: computed,
+    label: 'AT RISK',
+    canCommitToLedger: true,
+    warningMessage: null
+  };
+}
+
 export interface LedgerAuditSummary {
   totalAuditedTransactions: number;
   totalClaimedDeductionsZAR: number;
@@ -370,10 +426,16 @@ export function auditTransaction(
     preventativeRecommendations.push('Transaction satisfies Section 11(a) General Deduction Formula. Retain invoice in vault for 5-year statutory period.');
   }
 
+  const defenseMetrics = calculatePreAuditDefenseMetrics(
+    totalSarsExposure,
+    profile.sbcGrossIncome ?? 0
+  );
+
   return {
     transactionId: tx.id || `TX-PREAUDIT-${Date.now()}`,
     overallRisk,
     riskScore: Math.min(riskScore, 100),
+    defenseScore: defenseMetrics.score,
     auditedAt: new Date().toISOString(),
     sourceCodeAffected: sourceCode,
     claimedDeductionAmountZAR: claimedDeduction,

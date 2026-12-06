@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'http';
 import app from '../server';
+import { redactPiiInText } from '../lib/poipaMask';
 
 function normalizeVercelApiUrl(req: IncomingMessage): void {
   const rawUrl = req.url || '/api';
@@ -32,7 +33,7 @@ export default function handler(req: IncomingMessage, res: ServerResponse) {
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       res.end(JSON.stringify({
         success: false,
-        error: err?.message || 'ZAtax backend serverless execution error',
+        error: redactPiiInText(err?.message) || 'ZAtax backend serverless execution error',
         architectureFlow: 'Phone Browser -> ZAtax Backend -> Sandbox Mock Gateway',
         browserDirectSarsBlocked: true,
         timestamp: new Date().toISOString(),

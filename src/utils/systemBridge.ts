@@ -15,6 +15,7 @@ import {
   isSandboxEnvironment
 } from './envConfig';
 import { maskCompanyTaxRef, redactSandboxTextIdentifiers } from './popiaMasking';
+import { formatSafeLog } from '../lib/poipaMask';
 
 export interface SystemEventPayload {
   sourceModule: string;
@@ -59,7 +60,8 @@ class SystemEventBus {
         try {
           listener(payload);
         } catch (err) {
-          console.error(`[SystemBus Error in ${topic}]:`, err);
+          const safeLog = formatSafeLog('SYSTEM_BUS_ERROR', `${topic}: ${err instanceof Error ? err.message : 'listener error'}`);
+          console.error(safeLog.formatted);
         }
       });
     }
@@ -71,7 +73,8 @@ class SystemEventBus {
         try {
           listener(payload);
         } catch (err) {
-          console.error('[SystemBus Wildcard Error]:', err);
+          const safeLog = formatSafeLog('SYSTEM_BUS_WILDCARD_ERR', err instanceof Error ? err.message : 'listener error');
+          console.error(safeLog.formatted);
         }
       });
     }

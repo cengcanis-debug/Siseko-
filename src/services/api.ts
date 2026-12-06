@@ -1,5 +1,6 @@
 import { UserTaxProfile, TaxTransaction, InvoiceRecord } from '../types';
 import { ReceiptOcrExtractionInput } from '../utils/receiptTaxClassifier';
+import { formatSafeLog } from '../lib/poipaMask';
 
 export async function scanInvoiceOCR(
   imageBase64: string,
@@ -137,7 +138,8 @@ export async function evaluateRestructuringService(params: {
     if (!res.ok) throw new Error('API error');
     return await res.json();
   } catch (err) {
-    console.warn("Backend restructuring service offline, triggering offline rule calculation fallback");
+    const safeLog = formatSafeLog('RESTRUCTURING_FALLBACK', err instanceof Error ? err.message : 'offline fallback');
+    console.warn(safeLog.formatted);
     
     // Offline local fallback calculations to ensure perfect UX
     let result: any = {};

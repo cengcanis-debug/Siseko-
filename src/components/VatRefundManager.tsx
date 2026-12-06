@@ -43,7 +43,7 @@ import {
   SANDBOX_EXPORT_FOOTER,
   isSandboxEnvironment
 } from '../utils/envConfig';
-import { maskVatNumber, maskCipcNumber, maskCompanyTaxRef } from '../utils/popiaMasking';
+import { maskVatNumber, maskCipcNumber, maskSarsTaxNumber, maskBank, maskName, redactPiiInText } from '../lib/poipaMask';
 
 interface VatRefundManagerProps {
   profile: UserTaxProfile;
@@ -61,7 +61,7 @@ export const VatRefundManager: React.FC<VatRefundManagerProps> = ({
   currentUserRole,
   netVatPosition = -88400, // Default to a simulated refund if not set
   activeTaxPeriod = '2026/02 - Category B (Bimonthly: Jan-Feb)',
-  vatRegistrationNumber = profile.vatNumber || '4910284910',
+  vatRegistrationNumber = profile.vatNumber || 'VAT-TOK-4910',
   onNavigateToLodgement,
   showBanner = (_msg?: string) => {},
   addAuditLog = (_action?: string, _details?: string, _severity?: 'info' | 'warn' | 'crit') => {}
@@ -90,8 +90,8 @@ export const VatRefundManager: React.FC<VatRefundManagerProps> = ({
   const [isCopied, setIsCopied] = useState<boolean>(false);
 
   // Section 190 & 191 Banking and Set-off Details
-  const [bankName, setBankName] = useState<string>('First National Bank (FNB)');
-  const [bankAccountMasked, setBankAccountMasked] = useState<string>('•••• •••• 4821');
+  const [bankName, setBankName] = useState<string>('Capitec Bank (****5013)');
+  const [bankAccountMasked, setBankAccountMasked] = useState<string>('****5013');
   const [bankVerified, setBankVerified] = useState<boolean>(true);
   const [incomeTaxDebtSetOff, setIncomeTaxDebtSetOff] = useState<number>(0);
   const [payeDebtSetOff, setPayeDebtSetOff] = useState<number>(0);
@@ -102,8 +102,8 @@ export const VatRefundManager: React.FC<VatRefundManagerProps> = ({
       id: 'ref-claim-2026-02',
       claimRef: 'SARS-REF-2026-02B-7819',
       taxPeriod: '2026/02 - Category B (Bimonthly: Jan-Feb)',
-      vatRegistrationNumber: vatRegistrationNumber,
-      vendorName: profile.name,
+      vatRegistrationNumber: maskVatNumber(vatRegistrationNumber, false),
+      vendorName: 'Registered VAT Vendor',
       refundAmountZAR: 134850,
       lodgedDate: '2026-01-28',
       statutoryDeadlineDate: '2026-02-26',
@@ -111,8 +111,8 @@ export const VatRefundManager: React.FC<VatRefundManagerProps> = ({
       status: 'UNDER_SARS_AUDIT',
       sarsAuditCaseNo: 'AUD-VAT-2026-9921',
       bankDetailsVerified: true,
-      bankName: 'First National Bank',
-      bankAccountMasked: '•••• •••• 4821',
+      bankName: 'Capitec Bank',
+      bankAccountMasked: '****5013',
       taa191SetOffAmountZAR: 0,
       netPayoutAmountZAR: 134850,
       delayedDays: 5,
@@ -125,16 +125,16 @@ export const VatRefundManager: React.FC<VatRefundManagerProps> = ({
       id: 'ref-claim-2025-10',
       claimRef: 'SARS-REF-2025-10B-4412',
       taxPeriod: '2025/10 - Category B (Bimonthly: Sep-Oct)',
-      vatRegistrationNumber: vatRegistrationNumber,
-      vendorName: profile.name,
+      vatRegistrationNumber: maskVatNumber(vatRegistrationNumber, false),
+      vendorName: 'Registered VAT Vendor',
       refundAmountZAR: 52400,
       lodgedDate: '2025-11-25',
       statutoryDeadlineDate: '2025-12-24',
       businessDaysElapsed: 21,
       status: 'PAID_TO_BANK',
       bankDetailsVerified: true,
-      bankName: 'First National Bank',
-      bankAccountMasked: '•••• •••• 4821',
+      bankName: 'Capitec Bank',
+      bankAccountMasked: '****5013',
       taa191SetOffAmountZAR: 0,
       netPayoutAmountZAR: 52400,
       delayedDays: 0,
@@ -147,16 +147,16 @@ export const VatRefundManager: React.FC<VatRefundManagerProps> = ({
       id: 'ref-claim-2025-06',
       claimRef: 'SARS-REF-2025-06B-1193',
       taxPeriod: '2025/06 - Category B (Bimonthly: May-Jun)',
-      vatRegistrationNumber: vatRegistrationNumber,
-      vendorName: profile.name,
+      vatRegistrationNumber: maskVatNumber(vatRegistrationNumber, false),
+      vendorName: 'Registered VAT Vendor',
       refundAmountZAR: 96300,
       lodgedDate: '2025-07-25',
       statutoryDeadlineDate: '2025-08-25',
       businessDaysElapsed: 28,
       status: 'PAID_TO_BANK',
       bankDetailsVerified: true,
-      bankName: 'First National Bank',
-      bankAccountMasked: '•••• •••• 4821',
+      bankName: 'Capitec Bank',
+      bankAccountMasked: '****5013',
       taa191SetOffAmountZAR: 7500, // Small administrative set-off
       netPayoutAmountZAR: 88800,
       delayedDays: 7,
@@ -172,7 +172,7 @@ export const VatRefundManager: React.FC<VatRefundManagerProps> = ({
     {
       invoiceNumber: 'INV-2026-8801',
       supplierName: 'VoltServe Clean Energy (Pty) Ltd',
-      supplierVatNumber: '4190284711',
+      supplierVatNumber: 'VAT-TOK-4711',
       date: '2026-01-14',
       description: 'Tier-1 Bifacial Solar PV Panels (120kWp) & Inverter Ingress',
       totalConsiderationZAR: 460000,
@@ -183,7 +183,7 @@ export const VatRefundManager: React.FC<VatRefundManagerProps> = ({
     {
       invoiceNumber: 'INV-2026-9042',
       supplierName: 'AfriTech Cloud Data Solutions',
-      supplierVatNumber: '4820194822',
+      supplierVatNumber: 'VAT-TOK-4822',
       date: '2026-01-20',
       description: 'Enterprise Dedicated Server Hardware & Disaster Recovery SAN',
       totalConsiderationZAR: 184000,
@@ -194,7 +194,7 @@ export const VatRefundManager: React.FC<VatRefundManagerProps> = ({
     {
       invoiceNumber: 'INV-2026-9215',
       supplierName: 'Industrial Heavy Machinery SA',
-      supplierVatNumber: '4019284755',
+      supplierVatNumber: 'VAT-TOK-4755',
       date: '2026-02-04',
       description: 'Automated Packaging Assembly Conveyor Module',
       totalConsiderationZAR: 92000,
@@ -205,7 +205,7 @@ export const VatRefundManager: React.FC<VatRefundManagerProps> = ({
     {
       invoiceNumber: 'INV-2026-9400',
       supplierName: 'Cape Logistics & Cold Chain Freight',
-      supplierVatNumber: '4481029384',
+      supplierVatNumber: 'VAT-TOK-9384',
       date: '2026-02-12',
       description: 'Refrigerated Intermodal Container Lease & Port Transit',
       totalConsiderationZAR: 46000,
@@ -306,11 +306,11 @@ export const VatRefundManager: React.FC<VatRefundManagerProps> = ({
       `TAX OFFICE:                   South African Revenue Service (SARS) Large Business / SME Center`,
       '',
       '1. VENDOR IDENTIFICATION & REGISTRATION PARTICULARS:',
-      `   Vendor Legal Name:         ${profile.name}`,
-      `   VAT Registration Number:   ${maskVatNumber(vatRegistrationNumber, isSandbox)}`,
-      `   CIPC Registration Number:  ${maskCipcNumber(profile.registrationNumber || '2026/707498/07', isSandbox)}`,
-      `   SARS Tax Reference:        ${maskCompanyTaxRef(profile.sarsTaxNumber || '9304318273', isSandbox)}`,
-      `   Designated Public Officer: V Zenzile (TAA §246 Draft)`,
+      '   Vendor Classification:     Registered VAT Vendor (Holder Redacted)',
+      `   VAT Registration Number:   ${maskVatNumber(vatRegistrationNumber, false)}`,
+      `   CIPC Registration Number:  ${maskCipcNumber(profile.registrationNumber, false)}`,
+      `   SARS Tax Reference:        ${maskSarsTaxNumber(profile.sarsTaxNumber, false)}`,
+      '   Designated Public Officer: On File (De-linked from Banking Section)',
       '',
       '2. STATUTORY REFUND CLAIM PARTICULARS:',
       `   VAT Tax Period:            ${taxPeriod}`,
@@ -327,7 +327,7 @@ export const VatRefundManager: React.FC<VatRefundManagerProps> = ({
       '',
       '4. SECTION 190 TAA BANKING CHECK (SIMULATED):',
       `   Designated Bank:           ${bankName}`,
-      `   Masked Account Number:     ${bankAccountMasked}`,
+      `   Masked Account Number:     ${maskBank(bankAccountMasked, false)}`,
       '   Status:                    Simulated Bank Account Check (Requires Practitioner Review)',
       '',
       '5. DRAFT LEGAL GROUNDS (NOT FILED):',
@@ -341,7 +341,7 @@ export const VatRefundManager: React.FC<VatRefundManagerProps> = ({
       '===================================================================================='
     ].join('\n');
 
-    downloadBlobFile(`${isSandbox ? 'SANDBOX_ONLY_' : ''}VAT_Refund_Demand_Draft_${ref}.txt`, content, 'text/plain;charset=utf-8;');
+    downloadBlobFile(`${isSandbox ? 'SANDBOX_ONLY_' : ''}VAT_Refund_Demand_Draft_${ref}.txt`, redactPiiInText(content), 'text/plain;charset=utf-8;');
     addAuditLog?.('VAT_REFUND_DEMAND_LETTER_DOWNLOADED', `Generated simulated Section 44/45 demand draft for ${formatZAR(refundAmount)} (${ref}).`, 'info');
     showBanner?.(`📥 Downloaded Simulated VAT Refund Demand Draft (${ref})!`);
   };
@@ -354,7 +354,7 @@ export const VatRefundManager: React.FC<VatRefundManagerProps> = ({
       '# ================================================================================',
       '# REPUBLIC OF SOUTH AFRICA • VAT201 REFUND SUBSTANTIATION SCHEDULE (SIMULATED)',
       '# SECTION 20(4) TAX INVOICE DOSSIER DRAFT',
-      `# VENDOR: ${profile.name} [VAT: ${maskVatNumber(vatRegistrationNumber, isSandbox)}]`,
+      `# VENDOR: ${maskName(profile.name)} [VAT: ${maskVatNumber(vatRegistrationNumber, false)}]`,
       `# TAX PERIOD: ${taxPeriod}`,
       `# TOTAL REFUND CLAIMED: ${formatZAR(refundAmount)}`,
       '# ================================================================================',
@@ -362,10 +362,10 @@ export const VatRefundManager: React.FC<VatRefundManagerProps> = ({
     ];
 
     const rows = refundSubstantiationInvoices.map((inv) => 
-      `"${inv.invoiceNumber}","${inv.supplierName}","${maskVatNumber(inv.supplierVatNumber, isSandbox)}","${inv.date}","${inv.description}",${inv.totalConsiderationZAR},${inv.vatInputClaimedZAR},"${inv.proofOfPaymentAttached ? 'YES' : 'NO'}","${inv.section20Compliance ? 'SIMULATED' : 'PENDING'}"`
+      `"${inv.invoiceNumber}","${inv.supplierName}","${maskVatNumber(inv.supplierVatNumber, false)}","${inv.date}","${inv.description}",${inv.totalConsiderationZAR},${inv.vatInputClaimedZAR},"${inv.proofOfPaymentAttached ? 'YES' : 'NO'}","${inv.section20Compliance ? 'SIMULATED' : 'PENDING'}"`
     );
 
-    const content = [...headers, ...rows, ...(isSandbox ? ['', `# ${SANDBOX_EXPORT_FOOTER}`] : [])].join('\n');
+    const content = redactPiiInText([...headers, ...rows, ...(isSandbox ? ['', `# ${SANDBOX_EXPORT_FOOTER}`] : [])].join('\n'));
     downloadBlobFile(`${isSandbox ? 'SANDBOX_ONLY_' : ''}VAT_Refund_Invoices_Schedule_${ref}.csv`, content, 'text/csv;charset=utf-8;');
     addAuditLog?.('VAT_REFUND_INVOICES_SCHEDULE_DOWNLOADED', `Downloaded simulated VAT refund substantiation schedule for ${taxPeriod}.`, 'info');
     showBanner?.('📥 Downloaded Simulated Section 20(4) Tax Invoice Substantiation Schedule!');
@@ -912,7 +912,7 @@ export const VatRefundManager: React.FC<VatRefundManagerProps> = ({
               <div className="flex justify-between items-start">
                 <div>
                   <span className="font-bold text-white block">{inv.supplierName}</span>
-                  <span className="text-[10px] font-mono text-white/50">VAT: {inv.supplierVatNumber} • Inv: {inv.invoiceNumber}</span>
+                  <span className="text-[10px] font-mono text-white/50">VAT: {maskVatNumber(inv.supplierVatNumber, false)} • Inv: {inv.invoiceNumber}</span>
                 </div>
                 <span className="text-[10px] font-mono bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded-full font-bold">
                   {formatZAR(inv.vatInputClaimedZAR)} VAT

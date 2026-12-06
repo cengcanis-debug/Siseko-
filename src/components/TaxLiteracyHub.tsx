@@ -35,6 +35,7 @@ import {
   Users
 } from 'lucide-react';
 import { formatZAR } from '../utils/taxCalculations';
+import { maskName } from '../lib/poipaMask';
 
 // ---------------------------------------------------------------------------
 // TYPES & DATA STRUCTURES
@@ -105,7 +106,7 @@ const ARTICLES: Article[] = [
     audiences: ['freelancer', 'small_business'],
     readTime: '6 min read',
     publishDate: 'June 2026',
-    author: { name: 'Devon Govender', role: 'Senior Tax Practitioner' },
+    author: { name: 'D. Govender', role: 'Senior Tax Practitioner' },
     summary: 'Provisional tax is not a separate tax, but a payment system that ensures you pay tax on your earning cycle instead of in one single lump sum. Learn how to estimate your income, compile form IRP6, and submit on time.',
     content: [
       'For many freelancers and small business owners in South Africa, provisional tax is one of the most misunderstood aspects of tax compliance. It is crucial to understand that provisional tax is not a "new" or separate tax. Rather, it is an advance payment method introduced by the South African Revenue Service (SARS) to prevent tax liabilities from accumulating into unaffordable lump sums at the end of the tax year.',
@@ -131,7 +132,7 @@ const ARTICLES: Article[] = [
     audiences: ['freelancer', 'small_business'],
     readTime: '8 min read',
     publishDate: 'May 2026',
-    author: { name: 'Thandeka Mthembu', role: 'Chartered Accountant (SA)' },
+    author: { name: 'T. Mthembu', role: 'Chartered Accountant (SA)' },
     summary: 'What expenses can you legally write off against your business profits? Learn the statutory boundaries of the general deduction formula and the strict "production of income" test.',
     content: [
       'In South African tax law, the core engine of tax planning lies in Section 11(a) of the Income Tax Act, widely known as the General Deduction Formula. If you run a small business, a sole proprietorship, or a freelancing agency, understanding this provision is the single most effective way to optimize your tax bill legally.',
@@ -157,7 +158,7 @@ const ARTICLES: Article[] = [
     audiences: ['individual', 'freelancer', 'small_business'],
     readTime: '5 min read',
     publishDate: 'April 2026',
-    author: { name: 'Sipho Ndlovu', role: 'Tax Compliance Specialist' },
+    author: { name: 'S. Ndlovu', role: 'Tax Compliance Specialist' },
     summary: 'When you sell an asset (like property, shares, or crypto), you may trigger Capital Gains Tax. Explore inclusion rates, primary residence exclusions, and annual tax-free brackets.',
     content: [
       'Capital Gains Tax (CGT) was introduced to South Africa in October 2001. It is not a standalone tax, but a component of regular Income Tax. When you "dispose" of an asset for a value greater than its original "base cost", you generate a capital gain. A portion of this capital gain is added to your regular taxable income and taxed at your marginal rate.',
@@ -183,7 +184,7 @@ const ARTICLES: Article[] = [
     audiences: ['small_business'],
     readTime: '7 min read',
     publishDate: 'March 2026',
-    author: { name: 'Melissa Coetzee', role: 'Indirect Tax Director' },
+    author: { name: 'M. Coetzee', role: 'Indirect Tax Director' },
     summary: 'Operating a VAT-registered enterprise in South Africa requires strict adherence to tax invoice requirements. Understand the R1 million threshold and rules for claimable Input VAT.',
     content: [
       'Value Added Tax (VAT) is South Africa’s primary indirect consumption tax, currently levied at a standard rate of 15% on most goods and services. For growing companies, navigating VAT is a critical operational requirement that directly impacts cash flows and pricing strategies.',
@@ -209,7 +210,7 @@ const ARTICLES: Article[] = [
     audiences: ['small_business', 'freelancer'],
     readTime: '9 min read',
     publishDate: 'June 2026',
-    author: { name: 'Melissa Coetzee', role: 'Indirect Tax Director' },
+    author: { name: 'M. Coetzee', role: 'Indirect Tax Director' },
     summary: 'A deep-dive tutorial into VAT 201 returns: Output tax liabilities, input tax recovery limits, exempt supplies vs zero-rated transactions, and key audit protocols.',
     content: [
       'For registered VAT vendors in South Africa, submitting the VAT 201 return is a recurring statutory obligation that dictates operational liquidity. The VAT 201 is used to declare and reconcile Output Tax (VAT collected on standard-rate sales) against Input Tax (VAT paid on business expenditures). The final liability or refund is simply the net difference between these two categories.',
@@ -235,7 +236,7 @@ const ARTICLES: Article[] = [
     audiences: ['small_business'],
     readTime: '8 min read',
     publishDate: 'June 2026',
-    author: { name: 'Thandeka Mthembu', role: 'Chartered Accountant (SA)' },
+    author: { name: 'T. Mthembu', role: 'Chartered Accountant (SA)' },
     summary: 'As an employer, you hold a fiduciary responsibility to withhold employee taxes and pay them over to SARS. Learn the statutory mechanics of PAYE, UIF, and SDL calculations on form EMP 201.',
     content: [
       'Operating as a compliant enterprise in South Africa means managing staff payroll and navigating the monthly EMP 201 return. The EMP 201 is a joint declaration where employers calculate and report three distinct statutory employee taxes: Pay-As-You-Earn (PAYE), the Unemployment Insurance Fund (UIF), and the Skills Development Levy (SDL).',
@@ -261,7 +262,7 @@ const ARTICLES: Article[] = [
     audiences: ['individual', 'freelancer'],
     readTime: '10 min read',
     publishDate: 'June 2026',
-    author: { name: 'Thabo Ndlovu', role: 'International Tax Consultant' },
+    author: { name: 'T. Ndlovu', role: 'International Tax Consultant' },
     summary: 'An in-depth guide on the South African tax residency rules, Section 10(1)(o)(ii) exemption criteria, employer withholding obligations, split IRP5 codes, and the documentation required to pass SARS expat audits.',
     content: [
       'As globalization deepens, many South African taxpayers render employment services abroad while remaining South African tax residents. This status exposes their global earnings to SARS tax collections. However, Section 10(1)(o)(ii) of the Income Tax Act provides critical relief, allowing residents to exclude up to R1,250,000 of foreign-earned remuneration per tax year from local taxation.',
@@ -333,7 +334,7 @@ const VIDEO_LESSONS: VideoLesson[] = [
     category: 'provisional',
     audiences: ['freelancer', 'small_business'],
     duration: '15:20',
-    instructor: 'Devon Govender (Tax Director)',
+    instructor: 'D. Govender (Tax Director)',
     slides: [
       { time: 0, title: 'Introduction to Provisional Tax', points: ['Provisional Tax is NOT an extra tax', 'It is an advance payment system', 'Avoids a heavy cash-flow surprise at year-end'] },
       { time: 10, title: 'Who Must File IRP6 Returns?', points: ['Sole proprietors, freelancers, and small businesses', 'Anyone receiving interest or rental income > R30,000', 'Companies automatically qualify'] },
@@ -358,7 +359,7 @@ const VIDEO_LESSONS: VideoLesson[] = [
     category: 'deductions',
     audiences: ['freelancer', 'small_business'],
     duration: '12:45',
-    instructor: 'Thandeka Mthembu (CA)',
+    instructor: 'T. Mthembu (CA)',
     slides: [
       { time: 0, title: 'The General Deduction Formula', points: ['Governed strictly by Section 11(a) of Income Tax Act', 'Requires four critical tests to be met', 'Deductions must support active trade'] },
       { time: 8, title: 'The Production of Income Test', points: ['Causal connection between expenditure and income generation', 'Must not be capital in nature (capital relies on allowances)', 'Must be actually incurred (legal obligation exists)'] },
@@ -657,12 +658,12 @@ export const TaxLiteracyHub: React.FC<{
 
     // Dynamic Leaderboard list
     const leaderboardRaw = [
-      { name: "Melissa Coetzee (Indirect Tax SME)", xp: 4200, level: "SME Tax Legend", isUser: false },
-      { name: "Sipho Ndlovu (Sole Proprietor)", xp: 3550, level: "Audit-Proof Gladiator", isUser: false },
-      { name: `${activeProfileName} (YOU)`, xp: totalXP, level: currentLevel, isUser: true },
-      { name: "Thandeka Mthembu (CA Partner)", xp: 2450, level: "Compliance Scholar", isUser: false },
-      { name: "Amina Desai (Agri Solar SME)", xp: 1800, level: "Compliance Scholar", isUser: false },
-      { name: "Devon Govender (Retail Sole Prop)", xp: 1200, level: "Compliance Scholar", isUser: false }
+      { name: `${maskName('M. Coetzee')} (Indirect Tax SME)`, xp: 4200, level: "SME Tax Legend", isUser: false },
+      { name: `${maskName('S. Ndlovu')} (Sole Proprietor)`, xp: 3550, level: "Audit-Proof Gladiator", isUser: false },
+      { name: `${maskName(activeProfileName)} (YOU)`, xp: totalXP, level: currentLevel, isUser: true },
+      { name: `${maskName('T. Mthembu')} (CA Partner)`, xp: 2450, level: "Compliance Scholar", isUser: false },
+      { name: `${maskName('A. Desai')} (Agri Solar SME)`, xp: 1800, level: "Compliance Scholar", isUser: false },
+      { name: `${maskName('D. Govender')} (Retail Sole Prop)`, xp: 1200, level: "Compliance Scholar", isUser: false }
     ];
 
     const sortedLeaderboard = [...leaderboardRaw].sort((a, b) => b.xp - a.xp);
@@ -998,7 +999,7 @@ export const TaxLiteracyHub: React.FC<{
           
           <div className="bg-emerald-500/10 border border-emerald-500/20 px-3.5 py-2 rounded-xl text-center min-w-[120px]">
             <span className="text-[9px] text-emerald-300 block uppercase font-mono tracking-wider">Lector Profile</span>
-            <span className="text-xs font-bold text-white font-mono">{activeProfileName}</span>
+            <span className="text-xs font-bold text-white font-mono">{maskName(activeProfileName)}</span>
           </div>
         </div>
       </div>
@@ -1224,7 +1225,7 @@ export const TaxLiteracyHub: React.FC<{
                       </p>
 
                       <div className="flex items-center justify-between text-[10px] text-white/40 pt-1">
-                        <span>By: <strong>{activeArticle.author.name}</strong> • <em>{activeArticle.author.role}</em></span>
+                        <span>By: <strong>{maskName(activeArticle.author.name)}</strong> • <em>{activeArticle.author.role}</em></span>
                         <span className="font-mono">{activeArticle.readTime}</span>
                       </div>
                     </div>
@@ -1342,7 +1343,7 @@ export const TaxLiteracyHub: React.FC<{
                         </div>
 
                         <div className="text-[9px] text-white/40 font-mono">
-                          Instructor: <strong>{vid.instructor}</strong>
+                          Instructor: <strong>{maskName(vid.instructor)}</strong>
                         </div>
                       </button>
                     ))}
@@ -1365,7 +1366,7 @@ export const TaxLiteracyHub: React.FC<{
                       <div className="relative z-10 flex justify-between items-center text-[10px] font-mono bg-black/40 p-2 rounded-lg backdrop-blur-sm border border-white/5">
                         <span className="text-emerald-400 font-bold flex items-center gap-1">
                           <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span>
-                          SARS Educational Feed: {activeVideo.instructor}
+                          SARS Educational Feed: {maskName(activeVideo.instructor)}
                         </span>
                         <span className="text-white/60">Duration: {activeVideo.duration}</span>
                       </div>

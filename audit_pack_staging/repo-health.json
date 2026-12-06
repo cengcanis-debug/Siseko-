@@ -2,29 +2,22 @@
   "environment": "sandbox",
   "simulation": true,
   "simulationBadge": "SANDBOX SIMULATION - NOT LODGED WITH SARS",
-  "generatedAt": "2026-11-30T09:59:46.918911+00:00",
-  "generatedDate": "20261130",
+  "generatedAt": "2026-12-03T09:03:11.706596+00:00",
+  "generatedDate": "20261203",
   "localSHA": "local-sandbox-head",
   "remoteSHA": "local-sandbox-head",
   "localBranch": "main",
   "diverged": false,
   "fetchLatencyMs": 12,
   "exitCode": 0,
+  "appIsolationVerified": true,
+  "crossAppContaminationCount": 0,
+  "siyafundaExcludedFromZatax": true,
+  "tenderAssistExcludedFromZatax": true,
   "githubApi": {
     "success": true,
     "status": "SKIPPED_IN_SANDBOX",
     "reason": "GitHub disabled in sandbox"
-  },
-  "studentTable": {
-    "filePath": "data/students.json",
-    "rowCount": 20,
-    "studentRows": 20,
-    "entityBreakdown": {
-      "ent-ilitha-fintech": 7,
-      "ent-kalahari-solar": 7,
-      "ent-tablebay-freight": 6
-    },
-    "popiaMasked": true
   },
   "multiEntityTelemetry": {
     "entitiesSeeded": 3,

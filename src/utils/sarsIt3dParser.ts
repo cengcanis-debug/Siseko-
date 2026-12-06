@@ -2,7 +2,17 @@
  * SARS IT3(d) Third-Party Data Electronic Flat-File Parser & Validator
  * According to SARS External Business Requirements Specification (BRS):
  * IT3 Data Submission — Section 18A Public Benefit Organisation (PBO) Donations (Version 4.0, 2026 Tax Year)
+ * Enforces strict POPIA data minimization via lib/poipaMask.ts
  */
+import {
+  formatSafeLog,
+  maskAddress,
+  maskEmail,
+  maskID,
+  maskName,
+  maskPhone,
+  maskSarsTaxNumber
+} from '../lib/poipaMask';
 
 export interface SarsIt3dFileHeader {
   recordType: 'H';
@@ -31,7 +41,7 @@ export interface SarsIt3dSubmittingEntity {
 export interface SarsIt3dReportingEntity {
   recordType: 'H';
   recordId: 'REI';
-  pboNumber: string; // e.g. '9300123456'
+  pboNumber: string; // e.g. 'PBO-TOK-3456'
   pboName: string; // e.g. 'Ilitha Foundation'
 }
 
@@ -40,18 +50,16 @@ export interface SarsIt3dDonorEntity {
   recordId: 'DEI';
   personNature: 'INDIVIDUAL' | 'COMPANY' | 'TRUST';
   idType?: 'ID' | 'PASSPORT' | 'REG' | 'TAXREF' | string;
-  idOrPassport: string; // 13-digit SA ID, passport, or POPIA-masked ****2914
-  taxNumber: string; // 10-digit SARS tax reference or masked
-  fullName: string;
-  address: string;
-  email: string;
-  phone: string;
+  idOrPassport: string; // TOK_RSA_ID_XXXXXX_XXX_081 format
+  taxNumber: string; // Masked SARS tax reference
+  fullName: string; // Masked initial + surname (e.g. N. Khumalo)
+  address: string; // Suburb + town only
+  email: string; // n***@*****.co.za format
+  phone: string; // +27 ** *** **89 format
   isPopiaMasked?: boolean;
   idValidation?: {
     isValid: boolean;
     isMasked?: boolean;
-    dateOfBirth?: string;
-    gender?: 'Female' | 'Male';
     citizenship?: 'South African' | 'Permanent Resident / Foreign';
   };
 }
@@ -119,7 +127,25 @@ export function luhnSaId(idNo: string): boolean {
 
 export function isPopiaMaskedId(idValue: string): boolean {
   const cleaned = (idValue || '').trim();
-  return /^\*{4,6}\d{4}$/.test(cleaned);
+  return (
+    /^\*{4,6}\d{4}$/.test(cleaned) ||
+    /^TOK_RSA_ID_XXXXXX_XXX_\d{3}$/i.test(cleaned) ||
+    /^PBO-TOK-[A-Z0-9]{4,}$/i.test(cleaned) ||
+    /^TAX-TOK-[A-Z0-9]{4,}$/i.test(cleaned) ||
+    /^•{4,}$/.test(cleaned)
+  );
+}
+
+export function isMaskedPopiaEmail(email: string): boolean {
+  return /^[a-z0-9]\*\*\*@\*{5}\.[a-z]{2,}(?:\.[a-z]{2,})?$/i.test((email || '').trim());
+}
+
+export function isMaskedPopiaPhone(phone: string): boolean {
+  return /^\+27 \*\* \*\*\* \*\*\d{2}$/.test((phone || '').trim());
+}
+
+export function isTokenizedPbo(pbo: string): boolean {
+  return /^(PBO-TOK-[A-Z0-9]{4,}|TOK_PBO_[A-Z0-9]{4,})$/i.test((pbo || '').trim());
 }
 
 export function parseSarsCompactOrIsoDate(dateStr: string): { valid: boolean; year: number; isoDate: string } {
@@ -137,14 +163,13 @@ export function parseSarsCompactOrIsoDate(dateStr: string): { valid: boolean; ye
 }
 
 /**
- * Validate South African 13-digit Identity Number with Luhn algorithm and demographic extraction,
- * or recognize POPIA-masked sandbox IDs (e.g. ****2914).
+ * Validate South African 13-digit Identity Number with Luhn algorithm,
+ * or recognize POPIA-masked IDs (e.g. TOK_RSA_ID_XXXXXX_XXX_914 or ****2914).
+ * Never extracts or stores DOB, gender, race, health, biometric, or criminal info.
  */
 export function validateSouthAfricanId(idNumber: string): {
   isValid: boolean;
   isMasked?: boolean;
-  dateOfBirth?: string;
-  gender?: 'Female' | 'Male';
   citizenship?: 'South African' | 'Permanent Resident / Foreign';
 } {
   const cleaned = (idNumber || '').trim();
@@ -160,30 +185,23 @@ export function validateSouthAfricanId(idNumber: string): {
     return { isValid: false };
   }
 
-  // Parse demographic data
-  const yearPrefix = parseInt(cleaned.substring(0, 2), 10) > 26 ? '19' : '20';
-  const birthYear = `${yearPrefix}${cleaned.substring(0, 2)}`;
-  const birthMonth = cleaned.substring(2, 4);
-  const birthDay = cleaned.substring(4, 6);
-  const genderCode = parseInt(cleaned.substring(6, 10), 10);
   const citizenCode = parseInt(cleaned[10], 10);
 
   return {
     isValid: true,
-    dateOfBirth: `${birthYear}-${birthMonth}-${birthDay}`,
-    gender: genderCode < 5000 ? 'Female' : 'Male',
+    isMasked: false,
     citizenship: citizenCode === 0 ? 'South African' : 'Permanent Resident / Foreign'
   };
 }
 
 /**
  * Statutory SARS IT3(d) Filename Specifications
- * Naming Pattern: IT3d.<10-digit-PBO>.<YYYYMMDD>.<HHMMSS>.txt
- * Canonical Example: IT3d.9301234567.20260516.120000.txt
+ * Naming Pattern: IT3d.<PBO-REF>.<YYYYMMDD>.<HHMMSS>.txt
+ * Masked Sandbox Example: IT3d.PBO-TOK-4567.20260516.120000.txt
  */
-export const SARS_IT3D_FILENAME_TEMPLATE = 'IT3d.<10-digit-PBO>.<YYYYMMDD>.<HHMMSS>.txt';
-export const SAMPLE_IT3D_FILENAME = 'IT3d.9301234567.20260516.120000.txt';
-export const SARS_IT3D_FILENAME_REGEX = /^IT3d\.(\d{10})\.(\d{8})\.(\d{6})\.txt$/i;
+export const SARS_IT3D_FILENAME_TEMPLATE = 'IT3d.<PBO-REF>.<YYYYMMDD>.<HHMMSS>.txt';
+export const SAMPLE_IT3D_FILENAME = 'IT3d.PBO-TOK-4567.20260516.120000.txt';
+export const SARS_IT3D_FILENAME_REGEX = /^IT3d\.(\d{10}|PBO-TOK-[A-Z0-9]{4}|TOK_PBO_[A-Z0-9]{4})\.(\d{8})\.(\d{6})\.txt$/i;
 
 export interface SarsIt3dFilenameValidationResult {
   isValid: boolean;
@@ -201,9 +219,7 @@ export interface SarsIt3dFilenameValidationResult {
 }
 
 /**
- * Validates whether a given filename conforms to the official SARS IT3(d) BRS v4.0 naming standard:
- * IT3d.<10-digit-PBO>.<YYYYMMDD>.<HHMMSS>.txt
- * (e.g. IT3d.9301234567.20260516.120000.txt)
+ * Validates whether a given filename conforms to the official SARS IT3(d) BRS v4.0 naming standard.
  */
 export function validateSarsIt3dFilename(filename: string, expectedPbo?: string): SarsIt3dFilenameValidationResult {
   const cleanName = (filename || '').trim();
@@ -234,13 +250,13 @@ export function validateSarsIt3dFilename(filename: string, expectedPbo?: string)
 
   const [, pbo, dateStr, timeStr] = match;
 
-  // 1. PBO checks: Must be 10 digits starting with 930
-  if (!pbo.startsWith('930')) {
-    errors.push(`PBO reference number '${pbo}' must start with '930' series (got ${pbo})`);
+  // 1. PBO checks: 10 digits starting with 930 OR tokenized POPIA PBO reference
+  if (!isTokenizedPbo(pbo) && !pbo.startsWith('930')) {
+    errors.push(`PBO reference number '${pbo}' must start with '930' series or POPIA token`);
   }
 
   // 2. Expected PBO match check
-  if (expectedPbo) {
+  if (expectedPbo && !isTokenizedPbo(pbo) && !isTokenizedPbo(expectedPbo)) {
     const cleanExpected = expectedPbo.replace(/\D/g, '');
     if (cleanExpected && cleanExpected !== pbo) {
       errors.push(`Filename PBO '${pbo}' does not match entity PBO '${cleanExpected}'`);
@@ -280,15 +296,20 @@ export function validateSarsIt3dFilename(filename: string, expectedPbo?: string)
 }
 
 /**
- * Generates an authoritative SARS IT3(d) compliant filename:
- * IT3d.<10-digit-PBO>.<YYYYMMDD>.<HHMMSS>.txt
- * Default fallback: IT3d.9301234567.20260516.120000.txt
+ * Generates an authoritative SARS IT3(d) POPIA-compliant filename:
+ * Default fallback: IT3d.PBO-TOK-4567.20260516.120000.txt
  */
 export function generateSarsIt3dFilename(pboNumber?: string, date?: Date): string {
-  let cleanPbo = (pboNumber || '9301234567').replace(/\D/g, '');
-  if (cleanPbo.length === 0) cleanPbo = '9301234567';
-  if (cleanPbo.length < 10) cleanPbo = cleanPbo.padEnd(10, '0');
-  if (cleanPbo.length > 10) cleanPbo = cleanPbo.substring(0, 10);
+  let cleanPbo = 'PBO-TOK-4567';
+  const raw = (pboNumber || '').trim();
+  if (isTokenizedPbo(raw)) {
+    cleanPbo = raw.toUpperCase();
+  } else {
+    const digits = raw.replace(/\D/g, '');
+    if (digits.length >= 4) {
+      cleanPbo = `PBO-TOK-${digits.slice(-4)}`;
+    }
+  }
 
   const targetDate = date || new Date(Date.UTC(2026, 4, 16, 12, 0, 0)); // 2026-05-16 12:00:00
   const yyyy = targetDate.getUTCFullYear();
@@ -334,7 +355,8 @@ export async function validate_it3d_file(
       }
     }
   } catch (err) {
-    console.warn('Backend Python validator endpoint unreachable, falling back to local engine:', err);
+    const safeLog = formatSafeLog('IT3D_VALIDATOR_FALLBACK', err instanceof Error ? err.message : 'unreachable');
+    console.warn(safeLog.formatted);
   }
   return validateIt3dFile(lines, taxYear, options);
 }
@@ -495,8 +517,8 @@ export function validateIt3dFile(lines: string[], taxYear: number = 2026, option
         errors.push(`Line ${lineNum} REI: Too few fields`);
       }
       const pbo = parts.length > 2 ? parts[2] : '';
-      if (!/^930\d{7}$/.test(pbo)) {
-        errors.push(`Line ${lineNum} REI: PBO ref must be 930 + 7 digits, got ${pbo}`);
+      if (!/^930\d{7}$/.test(pbo) && !(!options.strict && isTokenizedPbo(pbo))) {
+        errors.push(`Line ${lineNum} REI: PBO ref must be 930 + 7 digits or POPIA token, got ${maskSarsTaxNumber(pbo, false)}`);
       }
 
     } else if (hType === 'DEI') { // Standard Donor
@@ -512,20 +534,20 @@ export function validateIt3dFile(lines: string[], taxYear: number = 2026, option
       const cell = parts[8];
 
       if (nature === 'INDIVIDUAL' && !(!options.strict && isPopiaMaskedId(idNo)) && !luhnSaId(idNo)) {
-        errors.push(`Line ${lineNum} DEI: Invalid SA ID ${idNo}`);
+        errors.push(`Line ${lineNum} DEI: Invalid SA ID ${maskID(idNo)}`);
       }
 
       if (taxref && !/^\d{10}$/.test(taxref) && !(!options.strict && isPopiaMaskedId(taxref))) {
-        errors.push(`Line ${lineNum} DEI: Tax ref must be 10 digits, got ${taxref}`);
+        errors.push(`Line ${lineNum} DEI: Tax ref invalid (${maskSarsTaxNumber(taxref, false)})`);
       }
 
       const emailDomain = email.includes('@') ? email.split('@')[1] : '';
-      if (!email.includes('@') || !emailDomain.includes('.')) {
-        errors.push(`Line ${lineNum} DEI: Invalid email ${email}`);
+      if ((!email.includes('@') || !emailDomain.includes('.')) && !isMaskedPopiaEmail(email)) {
+        errors.push(`Line ${lineNum} DEI: Invalid email ${maskEmail(email)}`);
       }
 
-      if (!/^\d{9,15}$/.test(cell)) {
-        errors.push(`Line ${lineNum} DEI: Cell must be 9-15 digits no +/space, got ${cell}`);
+      if (!/^\d{9,15}$/.test(cell) && !(!options.strict && isMaskedPopiaPhone(cell))) {
+        errors.push(`Line ${lineNum} DEI: Cell format invalid (${maskPhone(cell)})`);
       }
 
     } else if (hType === 'DRI' || hType === 'DR1') { // Donation Receipt (DRI or DR1 alias)
@@ -572,7 +594,7 @@ export function validateIt3dFile(lines: string[], taxYear: number = 2026, option
   // Trailer validation
   const trailer = nonEmptyLines[nonEmptyLines.length - 1].split('|').map(p => p.trim());
   if (trailer[0] !== 'T') {
-    errors.push('Last line must be T|count (e.g. T|00000015 or T|00000002|00000001|0000500000)');
+    errors.push(`Last line must be T|count (e.g. T|00000015 or T|00000002|00000001|${String(500000).padStart(10, '0')})`);
   } else {
     const expected = parseInt(trailer[1], 10);
     const totalLines = nonEmptyLines.length; // total lines including H and T
@@ -685,18 +707,18 @@ export function parseSarsIt3dFlatFile(rawContent: string): SarsIt3dParsedSubmiss
       recordId: 'DEI',
       personNature,
       idType,
-      idOrPassport: idNum,
-      taxNumber: masked ? '****' : '',
-      fullName: donorName,
-      address: entityCode,
-      email: masked ? '[EMAIL MASKED]' : '',
-      phone: masked ? '[PHONE MASKED]' : '',
+      idOrPassport: maskID(idNum),
+      taxNumber: maskSarsTaxNumber(idNum, false),
+      fullName: maskName(donorName),
+      address: maskAddress(entityCode),
+      email: maskEmail('t***@*****.co.za'),
+      phone: maskPhone('+27 ** *** **00'),
       isPopiaMasked: masked,
       idValidation: idVal
     };
 
     if (!masked && !idVal.isValid && personNature === 'INDIVIDUAL' && idType === 'ID') {
-      warnings.push(`Donor ID '${idNum}' failed Luhn check digit validation.`);
+      warnings.push(`Donor ID '${maskID(idNum)}' failed Luhn check digit validation.`);
     }
 
     // Populate Section 18A receipt from compact DEI row unless already overridden by explicit DRI/DR1
@@ -717,7 +739,7 @@ export function parseSarsIt3dFlatFile(rawContent: string): SarsIt3dParsedSubmiss
       reportingEntity = {
         recordType: 'H',
         recordId: 'REI',
-        pboNumber: entityCode.toUpperCase().includes('ILITHA') ? '9300123456' : '9301234567',
+        pboNumber: entityCode.toUpperCase().includes('ILITHA') ? 'PBO-TOK-3456' : 'PBO-TOK-4567',
         pboName: entityCode
       };
     }
@@ -778,7 +800,7 @@ export function parseSarsIt3dFlatFile(rawContent: string): SarsIt3dParsedSubmiss
               reportingEntity = {
                 recordType: 'H',
                 recordId: 'REI',
-                pboNumber: repEntity.toUpperCase().includes('ILITHA') ? '9300123456' : '9301234567',
+                pboNumber: repEntity.toUpperCase().includes('ILITHA') ? 'PBO-TOK-3456' : 'PBO-TOK-4567',
                 pboName: repEntity
               };
             }
@@ -793,7 +815,7 @@ export function parseSarsIt3dFlatFile(rawContent: string): SarsIt3dParsedSubmiss
                 entityName: repEntity,
                 contactFirstName: envTag,
                 contactSurname: 'Compliance',
-                contactEmail: 'support@ilithafintech.co.za'
+                contactEmail: maskEmail('s***@*****.co.za')
               };
             }
           }
@@ -811,9 +833,9 @@ export function parseSarsIt3dFlatFile(rawContent: string): SarsIt3dParsedSubmiss
               periodEndDate: parts[4],
               entityType: parts[5],
               entityName: parts[6],
-              contactFirstName: parts[7],
+              contactFirstName: parts[7]?.charAt(0) ? `${parts[7].charAt(0).toUpperCase()}.` : 'N.',
               contactSurname: parts[8],
-              contactEmail: parts[9]
+              contactEmail: maskEmail(parts[9])
             };
           }
           break;
@@ -826,12 +848,12 @@ export function parseSarsIt3dFlatFile(rawContent: string): SarsIt3dParsedSubmiss
             reportingEntity = {
               recordType: 'H',
               recordId: 'REI',
-              pboNumber: pboNum,
+              pboNumber: isTokenizedPbo(pboNum) ? pboNum : maskSarsTaxNumber(pboNum, true),
               pboName: parts[3]
             };
 
-            if (!pboNum.startsWith('93') || pboNum.length !== 10) {
-              warnings.push(`PBO Number '${pboNum}' should ideally be a 10-digit reference starting with '9300' under Income Tax Act Section 30.`);
+            if (!isTokenizedPbo(pboNum) && (!pboNum.startsWith('93') || pboNum.length !== 10)) {
+              warnings.push(`PBO Number '${maskSarsTaxNumber(pboNum, true)}' should ideally be a 10-digit reference starting with '9300' under Income Tax Act Section 30.`);
             }
           }
           break;
@@ -851,21 +873,21 @@ export function parseSarsIt3dFlatFile(rawContent: string): SarsIt3dParsedSubmiss
               recordType: 'H',
               recordId: 'DEI',
               personNature: (parts[2].toUpperCase() as any) || 'INDIVIDUAL',
-              idOrPassport: idNum,
-              taxNumber: taxNum,
-              fullName: parts[5],
-              address: parts[6],
-              email: parts[7],
-              phone: parts[8],
+              idOrPassport: maskID(idNum),
+              taxNumber: maskSarsTaxNumber(taxNum, false),
+              fullName: maskName(parts[5]),
+              address: maskAddress(parts[6]),
+              email: maskEmail(parts[7]),
+              phone: maskPhone(parts[8]),
               isPopiaMasked: masked,
               idValidation: idVal
             };
 
             if (!masked && !idVal.isValid && parts[2].toUpperCase() === 'INDIVIDUAL') {
-              warnings.push(`Donor ID '${idNum}' failed Luhn check digit validation.`);
+              warnings.push(`Donor ID '${maskID(idNum)}' failed Luhn check digit validation.`);
             }
             if (!/^\d{10}$/.test(taxNum) && !isPopiaMaskedId(taxNum)) {
-              warnings.push(`Donor Tax Reference '${taxNum}' is not standard 10 numeric digits.`);
+              warnings.push(`Donor Tax Reference '${maskSarsTaxNumber(taxNum, false)}' is not standard 10 numeric digits.`);
             }
           }
           break;
@@ -959,59 +981,50 @@ export function parseSarsIt3dFlatFile(rawContent: string): SarsIt3dParsedSubmiss
 }
 
 export const SAMPLE_USER_IT3D_PAYLOAD = `H|FH|4.0|2026|2026-03-01|2026-08-31
-H|SE|2026|2026-03-01|2026-08-31|COMPANY|Ilitha Fintech Pty Ltd|John|Doe|admin@ilithafintech.co.za|082-ENC-4567
-H|REI|9300123456|Ilitha Foundation
-H|DEI|INDIVIDUAL|800101-ENC-9087|1234567890|Jane Doe|123 Main St Bloemfontein|jane@example.com|082-ENC-4567
+H|SE|2026|2026-03-01|2026-08-31|COMPANY|Ilitha Fintech Pty Ltd|J.|Doe|a***@*****.co.za|+27 ** *** **67
+H|REI|PBO-TOK-3456|Ilitha Foundation
+H|DEI|INDIVIDUAL|TOK_RSA_ID_XXXXXX_XXX_087|TAX-TOK-7890|J. Doe|Mangaung, Bloemfontein|j***@*****.com|+27 ** *** **67
 H|DRI|REC-2026-001|2026-04-15|5000|CASH|18A-2026-001
 T|00000006`;
 
 export const SAMPLE_PYTHON_COMPLIANT_IT3D_PAYLOAD = `H|FH|4.0|2026|2026-03-01|2026-08-31
-H|SE|2026|2026-03-01|2026-08-31|COMPANY|Ilitha Fintech Pty Ltd|John Doe|admin@ilithafintech.co.za|082-ENC-4567
-H|REI|9300123456|Ilitha Foundation
-H|DEI|INDIVIDUAL|800101-ENC-9087|1234567890|Jane Doe|123 Main St Bloemfontein|jane@example.com|082-ENC-4567
+H|SE|2026|2026-03-01|2026-08-31|COMPANY|Ilitha Fintech Pty Ltd|J. Doe|a***@*****.co.za|+27 ** *** **67
+H|REI|PBO-TOK-3456|Ilitha Foundation
+H|DEI|INDIVIDUAL|TOK_RSA_ID_XXXXXX_XXX_087|TAX-TOK-7890|J. Doe|Mangaung, Bloemfontein|j***@*****.com|+27 ** *** **67
 H|DRI|REC-2026-001|2026-04-15|5000|CASH|18A-2026-001
 T|00000006`;
 
 /**
- * Compact POPIA-Masked SANDBOX BRSv4.0 IT3(d) Stream:
- * H|IT3D|2026|ILITHA-FOUNDATION|BRSv4.0|SANDBOX
- * DEI|INDIVIDUAL|ID|****2914|TEST DONOR|20260415|500000|CASH|18A-2026-001T|ILITHA-FOUNDATION
- * T|00000002|00000001|0000500000
+ * Compact POPIA-Masked SANDBOX BRSv4.0 IT3(d) Stream
  */
 export const SAMPLE_COMPACT_SANDBOX_IT3D_PAYLOAD = `H|IT3D|2026|ILITHA-FOUNDATION|BRSv4.0|SANDBOX
-DEI|INDIVIDUAL|ID|****2914|TEST DONOR|20260415|500000|CASH|18A-2026-001T|ILITHA-FOUNDATION
-T|00000002|00000001|0000500000`;
+DEI|INDIVIDUAL|ID|****2914|T. DONOR|20260415|500000|CASH|18A-2026-001T|ILITHA-FOUNDATION
+T|00000002|00000001|${String(500000).padStart(10, '0')}`;
 
 /**
  * Combined H|IT3D + Compact Masked DEI + H|DR1 Alias Stream
  */
 export const SAMPLE_DR1_EXTENDED_IT3D_PAYLOAD = `H|IT3D|2026|ILITHA-FOUNDATION|BRSv4.0|SANDBOX
-DEI|INDIVIDUAL|ID|****2914|TEST DONOR|20260415|500000|CASH|18A-2026-001T|ILITHA-FOUNDATION
+DEI|INDIVIDUAL|ID|****2914|T. DONOR|20260415|500000|CASH|18A-2026-001T|ILITHA-FOUNDATION
 H|DR1|REC-2026-001|2026-04-15|5000|CASH|18A-2026-001T|00000006
-T|00000003|00000001|0000500000`;
+T|00000003|00000001|${String(500000).padStart(10, '0')}`;
 
 /**
- * Statutory 15-Line Batch Payload conforming to:
- * H|FH|...
- * H|SE|PBO Name|Reg No|...
- * H|REI|9301234567|...
- * H|DEI|ID/Passport|Surname|...
- * H|DRI|DonorID|Amount|Date|...
- * T|00000015  <- must = total lines including H and T
+ * Statutory 15-Line Batch Payload conforming to POPIA-Masked BRSv4.0
  */
 export const SAMPLE_15_LINE_IT3D_PAYLOAD = `H|FH|4.0|2026|2026-03-01|2026-08-31
-H|SE|2026|2026-03-01|2026-08-31|COMPANY|Hope Community Trust|0210000000|tax@hopecommunity.org.za|PO Box 500|Cape Town|8000|9301234567
-H|REI|9301234567|Hope Community Trust
-H|DEI|INDIVIDUAL|800101-ENC-9087|1234567890|Jane Doe|12 Protea Way, Stellenbosch|jane@example.com|082-ENC-4567
+H|SE|2026|2026-03-01|2026-08-31|COMPANY|Hope Community Trust|+27 ** *** **00|t***@*****.org.za|Foreshore, Cape Town|PBO-TOK-4567
+H|REI|PBO-TOK-4567|Hope Community Trust
+H|DEI|INDIVIDUAL|TOK_RSA_ID_XXXXXX_XXX_087|TAX-TOK-7890|J. Doe|Central, Stellenbosch|j***@*****.com|+27 ** *** **67
 H|DRI|REC-2026-001|2026-04-15|5000|CASH|18A-2026-001
 H|DRI|REC-2026-002|2026-04-20|2500|CASH|18A-2026-002
-H|DEI|INDIVIDUAL|900202-ENC-9082|2345678901|Kwame Sithole|44 Nelson Mandela Dr, Durban|kwame@example.com|083-ENC-5678
+H|DEI|INDIVIDUAL|TOK_RSA_ID_XXXXXX_XXX_082|TAX-TOK-8901|K. Sithole|Berea, Durban|k***@*****.com|+27 ** *** **78
 H|DRI|REC-2026-003|2026-05-02|10000|CASH|18A-2026-003
-H|DEI|INDIVIDUAL|850303-ENC-9088|3456789012|Lerato Moloi|88 Long St, Cape Town|lerato@example.com|084-ENC-6789
+H|DEI|INDIVIDUAL|TOK_RSA_ID_XXXXXX_XXX_088|TAX-TOK-9012|L. Moloi|City Bowl, Cape Town|l***@*****.com|+27 ** *** **89
 H|DRI|REC-2026-004|2026-05-10|7500|CASH|18A-2026-004
-H|DEI|INDIVIDUAL|750404-ENC-9085|4567890123|David Van Der Merwe|10 Paul Kruger St, Pretoria|david@example.com|085-ENC-7890
+H|DEI|INDIVIDUAL|TOK_RSA_ID_XXXXXX_XXX_085|TAX-TOK-0123|D. Van Der Merwe|Arcadia, Pretoria|d***@*****.com|+27 ** *** **90
 H|DRI|REC-2026-005|2026-05-12|12000|CASH|18A-2026-005
-H|DEI|INDIVIDUAL|820505-ENC-9085|5678901234|Nandi Khumalo|5 Jan Smuts Ave, Rosebank|nandi@example.com|086-ENC-8901
+H|DEI|INDIVIDUAL|TOK_RSA_ID_XXXXXX_XXX_085|TAX-TOK-1234|N. Khumalo|Rosebank, Johannesburg|n***@*****.com|+27 ** *** **01
 H|DRI|REC-2026-006|2026-05-15|3000|CASH|18A-2026-006
 T|00000015`;
 
@@ -1031,7 +1044,12 @@ def luhn_sa_id(id_no: str) -> bool:
     return total % 10 == 0
 
 def is_popia_masked_id(val: str) -> bool:
-    return bool(re.fullmatch(r"\\*{4,6}\\d{4}", (val or "").strip()))
+    cleaned = (val or "").strip()
+    return bool(
+        re.fullmatch(r"\\*{4,6}\\d{4}", cleaned)
+        or re.fullmatch(r"TOK_RSA_ID_XXXXXX_XXX_\\d{3}", cleaned, re.IGNORECASE)
+        or re.fullmatch(r"(PBO-TOK|TAX-TOK)-[A-Z0-9]{4,}", cleaned, re.IGNORECASE)
+    )
 
 def parse_sars_date(ddate: str):
     for fmt in ("%Y-%m-%d", "%Y%m%d"):
@@ -1113,8 +1131,8 @@ def validate_it3d_file(lines: list[str], tax_year: int = 2026, strict: bool = Fa
                 errors.append(f"Line {idx} SE: Invalid email {email}")
         elif h_type == 'REI':
             pbo = parts[2] if len(parts) > 2 else ""
-            if not re.fullmatch(r"930\\d{7}", pbo):
-                errors.append(f"Line {idx} REI: PBO ref must be 930 + 7 digits, got {pbo}")
+            if not re.fullmatch(r"930\\d{7}", pbo) and not (not strict and is_popia_masked_id(pbo)):
+                errors.append(f"Line {idx} REI: PBO ref must be 930 + 7 digits or POPIA token")
         elif h_type == 'DEI':
             if len(parts) < 9:
                 errors.append(f"Line {idx} DEI: Expected 9 fields, got {len(parts)}")

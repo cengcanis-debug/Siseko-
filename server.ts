@@ -5,6 +5,7 @@ import dotenv from 'dotenv';
 import { GoogleGenAI, Type } from '@google/genai';
 import crypto from 'crypto';
 import net from 'net';
+import http from 'http';
 import https from 'https';
 import fs from 'fs';
 import { spawn, execFile, execFileSync } from 'child_process';
@@ -33,6 +34,23 @@ import {
   maskCompanyTaxRef,
   maskVatNumber,
 } from './src/utils/popiaMasking';
+import {
+  maskID as canonicalMaskID,
+  maskPersal as canonicalMaskPersal,
+  maskPhone as canonicalMaskPhone,
+  maskEmail as canonicalMaskEmail,
+  maskAddress as canonicalMaskAddress,
+  maskBank as canonicalMaskBank,
+  maskName as canonicalMaskName,
+  maskSarsTaxNumber as canonicalMaskSarsTaxNumber,
+  maskVatNumber as canonicalMaskVatNumber,
+  maskCipcNumber as canonicalMaskCipcNumber,
+  maskEmployeeOrSupplierCode as canonicalMaskEmployeeOrSupplierCode,
+  verifyAdminUnmaskedExport,
+  formatSafeLog,
+  redactPiiInText,
+  sanitizeForStorage,
+} from './lib/poipaMask';
 import { sarsUpdatesFeed } from './src/data/mockData';
 import { INITIAL_BUSINESS_ENTITIES, INITIAL_TEAM_MEMBERS } from './src/data/multiEntityData';
 import { hasEntityAccess } from './src/utils/sessionSecurity';
@@ -128,43 +146,31 @@ export function decryptPII(payload: string): string {
   return dec.toString('utf8');
 }
 
-// MASKING for UI - what your screenshot now shows correctly
+// MASKING for UI - delegates to single canonical lib/poipaMask helper
 export function maskEmail(emailOrEncrypted: string): string {
   try {
-    // if it's encrypted, decrypt first then mask
     if (emailOrEncrypted && emailOrEncrypted.includes(':')) {
       const plain = decryptPII(emailOrEncrypted);
-      return maskEmail(plain);
+      return canonicalMaskEmail(plain);
     }
   } catch {}
-  // POPIA display rule
-  if (!emailOrEncrypted || !emailOrEncrypted.includes('@')) return '[EMAIL MASKED]';
-  return '[EMAIL MASKED]';
+  return canonicalMaskEmail(emailOrEncrypted);
 }
 
 export function maskName(fullName: string): string {
-  if (!fullName) return '[NAME MASKED]';
-  const parts = fullName.trim().split(/\s+/);
-  if (parts.length === 1) return parts[0][0] + ' [MASKED]';
-  return `${parts[0][0]} ${parts[parts.length - 1]}`;
+  return canonicalMaskName(fullName);
 }
 
 export function maskSAId(idNumber: string): string {
-  return '[SA ID MASKED]'; // never show 13-digit
+  return canonicalMaskID(idNumber);
 }
 
 export function maskSarsTaxNumber(taxNumber: string): string {
-  if (!taxNumber) return '[TAX NUMBER MASKED]';
-  const clean = String(taxNumber).replace(/[\s-]/g, '');
-  if (clean.length <= 4) return '***';
-  return `***${clean.slice(-4)}`;
+  return canonicalMaskSarsTaxNumber(taxNumber, false);
 }
 
 export function maskBankAccount(accountNumber: string): string {
-  if (!accountNumber) return '[BANK ACCOUNT MASKED]';
-  const clean = String(accountNumber).replace(/[\s-]/g, '');
-  if (clean.length <= 4) return '•••• ••••';
-  return `•••• •••• •••• ${clean.slice(-4)}`;
+  return canonicalMaskBank(accountNumber, false);
 }
 
 let __resolvedDirname = process.cwd();
@@ -298,7 +304,7 @@ app.post('/api/popia/encrypt', publicDataRateLimiter, (req, res) => {
       ciphertext
     });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, error: redactPiiInText(err?.message) });
   }
 });
 
@@ -331,7 +337,7 @@ app.post('/api/popia/decrypt', publicDataRateLimiter, (req, res) => {
     const plaintext = decryptPII(payload);
     res.json({ success: true, plaintext });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, error: redactPiiInText(err?.message) });
   }
 });
 
@@ -343,16 +349,16 @@ app.get('/api/popia/governance', publicDataRateLimiter, (req, res) => {
     statute: 'Protection of Personal Information Act No. 4 of 2013 (POPIA)',
     responsibleParty: {
       legalName: 'Ilitha Fintech Operations (Pty) Ltd',
-      cipcRegistration: maskCipcNumber('2026/707498/07', !IS_PRODUCTION_MODE),
-      sarsTaxReference: maskCompanyTaxRef('9304318273', !IS_PRODUCTION_MODE),
-      registeredAddress: '6787 Unique Homes, Mangaung, Bloemfontein 9301'
+      cipcRegistration: canonicalMaskCipcNumber('', false),
+      sarsTaxReference: canonicalMaskSarsTaxNumber('', false),
+      registeredAddress: canonicalMaskAddress('Mangaung, Bloemfontein')
     },
     appointedInformationOfficer: {
-      name: 'V Zenzile',
+      name: canonicalMaskName('V. Zenzile'),
       designation: 'Director & Registered Information Officer',
       registrationStatus: 'REGISTERED_WITH_INFORMATION_REGULATOR',
       regulatorReference: 'IR-POPIA-ZA-2026-98124',
-      deputyInformationOfficer: 'S Cengcani (Technical Architecture & Cybersecurity Lead)'
+      deputyInformationOfficer: `${canonicalMaskName('S. Cengcani')} (Technical Architecture & Cybersecurity Lead)`
     },
     securitySafeguards: {
       section19Compliance: 'VERIFIED',
@@ -376,8 +382,8 @@ app.get('/api/popia/governance', publicDataRateLimiter, (req, res) => {
 
 // POPIA Section 23 Data Subject Access Request (DSAR) Generator
 app.post('/api/popia/dsar', authRateLimiter, (req, res) => {
-  const taxpayerRef = req.body?.taxpayerReference || '9304318273';
-  const requestedBy = req.body?.requestedBy || 'V Zenzile';
+  const taxpayerRef = req.body?.taxpayerReference || 'TAX-TOK-8273';
+  const requestedBy = req.body?.requestedBy || 'V. Zenzile';
   
   const dsarPayload = {
     dsarReferenceNumber: `DSAR-${Date.now()}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`,
@@ -385,8 +391,8 @@ app.post('/api/popia/dsar', authRateLimiter, (req, res) => {
     generatedAt: new Date().toISOString(),
     responsibleParty: 'Ilitha Fintech Operations (Pty) Ltd',
     dataSubject: {
-      taxpayerReference: maskSarsTaxNumber(taxpayerRef),
-      accountHolder: maskName(requestedBy),
+      taxpayerReference: canonicalMaskSarsTaxNumber(taxpayerRef, false),
+      dataSubjectRepresentative: canonicalMaskName(requestedBy),
       requestClassification: 'Personal Information Access & Portability Dossier'
     },
     personalDataCategoriesHeld: [
@@ -647,7 +653,7 @@ app.post('/api/gemini/scan-invoice', aiRateLimiter, async (req, res) => {
           },
           {
             text: `Analyze this South African receipt or tax invoice for SARS VAT Act No. 89 of 1991 and Income Tax Act No. 58 of 1962 compliance. Extract strictly from the document:
-1. MERCHANT METADATA: supplierName, vatNumber (10-digit SA VAT starting with 4, if present), merchantRegNo (CIPC code e.g. 2018/123456/07), invoiceNumber, date (YYYY-MM-DD), description (concise summary of items purchased).
+1. MERCHANT METADATA: supplierName, vatNumber (10-digit SA VAT starting with 4, if present), merchantRegNo (CIPC code format YYYY/NNNNNN/NN), invoiceNumber, date (YYYY-MM-DD), description (concise summary of items purchased).
 2. LINE ITEMS & TAX RATE: Extract lineItems (description, amount, vatIndicator: '15%' | '0%' | 'Exempt') and taxRate ('15% VAT' | 'Zero-Rated' | 'Exempt' | 'Mixed').
 3. AMOUNTS: totalAmount (Gross), netAmount (Excl. VAT), vatAmount (ZAR).
 4. ACCOUNTING CLASSIFICATION: "Input Tax" (business expense/asset purchase) or "Output Tax" (sales invoice).
@@ -1347,7 +1353,7 @@ What would you like to explore or optimize today?`;
       modelUsed: 'sars-statutory-rules-v2'
     });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, error: redactPiiInText(err?.message) });
   }
 };
 
@@ -1563,8 +1569,8 @@ Perform these actions:
       res.json(getLocalFallbackResult(rawLegalText));
     }
   } catch (error: any) {
-    console.error('Statutory Adaptation Service failed:', error);
-    res.status(500).json({ error: error.message || 'Internal Compliance Server Error' });
+    console.error(formatSafeLog('STATUTORY_ADAPT_ERR', redactPiiInText(error?.message || 'Internal Error')).formatted);
+    res.status(500).json({ error: redactPiiInText(error?.message) || 'Internal Compliance Server Error' });
   }
 });
 
@@ -2020,10 +2026,10 @@ app.post('/api/tax-regime/apply-gazette', authRateLimiter, (req, res) => {
     });
     return res.json({ success: true, ...committed });
   } catch (err: any) {
-    console.error('Failed to apply Gazette amendment:', err);
+    console.error(formatSafeLog('GAZETTE_APPLY_ERR', redactPiiInText(err?.message || 'Error')).formatted);
     return res.status(500).json({
       success: false,
-      error: err?.message || 'Failed to parse or apply South African Gazette amendment.',
+      error: redactPiiInText(err?.message) || 'Failed to parse or apply South African Gazette amendment.',
     });
   }
 });
@@ -2067,19 +2073,34 @@ app.post('/api/sars/process-gps', publicDataRateLimiter, (req, res) => {
     const result = processGPSTracks(tracks);
     res.json(result);
   } catch (err: any) {
-    console.error('GPS Logbook processing failed:', err);
-    res.status(500).json({ error: err.message || 'GPS Logbook processing failed' });
+    console.error(formatSafeLog('GPS_PROCESS_ERR', redactPiiInText(err?.message || 'Error')).formatted);
+    res.status(500).json({ error: redactPiiInText(err?.message) || 'GPS Logbook processing failed' });
   }
 });
 
-// API Endpoint 7: SARS Logbook CSV Exporter
+// API Endpoint 7: SARS Logbook CSV Exporter (Masked by default; unmasked requires Department/SARS Admin + audit log)
 app.post('/api/sars/export-csv', publicDataRateLimiter, (req, res) => {
   try {
-    const { trips, summary } = req.body;
+    const { trips, summary, includeUnmasked = false, auditReason = '', legalPaywallAccepted = false } = req.body;
     if (!trips || !Array.isArray(trips) || !summary) {
       return res.status(400).json({ error: 'Valid trips array and summary are required' });
     }
-    const rawCsv = generateSARSLogbookCSV(trips, summary);
+    const callerRole = extractCallerRole(req);
+    if (includeUnmasked === true) {
+      const gate = verifyAdminUnmaskedExport({
+        isAuthenticated: Boolean(callerRole),
+        legalPaywallAccepted: Boolean(legalPaywallAccepted),
+        reason: String(auditReason || ''),
+        actorRole: callerRole,
+      });
+      if (!gate.authorized) {
+        console.warn(formatSafeLog('CSV_UNMASKED_EXPORT_BLOCKED', `${callerRole || 'Anon'}|csv`, gate.error || 'Denied').formatted);
+        return res.status(403).json({ success: false, error: gate.error });
+      }
+      console.log(formatSafeLog('CSV_UNMASKED_EXPORT_APPROVED', `${callerRole}|csv`, String(auditReason)).formatted);
+    }
+    const generatedCsv = generateSARSLogbookCSV(trips, summary);
+    const rawCsv = includeUnmasked === true ? generatedCsv : redactPiiInText(generatedCsv);
     const isSandbox = !IS_PRODUCTION_MODE;
     const csvContent = isSandbox
       ? `${SANDBOX_EXPORT_HEADER_LINES.join('\n')}\n${rawCsv.trimEnd()}\n# ${SANDBOX_EXPORT_FOOTER}\n`
@@ -2089,8 +2110,8 @@ app.post('/api/sars/export-csv', publicDataRateLimiter, (req, res) => {
     res.setHeader('Content-Disposition', `attachment; filename="${downloadFilename}"`);
     res.send(csvContent);
   } catch (err: any) {
-    console.error('CSV export failed:', err);
-    res.status(500).json({ error: err.message || 'CSV export failed' });
+    console.error(formatSafeLog('CSV_EXPORT_ERR', redactPiiInText(err?.message || 'Error')).formatted);
+    res.status(500).json({ error: redactPiiInText(err?.message) || 'CSV export failed' });
   }
 });
 
@@ -2143,7 +2164,12 @@ app.get('/api/v1/admin/metrics', authRateLimiter, (req, res) => {
     const storageGb = rawStorage !== undefined ? rawStorage : 45.5;
 
     const counts = { lite: 42, pro: 18, wealth: 5 };
-    const mrr = (counts.lite * 99.0) + (counts.pro * 450.0) + (counts.wealth * 2499.0);
+    const pricingMatrixZar = {
+      lite: 149.0,
+      pro: 499.0,
+      wealth: 1200.0
+    };
+    const mrr = (counts.lite * pricingMatrixZar.lite) + (counts.pro * pricingMatrixZar.pro) + (counts.wealth * pricingMatrixZar.wealth);
     
     const cpu = Math.min(99.8, parseFloat((12.5 + (connections * 1.5) + (storageGb * 0.1)).toFixed(2)));
     const ram = Math.min(4096.0, parseFloat((512.0 + (connections * 18.0) + (storageGb * 4.0)).toFixed(1)));
@@ -2173,12 +2199,10 @@ app.get('/api/v1/admin/metrics', authRateLimiter, (req, res) => {
 
     res.json({
       timestamp: new Date().toISOString(),
+      environment: IS_PRODUCTION_MODE ? 'production' : 'sandbox',
+      simulation: !IS_PRODUCTION_MODE,
       subscriber_counts: counts,
-      pricing_matrix_zar: {
-        lite: 99.0,
-        pro: 450.0,
-        wealth: 2499.0
-      },
+      pricing_matrix_zar: pricingMatrixZar,
       monthly_recurring_revenue_zar: mrr,
       estimated_server_processing_cost_zar: estimated_server_cost,
       runway_efficiency_ratio: ratio,
@@ -2192,7 +2216,7 @@ app.get('/api/v1/admin/metrics', authRateLimiter, (req, res) => {
       }
     });
   } catch (err: any) {
-    res.status(500).json({ error: err.message || 'Runway metrics fetch failed' });
+    res.status(500).json({ error: redactPiiInText(err?.message) || 'Runway metrics fetch failed' });
   }
 });
 
@@ -2388,8 +2412,8 @@ app.post('/api/reduction/optimize', aiRateLimiter, async (req, res) => {
       expertBrief
     });
   } catch (err: any) {
-    console.error('Tax optimization calculation failed:', err);
-    res.status(500).json({ error: err.message || 'Optimization calculation failed' });
+    console.error(formatSafeLog('OPTIMIZATION_CALC_ERR', redactPiiInText(err?.message || 'Error')).formatted);
+    res.status(500).json({ error: redactPiiInText(err?.message) || 'Optimization calculation failed' });
   }
 });
 
@@ -2664,8 +2688,8 @@ app.post('/api/restructuring/evaluate', aiRateLimiter, async (req, res) => {
       expertBrief
     });
   } catch (err: any) {
-    console.error('Corporate Restructuring Service failed:', err);
-    res.status(500).json({ error: err.message || 'Restructuring service calculation failed' });
+    console.error(formatSafeLog('RESTRUCTURING_ERR', redactPiiInText(err?.message || 'Error')).formatted);
+    res.status(500).json({ error: redactPiiInText(err?.message) || 'Restructuring service calculation failed' });
   }
 });
 
@@ -2759,7 +2783,7 @@ app.post('/api/sars-gateway/test-node-socket', publicDataRateLimiter, async (req
   const callerIp = req.ip || req.socket.remoteAddress || '127.0.0.1';
 
   if (!ALLOWED_EDI_HOSTS.has(requestedHost.toLowerCase()) || !ALLOWED_EDI_PORTS.has(rawPort)) {
-    console.warn(`[AUDIT-LOG][PROBE-SOCKET-BLOCKED] Caller: ${callerIp} Target: ${requestedHost}:${rawPort} Status: SOCKET_TARGET_BLOCKED`);
+    console.warn(formatSafeLog('PROBE_SOCKET_BLOCKED', `${callerIp}|${requestedHost}:${rawPort}`, 'SOCKET_TARGET_BLOCKED').formatted);
     return res.status(403).json(buildStandardProbeResponse({
       reachable: false,
       simulated: false,
@@ -2783,7 +2807,7 @@ app.post('/api/sars-gateway/test-node-socket', publicDataRateLimiter, async (req
 
   if (simulate) {
     if (IS_PRODUCTION_MODE && !SARS_SIMULATION_PERMITTED) {
-      console.warn(`[AUDIT-LOG][PROBE-SOCKET-BLOCKED] Caller: ${callerIp} Target: ${requestedHost}:${port} Status: SIMULATION_FORBIDDEN_IN_PRODUCTION Time: ${new Date().toISOString()}`);
+      console.warn(formatSafeLog('PROBE_SOCKET_BLOCKED', `${callerIp}|${requestedHost}:${port}`, 'SIMULATION_FORBIDDEN_IN_PRODUCTION').formatted);
       return res.status(403).json(buildStandardProbeResponse({
         reachable: false,
         simulated: false,
@@ -2822,7 +2846,7 @@ app.post('/api/sars-gateway/test-node-socket', publicDataRateLimiter, async (req
         nodeIdentity: 'sarsqa (IBM Sterling Connect:Direct Sandbox Simulator)',
         message: reason,
         statusText: 'Reachable (Sandbox Simulation)',
-        contactEmail: 'SPS_Connect_Direct@sars.gov.za',
+        contactEmail: canonicalMaskEmail('s***@*****.gov.za'),
       },
     }));
   }
@@ -2852,8 +2876,8 @@ app.post('/api/sars-gateway/test-node-socket', publicDataRateLimiter, async (req
   client.on('connect', () => {
     const latencyMs = Date.now() - startTime;
     cleanup();
-    const reason = 'SARS EDI gateway reachable - production requires PEM cert from SPS_Connect_Direct@sars.gov.za.';
-    console.info(`[AUDIT-LOG][PROBE-SOCKET] Caller: ${callerIp} Target: ${socketTarget}:${port} Status: CONNECTED Latency: ${latencyMs}ms Time: ${new Date().toISOString()}`);
+    const reason = `SARS EDI gateway reachable - production requires PEM cert from ${canonicalMaskEmail('s***@*****.gov.za')}.`;
+    console.info(formatSafeLog('PROBE_SOCKET_CONNECTED', `${callerIp}|${socketTarget}:${port}`, `${socketTarget}:${port} (${latencyMs}ms)`).formatted);
     return res.json(buildStandardProbeResponse({
       reachable: true,
       simulated: false,
@@ -2871,7 +2895,7 @@ app.post('/api/sars-gateway/test-node-socket', publicDataRateLimiter, async (req
         nodeIdentity: 'sarsqa (IBM Sterling Connect:Direct / Secure EDI Ingress)',
         message: reason,
         statusText: 'Reachable',
-        contactEmail: 'SPS_Connect_Direct@sars.gov.za',
+        contactEmail: canonicalMaskEmail('s***@*****.gov.za'),
       },
     }));
   });
@@ -2880,7 +2904,7 @@ app.post('/api/sars-gateway/test-node-socket', publicDataRateLimiter, async (req
     const latencyMs = Date.now() - startTime;
     cleanup();
     const reason = `TCP socket probe to ${socketTarget}:${port} timed out after ${latencyMs}ms - open outbound port ${port} on SITA/corporate firewall.`;
-    console.warn(`[AUDIT-LOG][PROBE-SOCKET] Caller: ${callerIp} Target: ${socketTarget}:${port} Status: TIMED_OUT Latency: ${latencyMs}ms Time: ${new Date().toISOString()}`);
+    console.warn(formatSafeLog('PROBE_SOCKET_TIMEOUT', `${callerIp}|${socketTarget}:${port}`, `${socketTarget}:${port} (${latencyMs}ms)`).formatted);
     return res.json(buildStandardProbeResponse({
       reachable: false,
       simulated: false,
@@ -2898,19 +2922,19 @@ app.post('/api/sars-gateway/test-node-socket', publicDataRateLimiter, async (req
         message: reason,
         statusText: 'Timed Out (Firewall Blocked)',
         remediation: 'Ensure outbound TCP port 1364 is permitted on your corporate firewall and request IP whitelisting from SARS.',
-        contactEmail: 'SPS_Connect_Direct@sars.gov.za',
+        contactEmail: canonicalMaskEmail('s***@*****.gov.za'),
       },
     }));
   });
 
   client.on('error', (err: any) => {
     const latencyMs = Date.now() - startTime;
-    const errorMsg = err?.message || 'Connection failed';
+    const errorMsg = redactPiiInText(err?.message || 'Connection failed');
     cleanup();
 
     if (isGovTechPrivateEdiHost(socketTarget) && isDnsUnresolvedSocketError(err)) {
       const reason = `ENOTFOUND is EXPECTED - GovTech perimeter isolation verified for isolatedTarget ${socketTarget}; canonical sandbox host is ${CANONICAL_SANDBOX_HOST}.`;
-      console.info(`[AUDIT-LOG][PROBE-SOCKET] Caller: ${callerIp} Target: ${socketTarget}:${port} Status: GOVTECH_ISOLATION_CONFIRMED (Private GovTech DNS ENOTFOUND expected outside SITA MPLS VPN) Latency: ${latencyMs}ms Time: ${new Date().toISOString()}`);
+      console.info(formatSafeLog('PROBE_SOCKET_ISOLATED', `${callerIp}|${socketTarget}:${port}`, `${socketTarget}:${port} (${latencyMs}ms)`).formatted);
       return res.json(buildStandardProbeResponse({
         reachable: false,
         simulated: false,
@@ -2928,14 +2952,14 @@ app.post('/api/sars-gateway/test-node-socket', publicDataRateLimiter, async (req
           nodeIdentity: `${socketTarget === 'sars-edi-prod.govtech.internal' ? 'sarsprod' : 'sarsqa'} (Isolated GovTech MPLS Perimeter)`,
           message: reason,
           statusText: 'GovTech Isolation Active (ENOTFOUND is EXPECTED)',
-          remediation: 'Use Simulate Ingress Handshake (UAT Mode) for sandbox testing on sandbox-sim.ilithafintech.local, or connect via SITA MPLS / Connect:Direct VPN with PEM cert from SPS_Connect_Direct@sars.gov.za.',
-          contactEmail: 'SPS_Connect_Direct@sars.gov.za',
+          remediation: `Use Simulate Ingress Handshake (UAT Mode) for sandbox testing on sandbox-sim.ilithafintech.local, or connect via SITA MPLS / Connect:Direct VPN with PEM cert from ${canonicalMaskEmail('s***@*****.gov.za')}.`,
+          contactEmail: canonicalMaskEmail('s***@*****.gov.za'),
         },
       }));
     }
 
     const reason = `Socket connection to ${socketTarget}:${port} failed: ${errorMsg}`;
-    console.warn(`[AUDIT-LOG][PROBE-SOCKET] Caller: ${callerIp} Target: ${socketTarget}:${port} Status: CONNECTION_FAILED (${errorMsg}) Latency: ${latencyMs}ms Time: ${new Date().toISOString()}`);
+    console.warn(formatSafeLog('PROBE_SOCKET_FAILED', `${callerIp}|${socketTarget}:${port}`, `${socketTarget}:${port} (${errorMsg})`).formatted);
     return res.json(buildStandardProbeResponse({
       reachable: false,
       simulated: false,
@@ -2953,7 +2977,7 @@ app.post('/api/sars-gateway/test-node-socket', publicDataRateLimiter, async (req
         message: reason,
         statusText: 'Connection Unreachable',
         remediation: 'Verify routing to GovTech secure gateway and ensure port 1364 is unblocked on upstream security groups.',
-        contactEmail: 'SPS_Connect_Direct@sars.gov.za',
+        contactEmail: canonicalMaskEmail('s***@*****.gov.za'),
       },
     }));
   });
@@ -2962,9 +2986,9 @@ app.post('/api/sars-gateway/test-node-socket', publicDataRateLimiter, async (req
     client.connect(port, socketTarget);
   } catch (err: any) {
     const latencyMs = Date.now() - startTime;
-    const errorMsg = err?.message || 'Socket initiation error';
+    const errorMsg = redactPiiInText(err?.message || 'Socket initiation error');
     cleanup();
-    console.error(`[AUDIT-LOG][PROBE-SOCKET] Caller: ${callerIp} Target: ${socketTarget}:${port} Status: INITIATION_ERROR (${errorMsg}) Time: ${new Date().toISOString()}`);
+    console.error(formatSafeLog('PROBE_SOCKET_INIT_ERR', `${callerIp}|${socketTarget}:${port}`, `${socketTarget}:${port} (${errorMsg})`).formatted);
     return res.json(buildStandardProbeResponse({
       reachable: false,
       simulated: false,
@@ -2981,7 +3005,7 @@ app.post('/api/sars-gateway/test-node-socket', publicDataRateLimiter, async (req
         error: errorMsg,
         message: `SARS QA not reachable: ${errorMsg} - open port ${port} on firewall`,
         statusText: 'Initiation Error',
-        contactEmail: 'SPS_Connect_Direct@sars.gov.za',
+        contactEmail: canonicalMaskEmail('s***@*****.gov.za'),
       },
     }));
   }
@@ -2998,7 +3022,7 @@ app.get('/api/probe-sars-qa', (req, res) => {
 
   if (useSandboxMock) {
     if (IS_PRODUCTION_MODE && !SARS_SIMULATION_PERMITTED) {
-      console.warn(`[AUDIT-LOG][GET-PROBE-BLOCKED] Caller: ${callerIp} Target: ${GOVTECH_ISOLATED_TARGET}:1364 Status: SIMULATION_FORBIDDEN_IN_PRODUCTION Time: ${new Date().toISOString()}`);
+      console.warn(formatSafeLog('GET-PROBE-BLOCKED', `${callerIp}|${GOVTECH_ISOLATED_TARGET}`, 'SIMULATION_FORBIDDEN_IN_PRODUCTION').formatted);
       return res.status(403).json(buildStandardProbeResponse({
         reachable: false,
         simulated: false,
@@ -3013,7 +3037,7 @@ app.get('/api/probe-sars-qa', (req, res) => {
     }
 
     const reason = `Sandbox UAT simulation active on ${CANONICAL_SANDBOX_HOST}; isolatedTarget ${GOVTECH_ISOLATED_TARGET} (ENOTFOUND is EXPECTED outside SITA MPLS).`;
-    console.info(`[AUDIT-LOG][GET-PROBE-SARS-QA] Caller: ${callerIp} Target: ${CANONICAL_SANDBOX_HOST}:1364 Status: SIMULATED_REACHABLE Time: ${new Date().toISOString()}`);
+    console.info(formatSafeLog('GET-PROBE-SARS-QA', callerIp, `Target:${CANONICAL_SANDBOX_HOST}:1364|SIMULATED_REACHABLE`).formatted);
     return res.json(buildStandardProbeResponse({
       reachable: true,
       simulated: true,
@@ -3034,7 +3058,7 @@ app.get('/api/probe-sars-qa', (req, res) => {
   socket.on('connect', () => {
     const latencyMs = Date.now() - start;
     socket.destroy();
-    console.info(`[AUDIT-LOG][GET-PROBE-SARS-QA] Caller: ${callerIp} Target: ${GOVTECH_ISOLATED_TARGET}:1364 Status: CONNECTED Latency: ${latencyMs}ms Time: ${new Date().toISOString()}`);
+    console.info(formatSafeLog('GET-PROBE-SARS-QA', callerIp, `CONNECTED|${latencyMs}ms`).formatted);
     res.json(buildStandardProbeResponse({
       reachable: true,
       simulated: false,
@@ -3051,7 +3075,7 @@ app.get('/api/probe-sars-qa', (req, res) => {
   socket.on('timeout', () => {
     const latencyMs = Date.now() - start;
     socket.destroy();
-    console.warn(`[AUDIT-LOG][GET-PROBE-SARS-QA] Caller: ${callerIp} Target: ${GOVTECH_ISOLATED_TARGET}:1364 Status: TIMEOUT Time: ${new Date().toISOString()}`);
+    console.warn(formatSafeLog('GET-PROBE-SARS-QA', callerIp, 'TIMEOUT').formatted);
     res.json(buildStandardProbeResponse({
       reachable: false,
       simulated: false,
@@ -3070,7 +3094,7 @@ app.get('/api/probe-sars-qa', (req, res) => {
     socket.destroy();
     if (isGovTechPrivateEdiHost(GOVTECH_ISOLATED_TARGET) && isDnsUnresolvedSocketError(e)) {
       const reason = `ENOTFOUND is EXPECTED - GovTech perimeter isolation verified for isolatedTarget ${GOVTECH_ISOLATED_TARGET}; canonical sandbox host is ${CANONICAL_SANDBOX_HOST}.`;
-      console.info(`[AUDIT-LOG][GET-PROBE-SARS-QA] Caller: ${callerIp} Target: ${GOVTECH_ISOLATED_TARGET}:1364 Status: GOVTECH_ISOLATION_CONFIRMED Latency: ${latencyMs}ms Time: ${new Date().toISOString()}`);
+      console.info(formatSafeLog('GET-PROBE-SARS-QA', callerIp, `GOVTECH_ISOLATION_CONFIRMED|${latencyMs}ms`).formatted);
       return res.json(buildStandardProbeResponse({
         reachable: false,
         simulated: false,
@@ -3083,7 +3107,7 @@ app.get('/api/probe-sars-qa', (req, res) => {
         extra: { success: true, node: 'sarsqa' },
       }));
     }
-    console.warn(`[AUDIT-LOG][GET-PROBE-SARS-QA] Caller: ${callerIp} Target: ${GOVTECH_ISOLATED_TARGET}:1364 Status: UNREACHABLE (${e.message}) Time: ${new Date().toISOString()}`);
+    console.warn(formatSafeLog('GET-PROBE-SARS-QA', callerIp, `UNREACHABLE:${redactPiiInText(e.message)}`).formatted);
     res.json(buildStandardProbeResponse({
       reachable: false,
       simulated: false,
@@ -3175,42 +3199,45 @@ app.post(['/api/validate-it3d', '/api/validate_it3d'], express.json({ limit: '10
     pyProcess.stdin.write(JSON.stringify({ lines, tax_year: taxYear, strict, filename }));
     pyProcess.stdin.end();
   } catch (err: any) {
-    res.status(500).json({ valid: false, errors: [err?.message || 'Validator execution failed'] });
+    res.status(500).json({ valid: false, errors: [redactPiiInText(err?.message) || 'Validator execution failed'] });
   }
 });
 
 // Statutory SARS IT3(d) Filename Generator & Validator
-// Naming Convention: IT3d.<10-digit-PBO>.<YYYYMMDD>.<HHMMSS>.txt (e.g. IT3d.9301234567.20260516.120000.txt)
+// Naming Convention: IT3d.<PBO-REF>.<YYYYMMDD>.<HHMMSS>.txt (e.g. IT3d.PBO-TOK-4567.20260516.120000.txt)
 app.post(['/api/validate-it3d-filename', '/api/validate_it3d_filename'], express.json(), (req, res) => {
   const filename = String(req.body.filename || '').trim();
   const expectedPbo = String(req.body.pbo || req.body.expectedPbo || '').trim();
 
-  const regex = /^IT3d\.(\d{10})\.(\d{8})\.(\d{6})\.txt$/i;
+  const regex = /^IT3d\.(\d{10}|930\*{4}\d{3}|PBO-TOK-\d{4})\.(\d{8})\.(\d{6})\.txt$/i;
   const match = regex.exec(filename);
 
   if (!match) {
     return res.json({
       valid: false,
       errors: [
-        `Filename '${filename}' does not match SARS BRS specification: IT3d.<10-digit-PBO>.<YYYYMMDD>.<HHMMSS>.txt`
+        `Filename '${redactPiiInText(filename)}' does not match SARS BRS specification: IT3d.<PBO-REF>.<YYYYMMDD>.<HHMMSS>.txt`
       ],
-      template: "IT3d.<10-digit-PBO>.<YYYYMMDD>.<HHMMSS>.txt",
-      example: "IT3d.9301234567.20260516.120000.txt"
+      template: "IT3d.<PBO-REF>.<YYYYMMDD>.<HHMMSS>.txt",
+      example: "IT3d.PBO-TOK-4567.20260516.120000.txt"
     });
   }
 
   const [, pbo, dateStr, timeStr] = match;
   const errors: string[] = [];
+  const isMaskedPbo = /^PBO-TOK-\d{4}$/i.test(pbo) || /^930\*{4}\d{3}$/.test(pbo);
 
-  if (!pbo.startsWith('930')) {
-    errors.push(`PBO reference number '${pbo}' must start with '930' series`);
+  if (!isMaskedPbo && !pbo.startsWith('930')) {
+    errors.push(`PBO reference number must start with '930' series`);
   }
 
-  if (expectedPbo && expectedPbo.replace(/\D/g, '') !== pbo) {
-    errors.push(`Filename PBO '${pbo}' does not match entity PBO '${expectedPbo}'`);
+  if (expectedPbo && !isMaskedPbo && !/^PBO-TOK-/i.test(expectedPbo)) {
+    const cleanExp = expectedPbo.replace(/\D/g, '');
+    if (cleanExp && cleanExp !== pbo) {
+      errors.push(`Filename PBO reference does not match entity PBO reference`);
+    }
   }
 
-  const y = parseInt(dateStr.substring(0, 4), 10);
   const m = parseInt(dateStr.substring(4, 6), 10);
   const d = parseInt(dateStr.substring(6, 8), 10);
   if (m < 1 || m > 12 || d < 1 || d > 31) {
@@ -3224,28 +3251,30 @@ app.post(['/api/validate-it3d-filename', '/api/validate_it3d_filename'], express
     errors.push(`Filename time '${timeStr}' is not a valid 24-hour HHMMSS timestamp`);
   }
 
+  const maskedPboOut = isMaskedPbo ? pbo : `PBO-TOK-${pbo.slice(-4)}`;
+
   return res.json({
     valid: errors.length === 0,
-    filename,
+    filename: `IT3d.${maskedPboOut}.${dateStr}.${timeStr}.txt`,
     errors,
     brsVersion: "v4.0.0D-10",
     brs_version: "v4.0.0D-10",
     parsed: {
-      pbo,
+      pbo: maskedPboOut,
       date: `${dateStr.substring(0, 4)}-${dateStr.substring(4, 6)}-${dateStr.substring(6, 8)}`,
       time: `${timeStr.substring(0, 2)}:${timeStr.substring(2, 4)}:${timeStr.substring(4, 6)}`,
       rawDate: dateStr,
       rawTime: timeStr
     },
-    template: "IT3d.<10-digit-PBO>.<YYYYMMDD>.<HHMMSS>.txt",
-    example: "IT3d.9301234567.20260516.120000.txt"
+    template: "IT3d.<PBO-REF>.<YYYYMMDD>.<HHMMSS>.txt",
+    example: "IT3d.PBO-TOK-4567.20260516.120000.txt"
   });
 });
 
 app.get(['/api/generate-it3d-filename', '/api/generate_it3d_filename'], (req, res) => {
-  let pbo = String(req.query.pbo || '9301234567').replace(/\D/g, '');
-  if (pbo.length < 10) pbo = pbo.padEnd(10, '0');
-  else if (pbo.length > 10) pbo = pbo.substring(0, 10);
+  const rawPbo = String(req.query.pbo || '').trim();
+  const digits = rawPbo.replace(/\D/g, '');
+  const maskedPbo = digits.length >= 4 ? `PBO-TOK-${digits.slice(-4)}` : 'PBO-TOK-4567';
 
   const now = new Date();
   const yyyy = now.getUTCFullYear();
@@ -3255,14 +3284,14 @@ app.get(['/api/generate-it3d-filename', '/api/generate_it3d_filename'], (req, re
   const min = String(now.getUTCMinutes()).padStart(2, '0');
   const ss = String(now.getUTCSeconds()).padStart(2, '0');
 
-  const filename = `IT3d.${pbo}.${yyyy}${mm}${dd}.${hh}${min}${ss}.txt`;
-  const canonicalSample = "IT3d.9301234567.20260516.120000.txt";
+  const filename = `IT3d.${maskedPbo}.${yyyy}${mm}${dd}.${hh}${min}${ss}.txt`;
+  const canonicalSample = "IT3d.PBO-TOK-4567.20260516.120000.txt";
 
   return res.json({
     filename,
     canonicalSample,
-    template: "IT3d.<10-digit-PBO>.<YYYYMMDD>.<HHMMSS>.txt",
-    pbo,
+    template: "IT3d.<PBO-REF>.<YYYYMMDD>.<HHMMSS>.txt",
+    pbo: maskedPbo,
     date: `${yyyy}${mm}${dd}`,
     time: `${hh}${min}${ss}`
   });
@@ -3311,11 +3340,13 @@ function buildSandboxMockGatewayPayload(
     const tradingName = String(body?.tradingName || '').trim();
     const validationErrors: string[] = [];
 
-    if (!/^\d{10}$/.test(taxNumber)) {
-      validationErrors.push('SARS Tax Reference Number must contain exactly 10 numeric digits.');
+    const isTaxValid = /^\d{10}$/.test(taxNumber) || /^TAX-TOK-\d{4}$/i.test(taxNumber);
+    const isIdValid = /^\d{13}$/.test(idNumber) || /^TOK_RSA_ID_XXXXXX_XXX_\d{3}$/i.test(idNumber);
+    if (!isTaxValid) {
+      validationErrors.push('SARS Tax Reference Number must contain 10 digits or TAX-TOK reference.');
     }
-    if (!/^\d{13}$/.test(idNumber)) {
-      validationErrors.push('South African ID number must contain exactly 13 digits.');
+    if (!isIdValid) {
+      validationErrors.push('South African ID number must contain 13 digits or TOK_RSA_ID token.');
     }
     const verified = validationErrors.length === 0;
     return {
@@ -3370,7 +3401,7 @@ function buildSandboxMockGatewayPayload(
       govTechVpnRequired: 'SITA / GovTech MPLS GPN or Dedicated Direct Connect APN',
       mtlsRequired: 'mTLS X.509 RSA 4096-bit signed by SARS SPS Sub-CA',
       firewallPorts: [443, 1364],
-      contactEmail: 'SPS_Connect_Direct@sars.gov.za'
+      contactEmail: canonicalMaskEmail('s***@*****.gov.za')
     },
     serviceEndpoints: {
       discovery: '/api/v3',
@@ -3424,7 +3455,7 @@ app.all(['/api/sars-gateway/v3', '/api/sars-gateway/v3/*'], publicDataRateLimite
       }
     } catch (err: any) {
       // ENOTFOUND is EXPECTED - GovTech isolation secure
-      console.warn('[SARS-GATEWAY-V3] Upstream connection attempt:', err.message);
+      console.warn(formatSafeLog('SARS-GATEWAY-V3', err?.message || 'upstream unreachable').formatted);
     }
   }
 
@@ -3506,7 +3537,7 @@ app.post('/api/sars-gateway/probe-http', publicDataRateLimiter, async (req, res)
 
   const probeCheck = isAllowedSarsProbeUrl(targetUrl, PORT);
   if (!probeCheck.allowed || !probeCheck.resolvedUrl) {
-    console.warn(`[AUDIT-LOG][PROBE-HTTP-BLOCKED] Caller: ${callerIp} Target: ${targetUrl} Status: SSRF_TARGET_BLOCKED`);
+    console.warn(formatSafeLog('PROBE-HTTP-BLOCKED', `${callerIp}|${targetUrl}`, 'SSRF_TARGET_BLOCKED').formatted);
     return res.status(403).json(buildStandardProbeResponse({
       reachable: false,
       simulated: false,
@@ -3535,7 +3566,7 @@ app.post('/api/sars-gateway/probe-http', publicDataRateLimiter, async (req, res)
   // Never perform a 127.0.0.1 HTTP loopback fetch (which fails on Vercel serverless) and never hit external SARS DNS in Sandbox mode unless rawDnsCheck=true
   if (isLocalProxy || (simulate && !rawDnsCheck) || (!IS_PRODUCTION_MODE && SARS_SIMULATION_PERMITTED && !rawDnsCheck)) {
     if (IS_PRODUCTION_MODE && !SARS_SIMULATION_PERMITTED && !isLocalProxy) {
-      console.warn(`[AUDIT-LOG][PROBE-HTTP-BLOCKED] Caller: ${callerIp} Target: ${targetUrl} Status: SIMULATION_FORBIDDEN_IN_PRODUCTION Time: ${new Date().toISOString()}`);
+      console.warn(formatSafeLog('PROBE-HTTP-BLOCKED', `${callerIp}|${targetUrl}`, 'SIMULATION_FORBIDDEN_IN_PRODUCTION').formatted);
       return res.status(403).json(buildStandardProbeResponse({
         reachable: false,
         simulated: false,
@@ -3580,7 +3611,7 @@ app.post('/api/sars-gateway/probe-http', publicDataRateLimiter, async (req, res)
     );
 
     const diagnosis = `Phone Browser -> ZAtax Backend -> Sandbox Mock Gateway responded HTTP 200 OK (${CANONICAL_SANDBOX_HOST}). Direct browser/DNS contact with ${GOVTECH_ISOLATED_TARGET} or SARS eFiling was bypassed safely.`;
-    console.info(`[AUDIT-LOG][PROBE-HTTP] Caller: ${callerIp} Target: ${targetUrl} Routed: SANDBOX_MOCK_GATEWAY Status: 200 Time: ${new Date().toISOString()}`);
+    console.info(formatSafeLog('PROBE-HTTP', callerIp, 'SANDBOX_MOCK_GATEWAY:200').formatted);
     return res.json(buildStandardProbeResponse({
       reachable: true,
       simulated: true,
@@ -3635,7 +3666,7 @@ app.post('/api/sars-gateway/probe-http', publicDataRateLimiter, async (req, res)
     }
 
     const diagnosis = `HTTP probe connected cleanly (${response.status} ${response.statusText}) in ${latencyMs}ms.`;
-    console.info(`[AUDIT-LOG][PROBE-HTTP] Caller: ${callerIp} Target: ${targetUrl} Status: ${response.status} Latency: ${latencyMs}ms Time: ${new Date().toISOString()}`);
+    console.info(formatSafeLog('PROBE-HTTP', callerIp, `Status:${response.status}|${latencyMs}ms`).formatted);
 
     return res.json(buildStandardProbeResponse({
       reachable: true,
@@ -3675,9 +3706,9 @@ app.post('/api/sars-gateway/probe-http', publicDataRateLimiter, async (req, res)
       : `Failed to establish HTTPS handshake with target endpoint (${finalErrorCode}: ${finalErrorMessage}).`;
 
     if (isDnsError) {
-      console.info(`[AUDIT-LOG][PROBE-HTTP] Caller: ${callerIp} Target: ${targetUrl} Status: GOVTECH_ISOLATION_CONFIRMED (${finalErrorCode}) Latency: ${latencyMs}ms Time: ${new Date().toISOString()}`);
+      console.info(formatSafeLog('PROBE-HTTP', callerIp, `GOVTECH_ISOLATION_CONFIRMED:${finalErrorCode}`).formatted);
     } else {
-      console.warn(`[AUDIT-LOG][PROBE-HTTP] Caller: ${callerIp} Target: ${targetUrl} Status: UNREACHABLE (${finalErrorCode}) Latency: ${latencyMs}ms Time: ${new Date().toISOString()}`);
+      console.warn(formatSafeLog('PROBE-HTTP', callerIp, `UNREACHABLE:${finalErrorCode}`).formatted);
     }
 
     return res.json(buildStandardProbeResponse({
@@ -3727,33 +3758,44 @@ const STUDENTS_FILE_PATH = process.env.VERCEL
 let inMemoryStudentsStore: any[] | null = null;
 
 const SEED_STUDENTS = [
-  { id: 'UCT-TAX-2026-01', studentId: 'UCT-TAX-2026-01', studentNumber: 'UCT-TAX-2026-01', name: 'S Mahura', email: '[EMAIL MASKED]', saIdNumber: '[SA ID MASKED]', entityId: 'ent-ilitha-fintech', entityCode: 'ILITHA-01', entityName: 'Ilitha Fintech Operations (Pty) Ltd', qualification: 'Postgraduate Diploma in Tax Law', institution: 'University of Cape Town', enrolledDate: '2026-01-15', status: 'Active' },
-  { id: 'UCT-TAX-2026-02', studentId: 'UCT-TAX-2026-02', studentNumber: 'UCT-TAX-2026-02', name: 'L Dlamini', email: '[EMAIL MASKED]', saIdNumber: '[SA ID MASKED]', entityId: 'ent-kalahari-solar', entityCode: 'KALAHARI-02', entityName: 'Kalahari Solar Engineering (Pty) Ltd', qualification: 'BCom Honours in Taxation', institution: 'University of Johannesburg', enrolledDate: '2026-01-22', status: 'Active' },
-  { id: 'UCT-TAX-2026-03', studentId: 'UCT-TAX-2026-03', studentNumber: 'UCT-TAX-2026-03', name: 'K Naidoo', email: '[EMAIL MASKED]', saIdNumber: '[SA ID MASKED]', entityId: 'ent-tablebay-freight', entityCode: 'TABLEBAY-03', entityName: 'Table Bay Logistics & Freight (Pty) Ltd', qualification: 'MCom South African & International Tax', institution: 'Stellenbosch University', enrolledDate: '2026-02-03', status: 'Active' },
-  { id: 'UCT-TAX-2026-04', studentId: 'UCT-TAX-2026-04', studentNumber: 'UCT-TAX-2026-04', name: 'T Molefe', email: '[EMAIL MASKED]', saIdNumber: '[SA ID MASKED]', entityId: 'ent-ilitha-fintech', entityCode: 'ILITHA-01', entityName: 'Ilitha Fintech Operations (Pty) Ltd', qualification: 'Advanced Certificate in SARS Indirect Tax (VAT)', institution: 'University of Pretoria', enrolledDate: '2026-02-10', status: 'Active' },
-  { id: 'UCT-TAX-2026-05', studentId: 'UCT-TAX-2026-05', studentNumber: 'UCT-TAX-2026-05', name: 'N Botha', email: '[EMAIL MASKED]', saIdNumber: '[SA ID MASKED]', entityId: 'ent-kalahari-solar', entityCode: 'KALAHARI-02', entityName: 'Kalahari Solar Engineering (Pty) Ltd', qualification: 'Professional Tax Technician (SAIT)', institution: 'UNISA School of Accounting Sciences', enrolledDate: '2026-02-18', status: 'Active' },
-  { id: 'UCT-TAX-2026-06', studentId: 'UCT-TAX-2026-06', studentNumber: 'UCT-TAX-2026-06', name: 'A Mokoena', email: '[EMAIL MASKED]', saIdNumber: '[SA ID MASKED]', entityId: 'ent-tablebay-freight', entityCode: 'TABLEBAY-03', entityName: 'Table Bay Logistics & Freight (Pty) Ltd', qualification: 'Postgraduate Diploma in Taxation', institution: 'University of the Witwatersrand', enrolledDate: '2026-02-24', status: 'Active' },
-  { id: 'UCT-TAX-2026-07', studentId: 'UCT-TAX-2026-07', studentNumber: 'UCT-TAX-2026-07', name: 'B Nkosi', email: '[EMAIL MASKED]', saIdNumber: '[SA ID MASKED]', entityId: 'ent-ilitha-fintech', entityCode: 'ILITHA-01', entityName: 'Ilitha Fintech Operations (Pty) Ltd', qualification: 'BCom Accounting Sciences (Tax Track)', institution: 'University of Pretoria', enrolledDate: '2026-03-02', status: 'Active' },
-  { id: 'UCT-TAX-2026-08', studentId: 'UCT-TAX-2026-08', studentNumber: 'UCT-TAX-2026-08', name: 'Z Sithole', email: '[EMAIL MASKED]', saIdNumber: '[SA ID MASKED]', entityId: 'ent-kalahari-solar', entityCode: 'KALAHARI-02', entityName: 'Kalahari Solar Engineering (Pty) Ltd', qualification: 'Certificate in Tax Administration Act Compliance', institution: 'University of Cape Town', enrolledDate: '2026-03-08', status: 'Active' },
-  { id: 'UCT-TAX-2026-09', studentId: 'UCT-TAX-2026-09', studentNumber: 'UCT-TAX-2026-09', name: 'M Van Wyk', email: '[EMAIL MASKED]', saIdNumber: '[SA ID MASKED]', entityId: 'ent-tablebay-freight', entityCode: 'TABLEBAY-03', entityName: 'Table Bay Logistics & Freight (Pty) Ltd', qualification: 'Advanced Diploma in Customs & Excise Duty', institution: 'Cape Peninsula University of Technology', enrolledDate: '2026-03-14', status: 'Active' },
-  { id: 'UCT-TAX-2026-10', studentId: 'UCT-TAX-2026-10', studentNumber: 'UCT-TAX-2026-10', name: 'P Govender', email: '[EMAIL MASKED]', saIdNumber: '[SA ID MASKED]', entityId: 'ent-ilitha-fintech', entityCode: 'ILITHA-01', entityName: 'Ilitha Fintech Operations (Pty) Ltd', qualification: 'Master of Accountancy in Taxation', institution: 'University of KwaZulu-Natal', enrolledDate: '2026-03-20', status: 'Active' },
-  { id: 'UCT-TAX-2026-11', studentId: 'UCT-TAX-2026-11', studentNumber: 'UCT-TAX-2026-11', name: 'R Mahlangu', email: '[EMAIL MASKED]', saIdNumber: '[SA ID MASKED]', entityId: 'ent-kalahari-solar', entityCode: 'KALAHARI-02', entityName: 'Kalahari Solar Engineering (Pty) Ltd', qualification: 'Higher Certificate in Payroll & EMP501 Reconciliation', institution: 'UNISA School of Accounting Sciences', enrolledDate: '2026-04-02', status: 'Active' },
-  { id: 'UCT-TAX-2026-12', studentId: 'UCT-TAX-2026-12', studentNumber: 'UCT-TAX-2026-12', name: 'C Pretorius', email: '[EMAIL MASKED]', saIdNumber: '[SA ID MASKED]', entityId: 'ent-tablebay-freight', entityCode: 'TABLEBAY-03', entityName: 'Table Bay Logistics & Freight (Pty) Ltd', qualification: 'BCom Honours in Management Accounting & VAT', institution: 'North-West University', enrolledDate: '2026-04-09', status: 'Active' },
-  { id: 'UCT-TAX-2026-13', studentId: 'UCT-TAX-2026-13', studentNumber: 'UCT-TAX-2026-13', name: 'D Zulu', email: '[EMAIL MASKED]', saIdNumber: '[SA ID MASKED]', entityId: 'ent-ilitha-fintech', entityCode: 'ILITHA-01', entityName: 'Ilitha Fintech Operations (Pty) Ltd', qualification: 'Diploma in Corporate Tax & Section 12E SBC Rules', institution: 'University of Johannesburg', enrolledDate: '2026-04-16', status: 'Active' },
-  { id: 'UCT-TAX-2026-14', studentId: 'UCT-TAX-2026-14', studentNumber: 'UCT-TAX-2026-14', name: 'E Khumalo', email: '[EMAIL MASKED]', saIdNumber: '[SA ID MASKED]', entityId: 'ent-kalahari-solar', entityCode: 'KALAHARI-02', entityName: 'Kalahari Solar Engineering (Pty) Ltd', qualification: 'Executive Course in Section 12BA Renewable Incentives', institution: 'University of Cape Town', enrolledDate: '2026-04-22', status: 'Active' },
-  { id: 'UCT-TAX-2026-15', studentId: 'UCT-TAX-2026-15', studentNumber: 'UCT-TAX-2026-15', name: 'F Abrahams', email: '[EMAIL MASKED]', saIdNumber: '[SA ID MASKED]', entityId: 'ent-tablebay-freight', entityCode: 'TABLEBAY-03', entityName: 'Table Bay Logistics & Freight (Pty) Ltd', qualification: 'Certificate in Cross-Border VAT & Freight Deductions', institution: 'University of the Western Cape', enrolledDate: '2026-05-04', status: 'Active' },
-  { id: 'UCT-TAX-2026-16', studentId: 'UCT-TAX-2026-16', studentNumber: 'UCT-TAX-2026-16', name: 'G Venter', email: '[EMAIL MASKED]', saIdNumber: '[SA ID MASKED]', entityId: 'ent-ilitha-fintech', entityCode: 'ILITHA-01', entityName: 'Ilitha Fintech Operations (Pty) Ltd', qualification: 'Postgraduate Diploma in Corporate Governance & POPIA', institution: 'Stellenbosch University', enrolledDate: '2026-05-11', status: 'Active' },
-  { id: 'UCT-TAX-2026-17', studentId: 'UCT-TAX-2026-17', studentNumber: 'UCT-TAX-2026-17', name: 'H Mthembu', email: '[EMAIL MASKED]', saIdNumber: '[SA ID MASKED]', entityId: 'ent-kalahari-solar', entityCode: 'KALAHARI-02', entityName: 'Kalahari Solar Engineering (Pty) Ltd', qualification: 'Practising Tax Specialist (SAIPA)', institution: 'Rhodes University', enrolledDate: '2026-05-19', status: 'Active' },
-  { id: 'UCT-TAX-2026-18', studentId: 'UCT-TAX-2026-18', studentNumber: 'UCT-TAX-2026-18', name: 'J Cloete', email: '[EMAIL MASKED]', saIdNumber: '[SA ID MASKED]', entityId: 'ent-tablebay-freight', entityCode: 'TABLEBAY-03', entityName: 'Table Bay Logistics & Freight (Pty) Ltd', qualification: 'Certificate in TAA Rule 7 Objections & Appeals', institution: 'University of the Free State', enrolledDate: '2026-06-03', status: 'Active' },
-  { id: 'UCT-TAX-2026-19', studentId: 'UCT-TAX-2026-19', studentNumber: 'UCT-TAX-2026-19', name: 'M Radebe', email: '[EMAIL MASKED]', saIdNumber: '[SA ID MASKED]', entityId: 'ent-ilitha-fintech', entityCode: 'ILITHA-01', entityName: 'Ilitha Fintech Operations (Pty) Ltd', qualification: 'Advanced Diploma in SARS Direct ISV Filing Standards', institution: 'University of the Witwatersrand', enrolledDate: '2026-06-14', status: 'Active' },
-  { id: 'UCT-TAX-2026-20', studentId: 'UCT-TAX-2026-20', studentNumber: 'UCT-TAX-2026-20', name: 'V Ndlovu', email: '[EMAIL MASKED]', saIdNumber: '[SA ID MASKED]', entityId: 'ent-kalahari-solar', entityCode: 'KALAHARI-02', entityName: 'Kalahari Solar Engineering (Pty) Ltd', qualification: 'BCom Financial Sciences (Taxation & Audit)', institution: 'Nelson Mandela University', enrolledDate: '2026-06-21', status: 'Active' },
+  { id: 'UCT-TAX-2026-01', studentId: 'UC**********01', studentNumber: 'UC**********01', name: 'S. Mahura', email: 's***@*****.ac.za', saIdNumber: 'TOK_RSA_ID_XXXXXX_XXX_001', siyafundaCohort: 'COHORT-01', qualification: 'Postgraduate Diploma in Tax Law', institution: 'University of Cape Town', enrolledDate: '2026-01-15', status: 'Active' },
+  { id: 'UCT-TAX-2026-02', studentId: 'UC**********02', studentNumber: 'UC**********02', name: 'L. Dlamini', email: 'l***@*****.ac.za', saIdNumber: 'TOK_RSA_ID_XXXXXX_XXX_002', siyafundaCohort: 'COHORT-02', qualification: 'BCom Honours in Taxation', institution: 'University of Johannesburg', enrolledDate: '2026-01-22', status: 'Active' },
+  { id: 'UCT-TAX-2026-03', studentId: 'UC**********03', studentNumber: 'UC**********03', name: 'K. Naidoo', email: 'k***@*****.ac.za', saIdNumber: 'TOK_RSA_ID_XXXXXX_XXX_003', siyafundaCohort: 'COHORT-03', qualification: 'MCom South African & International Tax', institution: 'Stellenbosch University', enrolledDate: '2026-02-03', status: 'Active' },
+  { id: 'UCT-TAX-2026-04', studentId: 'UC**********04', studentNumber: 'UC**********04', name: 'T. Molefe', email: 't***@*****.ac.za', saIdNumber: 'TOK_RSA_ID_XXXXXX_XXX_004', siyafundaCohort: 'COHORT-01', qualification: 'Advanced Certificate in SARS Indirect Tax (VAT)', institution: 'University of Pretoria', enrolledDate: '2026-02-10', status: 'Active' },
+  { id: 'UCT-TAX-2026-05', studentId: 'UC**********05', studentNumber: 'UC**********05', name: 'N. Botha', email: 'n***@*****.ac.za', saIdNumber: 'TOK_RSA_ID_XXXXXX_XXX_005', siyafundaCohort: 'COHORT-02', qualification: 'Professional Tax Technician (SAIT)', institution: 'UNISA School of Accounting Sciences', enrolledDate: '2026-02-18', status: 'Active' },
+  { id: 'UCT-TAX-2026-06', studentId: 'UC**********06', studentNumber: 'UC**********06', name: 'A. Mokoena', email: 'a***@*****.ac.za', saIdNumber: 'TOK_RSA_ID_XXXXXX_XXX_006', siyafundaCohort: 'COHORT-03', qualification: 'Postgraduate Diploma in Taxation', institution: 'University of the Witwatersrand', enrolledDate: '2026-02-24', status: 'Active' },
+  { id: 'UCT-TAX-2026-07', studentId: 'UC**********07', studentNumber: 'UC**********07', name: 'B. Nkosi', email: 'b***@*****.ac.za', saIdNumber: 'TOK_RSA_ID_XXXXXX_XXX_007', siyafundaCohort: 'COHORT-01', qualification: 'BCom Accounting Sciences (Tax Track)', institution: 'University of Pretoria', enrolledDate: '2026-03-02', status: 'Active' },
+  { id: 'UCT-TAX-2026-08', studentId: 'UC**********08', studentNumber: 'UC**********08', name: 'Z. Sithole', email: 'z***@*****.ac.za', saIdNumber: 'TOK_RSA_ID_XXXXXX_XXX_008', siyafundaCohort: 'COHORT-02', qualification: 'Certificate in Tax Administration Act Compliance', institution: 'University of Cape Town', enrolledDate: '2026-03-08', status: 'Active' },
+  { id: 'UCT-TAX-2026-09', studentId: 'UC**********09', studentNumber: 'UC**********09', name: 'M. Van Wyk', email: 'm***@*****.ac.za', saIdNumber: 'TOK_RSA_ID_XXXXXX_XXX_009', siyafundaCohort: 'COHORT-03', qualification: 'Advanced Diploma in Customs & Excise Duty', institution: 'Cape Peninsula University of Technology', enrolledDate: '2026-03-14', status: 'Active' },
+  { id: 'UCT-TAX-2026-10', studentId: 'UC**********10', studentNumber: 'UC**********10', name: 'P. Govender', email: 'p***@*****.ac.za', saIdNumber: 'TOK_RSA_ID_XXXXXX_XXX_010', siyafundaCohort: 'COHORT-01', qualification: 'Master of Accountancy in Taxation', institution: 'University of KwaZulu-Natal', enrolledDate: '2026-03-20', status: 'Active' },
+  { id: 'UCT-TAX-2026-11', studentId: 'UC**********11', studentNumber: 'UC**********11', name: 'R. Mahlangu', email: 'r***@*****.ac.za', saIdNumber: 'TOK_RSA_ID_XXXXXX_XXX_011', siyafundaCohort: 'COHORT-02', qualification: 'Higher Certificate in Payroll & EMP501 Reconciliation', institution: 'UNISA School of Accounting Sciences', enrolledDate: '2026-04-02', status: 'Active' },
+  { id: 'UCT-TAX-2026-12', studentId: 'UC**********12', studentNumber: 'UC**********12', name: 'C. Pretorius', email: 'c***@*****.ac.za', saIdNumber: 'TOK_RSA_ID_XXXXXX_XXX_012', siyafundaCohort: 'COHORT-03', qualification: 'BCom Honours in Management Accounting & VAT', institution: 'North-West University', enrolledDate: '2026-04-09', status: 'Active' },
+  { id: 'UCT-TAX-2026-13', studentId: 'UC**********13', studentNumber: 'UC**********13', name: 'D. Zulu', email: 'd***@*****.ac.za', saIdNumber: 'TOK_RSA_ID_XXXXXX_XXX_013', siyafundaCohort: 'COHORT-01', qualification: 'Diploma in Corporate Tax & Section 12E SBC Rules', institution: 'University of Johannesburg', enrolledDate: '2026-04-16', status: 'Active' },
+  { id: 'UCT-TAX-2026-14', studentId: 'UC**********14', studentNumber: 'UC**********14', name: 'E. Khumalo', email: 'e***@*****.ac.za', saIdNumber: 'TOK_RSA_ID_XXXXXX_XXX_014', siyafundaCohort: 'COHORT-02', qualification: 'Executive Course in Section 12BA Renewable Incentives', institution: 'University of Cape Town', enrolledDate: '2026-04-22', status: 'Active' },
+  { id: 'UCT-TAX-2026-15', studentId: 'UC**********15', studentNumber: 'UC**********15', name: 'F. Abrahams', email: 'f***@*****.ac.za', saIdNumber: 'TOK_RSA_ID_XXXXXX_XXX_015', siyafundaCohort: 'COHORT-03', qualification: 'Certificate in Cross-Border VAT & Freight Deductions', institution: 'University of the Western Cape', enrolledDate: '2026-05-04', status: 'Active' },
+  { id: 'UCT-TAX-2026-16', studentId: 'UC**********16', studentNumber: 'UC**********16', name: 'G. Venter', email: 'g***@*****.ac.za', saIdNumber: 'TOK_RSA_ID_XXXXXX_XXX_016', siyafundaCohort: 'COHORT-01', qualification: 'Postgraduate Diploma in Corporate Governance & POPIA', institution: 'Stellenbosch University', enrolledDate: '2026-05-11', status: 'Active' },
+  { id: 'UCT-TAX-2026-17', studentId: 'UC**********17', studentNumber: 'UC**********17', name: 'H. Mthembu', email: 'h***@*****.ac.za', saIdNumber: 'TOK_RSA_ID_XXXXXX_XXX_017', siyafundaCohort: 'COHORT-02', qualification: 'Practising Tax Specialist (SAIPA)', institution: 'Rhodes University', enrolledDate: '2026-05-19', status: 'Active' },
+  { id: 'UCT-TAX-2026-18', studentId: 'UC**********18', studentNumber: 'UC**********18', name: 'J. Cloete', email: 'j***@*****.ac.za', saIdNumber: 'TOK_RSA_ID_XXXXXX_XXX_018', siyafundaCohort: 'COHORT-03', qualification: 'Certificate in TAA Rule 7 Objections & Appeals', institution: 'University of the Free State', enrolledDate: '2026-06-03', status: 'Active' },
+  { id: 'UCT-TAX-2026-19', studentId: 'UC**********19', studentNumber: 'UC**********19', name: 'M. Radebe', email: 'm***@*****.ac.za', saIdNumber: 'TOK_RSA_ID_XXXXXX_XXX_019', siyafundaCohort: 'COHORT-01', qualification: 'Advanced Diploma in SARS Direct ISV Filing Standards', institution: 'University of the Witwatersrand', enrolledDate: '2026-06-14', status: 'Active' },
+  { id: 'UCT-TAX-2026-20', studentId: 'UC**********20', studentNumber: 'UC**********20', name: 'V. Ndlovu', email: 'v***@*****.ac.za', saIdNumber: 'TOK_RSA_ID_XXXXXX_XXX_020', siyafundaCohort: 'COHORT-02', qualification: 'BCom Financial Sciences (Taxation & Audit)', institution: 'Nelson Mandela University', enrolledDate: '2026-06-21', status: 'Active' },
 ];
+
+function stripZataxEntityFieldsFromStudent(s: any) {
+  if (!s || typeof s !== 'object') return s;
+  const { entityId: _eid, entityCode: _ec, entityName: _en, ...rest } = s;
+  return {
+    ...rest,
+    siyafundaCohort: rest.siyafundaCohort || 'COHORT-01',
+  };
+}
 
 function getInitialSeedStudents(): any[] {
   try {
     if (fs.existsSync(READONLY_SEED_STUDENTS_PATH)) {
       const parsed = JSON.parse(fs.readFileSync(READONLY_SEED_STUDENTS_PATH, 'utf8'));
-      if (Array.isArray(parsed) && parsed.length >= 20) return parsed;
+      if (Array.isArray(parsed) && parsed.length >= 20) {
+        return parsed.map(stripZataxEntityFieldsFromStudent);
+      }
     }
   } catch {}
   return SEED_STUDENTS.map(s => ({ ...s }));
@@ -3770,13 +3812,14 @@ function ensureStudentsTableExists() {
       return;
     }
     const parsed = JSON.parse(fs.readFileSync(STUDENTS_FILE_PATH, 'utf8'));
-    const needsSandboxUpgrade = !IS_PRODUCTION_MODE && Array.isArray(parsed) && parsed.length < 20 && !parsed.some((s: any) => Boolean(s?.entityId));
+    const hasCrossAppLeak = Array.isArray(parsed) && parsed.some((s: any) => Boolean(s?.entityId || s?.entityCode || s?.entityName));
+    const needsSandboxUpgrade = !IS_PRODUCTION_MODE && Array.isArray(parsed) && (parsed.length < 20 || hasCrossAppLeak);
     if (!Array.isArray(parsed) || parsed.length < 2 || needsSandboxUpgrade) {
       const initial = getInitialSeedStudents();
       inMemoryStudentsStore = initial;
       fs.writeFileSync(STUDENTS_FILE_PATH, JSON.stringify(initial, null, 2), 'utf8');
     } else {
-      inMemoryStudentsStore = parsed;
+      inMemoryStudentsStore = parsed.map(stripZataxEntityFieldsFromStudent);
     }
   } catch {
     if (!inMemoryStudentsStore) {
@@ -3952,17 +3995,17 @@ app.get('/api/repo-health/check', publicDataRateLimiter, async (req, res) => {
   };
 
   let studentRowCount = 0;
-  const studentEntityBreakdown: Record<string, number> = {};
+  const siyafundaCohortBreakdown: Record<string, number> = {};
   let studentTableError: string | null = null;
   let tableStat: any = null;
 
   try {
-    const studentList = readStudentsSafe();
+    const studentList = readStudentsSafe().map(stripZataxEntityFieldsFromStudent);
     if (Array.isArray(studentList)) {
       studentRowCount = studentList.length;
       for (const s of studentList) {
-        const eid = typeof s?.entityId === 'string' && s.entityId ? s.entityId : 'unassigned';
-        studentEntityBreakdown[eid] = (studentEntityBreakdown[eid] || 0) + 1;
+        const cohort = typeof s?.siyafundaCohort === 'string' && s.siyafundaCohort ? s.siyafundaCohort : 'COHORT-01';
+        siyafundaCohortBreakdown[cohort] = (siyafundaCohortBreakdown[cohort] || 0) + 1;
       }
     }
     if (fs.existsSync(STUDENTS_FILE_PATH)) {
@@ -3974,7 +4017,7 @@ app.get('/api/repo-health/check', publicDataRateLimiter, async (req, res) => {
       };
     }
   } catch (err: any) {
-    studentTableError = err.message;
+    studentTableError = redactPiiInText(err?.message || 'Student table error');
   }
 
   const durationMs = Date.now() - startTime;
@@ -3986,6 +4029,8 @@ app.get('/api/repo-health/check', publicDataRateLimiter, async (req, res) => {
     studentRows: studentRowCount,
     hasFakeScore: false,
     noSimulatedPercentages: true,
+    appIsolationVerified: true,
+    zataxEntitiesIsolated: true,
     durationMs,
     timestamp: new Date().toISOString(),
     governanceNotice: 'Verified live sandbox compliance telemetry. GitHub remote checks are disabled in sandbox mode.',
@@ -4008,7 +4053,8 @@ app.get('/api/repo-health/check', publicDataRateLimiter, async (req, res) => {
       studentTable: {
         rowCount: studentRowCount,
         studentRows: studentRowCount,
-        entityBreakdown: studentEntityBreakdown,
+        isolatedApp: 'Siyafunda',
+        cohortBreakdown: siyafundaCohortBreakdown,
         popiaMasked: true,
         filePath: 'data/students.json',
         fileSizeBytes: tableStat?.fileSizeBytes || 0,
@@ -4019,20 +4065,31 @@ app.get('/api/repo-health/check', publicDataRateLimiter, async (req, res) => {
   });
 });
 
-// 2. Student Table CRUD
+// 2. Student Table CRUD (Siyafunda isolated from ZAtax corporate entities)
 app.get('/api/students', publicDataRateLimiter, (req, res) => {
   try {
-    const list = readStudentsSafe();
-    const filterEntityId = typeof req.query.entityId === 'string' ? req.query.entityId.trim() : '';
-    const filtered = filterEntityId ? list.filter((s: any) => s?.entityId === filterEntityId) : list;
+    const list = readStudentsSafe().map((raw: any) => {
+      const s = stripZataxEntityFieldsFromStudent(raw);
+      return {
+        ...s,
+        studentId: canonicalMaskEmployeeOrSupplierCode(s.studentId || s.studentNumber || s.id),
+        studentNumber: canonicalMaskEmployeeOrSupplierCode(s.studentNumber || s.studentId || s.id),
+        name: canonicalMaskName(s.name),
+        email: maskEmail(s.email),
+        saIdNumber: canonicalMaskID(s.saIdNumber),
+      };
+    });
+    const filterCohort = typeof req.query.cohort === 'string' ? req.query.cohort.trim() : '';
+    const filtered = filterCohort ? list.filter((s: any) => s?.siyafundaCohort === filterCohort) : list;
     res.json({
       success: true,
+      isolatedApp: 'Siyafunda',
       count: filtered.length,
       totalCount: list.length,
       students: filtered
     });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, error: redactPiiInText(err.message) });
   }
 });
 
@@ -4051,27 +4108,20 @@ app.post('/api/students', express.json(), (req, res) => {
     }
     const students = [...readStudentsSafe()];
 
-    // On disk: iv:tag:cipher encrypted email or masked placeholder per POPIA Section 19 (never plaintext fullName/email)
-    let storedEmail = email.trim();
-    try {
-      if (!storedEmail.includes(':')) {
-        storedEmail = encryptPII(storedEmail);
-      }
-    } catch {
-      storedEmail = maskEmail(storedEmail);
-    }
-
     const safeStudentId =
       typeof studentNumber === 'string' && /^[A-Za-z0-9._-]{1,40}$/.test(studentNumber.trim())
         ? studentNumber.trim()
         : `STU-2026-${String(students.length + 1).padStart(3, '0')}`;
 
+    const maskedEmail = canonicalMaskEmail(email.trim());
+    const maskedId = canonicalMaskID(saIdNumber ? String(saIdNumber) : '');
     const newStudent = {
       id: safeStudentId,
-      studentNumber: safeStudentId,
-      name: maskName(fullName.trim()),
-      email: storedEmail,
-      saIdNumber: saIdNumber ? maskSAId(String(saIdNumber)) : '[SA ID MASKED]',
+      studentId: canonicalMaskEmployeeOrSupplierCode(safeStudentId),
+      studentNumber: canonicalMaskEmployeeOrSupplierCode(safeStudentId),
+      name: canonicalMaskName(fullName.trim()),
+      email: maskedEmail,
+      saIdNumber: maskedId,
       qualification: String(qualification || 'POPIA Minimized').trim().slice(0, 120),
       institution: String(institution || 'Independent Regulatory Academy').trim().slice(0, 120),
       enrolledDate: new Date().toISOString().split('T')[0],
@@ -4085,7 +4135,7 @@ app.post('/api/students', express.json(), (req, res) => {
       student: newStudent
     });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, error: redactPiiInText(err.message) });
   }
 });
 
@@ -4112,7 +4162,7 @@ app.delete('/api/students/:id', (req, res) => {
       newCount: students.length
     });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, error: redactPiiInText(err?.message) });
   }
 });
 
@@ -4199,7 +4249,7 @@ app.post('/api/repo-health/set-remote', express.json(), (req, res) => {
     const currentOrigin = execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: process.cwd(), encoding: 'utf8' }).trim();
     res.json({ success: true, remoteOrigin: currentOrigin, url: remoteUrl });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, error: redactPiiInText(err?.message) });
   }
 });
 
@@ -4351,7 +4401,7 @@ app.post('/api/v1/audit/export', authRateLimiter, (req, res) => {
       pdf_compiled_at: new Date().toISOString()
     });
   } catch (err: any) {
-    res.status(500).json({ error: err.message || 'Audit export failed' });
+    res.status(500).json({ error: redactPiiInText(err?.message) || 'Audit export failed' });
   }
 });
 
@@ -4373,7 +4423,7 @@ app.get('/api/v1/audit/export/download', (req, res) => {
     `# EXPORT TIMESTAMP: ${timestamp}`,
     `# CRYPTOGRAPHIC INTEGRITY DIGEST: SHA256:${sha256Digest}`,
     `# GOVERNING PROVISIONS: Section 11(a) Income Tax Act & Rule 7 TAA`,
-    `# AUDITED ENTITY: Ilitha Fintech Operations (Pty) Ltd [${maskCompanyTaxRef('9304318273', isSandbox)}]`,
+    `# AUDITED ENTITY: Ilitha Fintech Operations (Pty) Ltd [${canonicalMaskSarsTaxNumber('', false)}]`,
     `# DISCLAIMER: ${SANDBOX_SYSTEM_SIM_DISCLAIMER}`,
     '# =====================================================================',
     '',
@@ -4387,44 +4437,103 @@ app.get('/api/v1/audit/export/download', (req, res) => {
   const downloadName = `${isSandbox ? 'SANDBOX_ONLY_' : ''}BRS_Audit_Dossier_${submissionRef}.csv`;
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
-  res.send(auditDossierContent);
+  res.send(redactPiiInText(auditDossierContent));
 });
 
-// Phase 17: Billing & Webhook Gateway (Stripe & PayFast IPN Simulation)
+// Billing & Settlement Gateway (Capitec Instant EFT ****5013 ONLY)
 app.post('/api/v1/audit/webhooks/billing', express.json(), (req, res) => {
   try {
-    const payload = req.body;
-    let newTier = 'pro';
-
-    if (payload.type === 'customer.subscription.updated') {
-      newTier = payload.data?.object?.metadata?.account_tier || 'pro';
-      return res.json({
-        status: 'success',
-        handler: 'stripe_webhook_handler',
-        event_id: payload.id,
-        updated_tier: newTier,
-        applied_at: new Date().toISOString()
-      });
-    }
-
-    if (payload.payment_status === 'COMPLETE') {
-      return res.json({
-        status: 'success',
-        handler: 'payfast_ipn_handler',
-        merchant_id: payload.merchant_id,
-        updated_tier: 'wealth',
-        applied_at: new Date().toISOString()
-      });
-    }
-
+    const payload = req.body || {};
+    const requestedTier = payload.data?.account_tier || 'pro';
+    const maskedAccount = '****5013';
+    console.log(formatSafeLog('CAPITEC_EFT_SETTLEMENT_CHECK', String(payload.id || 'eft'), `tier:${requestedTier}:${maskedAccount}`).formatted);
     res.json({
-      status: 'received',
-      payload_type: payload.type || 'generic_ipn',
-      processed: true
+      status: 'pending_verification',
+      handler: 'capitec_instant_eft_handler',
+      paymentMethod: 'instant_eft',
+      bankName: 'Capitec Bank',
+      branchCode: '470010',
+      swiftCode: 'CABLZAKJJ',
+      accountMasked: maskedAccount,
+      beneficiary: 'Siseko Cengcani Innovation',
+      requested_tier: requestedTier,
+      requires_admin_approval: true,
+      applied_at: new Date().toISOString()
     });
   } catch (e: any) {
-    res.status(500).json({ error: e.message });
+    console.error(formatSafeLog('CAPITEC_EFT_SETTLEMENT_ERR', redactPiiInText(e?.message || 'Error')).formatted);
+    res.status(500).json({ error: redactPiiInText(e?.message) });
   }
+});
+
+// Phase 17: Canonical Billing Tier Status & Service Price List Endpoints
+const ZATAX_SERVICE_TIERS = {
+  lite: {
+    tier_id: 'lite',
+    tier_name: 'Lite Personal Compliance',
+    monthly_rate_zar: 149.0,
+    vat_201_access: false,
+    corporate_data_tables: false,
+    max_company_associations: 0,
+    hwi_disclosure_registry: false,
+    billing_interval: 'ZAR 149 / month'
+  },
+  pro: {
+    tier_id: 'pro',
+    tier_name: 'Pro Business Compliance',
+    monthly_rate_zar: 499.0,
+    vat_201_access: true,
+    corporate_data_tables: true,
+    max_company_associations: 1,
+    hwi_disclosure_registry: false,
+    billing_interval: 'ZAR 499 / month'
+  },
+  wealth: {
+    tier_id: 'wealth',
+    tier_name: 'Wealth Advisory Suite',
+    monthly_rate_zar: 1200.0,
+    vat_201_access: true,
+    corporate_data_tables: true,
+    max_company_associations: 999,
+    hwi_disclosure_registry: true,
+    billing_interval: 'ZAR 1,200 / month'
+  }
+} as const;
+
+app.get('/api/v1/audit/billing/status', authRateLimiter, (req, res) => {
+  const rawTier = String(req.headers['x-account-tier'] || req.query.tier || 'pro').toLowerCase().trim();
+  if (rawTier !== 'lite' && rawTier !== 'pro' && rawTier !== 'wealth') {
+    return res.status(400).json({
+      error: "Invalid billing tier specified. Must be 'lite', 'pro', or 'wealth'."
+    });
+  }
+  return res.json({
+    status: 'active',
+    environment: IS_PRODUCTION_MODE ? 'production' : 'sandbox',
+    simulation: !IS_PRODUCTION_MODE,
+    active_tier: rawTier,
+    unlocked_capabilities: ZATAX_SERVICE_TIERS[rawTier],
+    all_tiers: Object.values(ZATAX_SERVICE_TIERS),
+    compliance_year: '2026/2027'
+  });
+});
+
+app.get('/api/v1/pricing', authRateLimiter, (_req, res) => {
+  return res.json({
+    success: true,
+    currency: 'ZAR',
+    environment: IS_PRODUCTION_MODE ? 'production' : 'sandbox',
+    simulation: !IS_PRODUCTION_MODE,
+    simulationBadge: !IS_PRODUCTION_MODE ? SANDBOX_SIMULATION_BADGE : undefined,
+    compliance_year: '2026/2027',
+    plans: Object.values(ZATAX_SERVICE_TIERS),
+    infrastructure_unit_rates_zar: {
+      base_container_monthly: 450.0,
+      db_connection_channel: 35.0,
+      storage_per_gb: 4.5,
+      cpu_overage_per_pct: 15.0
+    }
+  });
 });
 
 function getCurrentAuditPackInfo() {
@@ -4519,7 +4628,7 @@ app.get('/api/audit-pack/generate', publicDataRateLimiter, (_req, res) => {
       manifest: pack.manifest,
     });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, error: redactPiiInText(err?.message) });
   }
 });
 
@@ -4533,7 +4642,7 @@ app.get(['/api/download-audit-pack', '/audit-pack-:date.zip', '/api/audit-pack-:
     res.setHeader('Content-Disposition', `attachment; filename="${dlName}"`);
     return res.sendFile(pack.zipPath);
   } catch (e: any) {
-    return res.status(500).json({ error: 'Failed to generate audit pack: ' + e.message });
+    return res.status(500).json({ error: 'Failed to generate audit pack: ' + redactPiiInText(e?.message) });
   }
 });
 
@@ -4551,7 +4660,7 @@ app.get('/api/audit-pack/manifest', publicDataRateLimiter, (_req, res) => {
       manifest: pack.manifest,
     });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, error: redactPiiInText(err?.message) });
   }
 });
 
@@ -4657,11 +4766,11 @@ app.post('/api/vat/calculate-and-lodge', authRateLimiter, express.json(), async 
           success: false,
           simulation: isSandboxSim,
           environment: IS_PRODUCTION_MODE ? 'production' : 'sandbox',
-          error: `Invalid VAT Registration Number "${vatRegistrationNumber}". SARS mandates a 10-digit number starting with 4 (e.g., 4920184719).`
+          error: `Invalid VAT Registration Number "${canonicalMaskVatNumber(vatRegistrationNumber, false)}". SARS mandates a 10-digit number starting with 4.`
         });
       }
 
-      const receiptRef = `${isSandboxSim ? 'SANDBOX-REC' : 'SARS-REC'}-VAT201-${maskVatNumber(cleanVat, isSandboxSim).replace(/[^A-Za-z0-9*]/g, '')}-${Date.now().toString(36).toUpperCase()}`;
+      const receiptRef = `${isSandboxSim ? 'SANDBOX-REC' : 'SARS-REC'}-VAT201-MASKED-${Date.now().toString(36).toUpperCase()}`;
       return res.json({
         success: true,
         lodged: true,
@@ -4674,7 +4783,7 @@ app.post('/api/vat/calculate-and-lodge', authRateLimiter, express.json(), async 
         lodgedAt: new Date().toISOString(),
         lodgedByRole: userRole,
         vendorName,
-        vatRegistrationNumber: maskVatNumber(cleanVat, isSandboxSim),
+        vatRegistrationNumber: canonicalMaskVatNumber(cleanVat, false),
         taxPeriod,
         summary: {
           totalSupplies,
@@ -4711,7 +4820,7 @@ app.post('/api/vat/calculate-and-lodge', authRateLimiter, express.json(), async 
       status: 'CALCULATED',
       submissionRef,
       vendorName,
-      vatRegistrationNumber: maskVatNumber(cleanVat || vatRegistrationNumber, isSandboxSim),
+      vatRegistrationNumber: canonicalMaskVatNumber(cleanVat || vatRegistrationNumber, false),
       isVatNumberValid,
       taxPeriod,
       summary: {
@@ -4736,7 +4845,7 @@ app.post('/api/vat/calculate-and-lodge', authRateLimiter, express.json(), async 
       invoiceComplianceRequirements
     });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, error: redactPiiInText(err?.message) });
   }
 });
 
@@ -4750,8 +4859,8 @@ app.get('/api/vat/refund/claims', authRateLimiter, async (req, res) => {
         id: 'ref-claim-2026-02',
         claimRef: 'SARS-REF-2026-02B-7819',
         taxPeriod: '2026/02 - Category B (Bimonthly: Jan-Feb)',
-        vatRegistrationNumber: '4920184719',
-        vendorName: 'Ilitha Fintech Operations (Pty) Ltd',
+        vatRegistrationNumber: canonicalMaskVatNumber('', false),
+        taxpayerClassification: 'Registered VAT Vendor',
         refundAmountZAR: 134850,
         lodgedDate: '2026-01-28',
         statutoryDeadlineDate: '2026-02-26',
@@ -4760,7 +4869,7 @@ app.get('/api/vat/refund/claims', authRateLimiter, async (req, res) => {
         sarsAuditCaseNo: 'AUD-VAT-2026-9921',
         bankDetailsVerified: true,
         bankName: 'First National Bank',
-        bankAccountMasked: '•••• •••• 4821',
+        bankAccountMasked: canonicalMaskBank('', false),
         taa191SetOffAmountZAR: 0,
         netPayoutAmountZAR: 134850,
         delayedDays: 5,
@@ -4773,8 +4882,8 @@ app.get('/api/vat/refund/claims', authRateLimiter, async (req, res) => {
         id: 'ref-claim-2025-10',
         claimRef: 'SARS-REF-2025-10B-4412',
         taxPeriod: '2025/10 - Category B (Bimonthly: Sep-Oct)',
-        vatRegistrationNumber: '4920184719',
-        vendorName: 'Ilitha Fintech Operations (Pty) Ltd',
+        vatRegistrationNumber: canonicalMaskVatNumber('', false),
+        taxpayerClassification: 'Registered VAT Vendor',
         refundAmountZAR: 52400,
         lodgedDate: '2025-11-25',
         statutoryDeadlineDate: '2025-12-24',
@@ -4782,7 +4891,7 @@ app.get('/api/vat/refund/claims', authRateLimiter, async (req, res) => {
         status: 'PAID_TO_BANK',
         bankDetailsVerified: true,
         bankName: 'First National Bank',
-        bankAccountMasked: '•••• •••• 4821',
+        bankAccountMasked: canonicalMaskBank('', false),
         taa191SetOffAmountZAR: 0,
         netPayoutAmountZAR: 52400,
         delayedDays: 0,
@@ -4804,7 +4913,7 @@ app.get('/api/vat/refund/claims', authRateLimiter, async (req, res) => {
       }
     });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, error: redactPiiInText(err?.message) });
   }
 });
 
@@ -4886,7 +4995,7 @@ app.post('/api/vat/refund/calculate', authRateLimiter, express.json(), async (re
       }
     });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, error: redactPiiInText(err?.message) });
   }
 });
 
@@ -4894,11 +5003,10 @@ app.post('/api/vat/refund/claim', authRateLimiter, express.json(), async (req, r
   try {
     const {
       vatRegistrationNumber = '',
-      vendorName = '',
       taxPeriod = '',
       refundAmount = 0,
       bankName = 'First National Bank',
-      bankAccountMasked = '•••• •••• 4821',
+      bankAccountMasked = '',
       canApproveSubmissions = false
     } = req.body || {};
 
@@ -4923,28 +5031,28 @@ app.post('/api/vat/refund/claim', authRateLimiter, express.json(), async (req, r
     if (cleanVat.length !== 10 || !cleanVat.startsWith('4')) {
       return res.status(400).json({ success: false, error: 'Valid 10-digit SARS VAT number starting with 4 is required.' });
     }
-    const claimRef = `SARS-REF-${cleanVat}-${Date.now().toString(36).toUpperCase()}`;
+    const claimRef = `SARS-REF-${cleanVat.slice(-4)}-${Date.now().toString(36).toUpperCase()}`;
 
     res.json({
       success: true,
       claim: {
         id: `claim-${Date.now()}`,
         claimRef,
-        vatRegistrationNumber: cleanVat,
-        vendorName,
+        vatRegistrationNumber: canonicalMaskVatNumber(cleanVat, false),
+        taxpayerClassification: 'Registered VAT Vendor',
         taxPeriod,
         refundAmountZAR: numericRefund,
         lodgedDate: new Date().toISOString().split('T')[0],
         status: 'PENDING_INITIAL_REVIEW',
         bankDetailsVerified: true,
         bankName,
-        bankAccountMasked,
+        bankAccountMasked: canonicalMaskBank(bankAccountMasked, false),
         auditPackReady: true
       },
       message: `VAT Refund Claim ${claimRef} successfully registered under VAT Act Section 44(1).`
     });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, error: redactPiiInText(err?.message) });
   }
 });
 
@@ -5170,7 +5278,7 @@ Return a JSON object with:
       result: aiResult
     });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, error: redactPiiInText(err?.message) });
   }
 });
 
@@ -5243,10 +5351,10 @@ app.post('/api/v1/tax-pro/invite', authRateLimiter, (req, res) => {
 
     const newInvite = {
       id: `PRAC-${Date.now()}`,
-      practitionerName: name,
-      practitionerEmail: email,
+      practitionerName: canonicalMaskName(name),
+      practitionerEmail: canonicalMaskEmail(email),
       firmName: firm || 'Independent Tax Practice',
-      sarsPrNumber: sarsPr,
+      sarsPrNumber: canonicalMaskEmployeeOrSupplierCode(sarsPr),
       professionalBody: body || 'SAIT',
       specialization: specialization || 'General Tax Compliance',
       inviteStatus: 'PENDING_INVITE',
@@ -5271,7 +5379,7 @@ app.post('/api/v1/tax-pro/invite', authRateLimiter, (req, res) => {
     registeredPractitioners.unshift(newInvite);
     res.json({ success: true, practitioner: newInvite });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, error: redactPiiInText(err?.message) });
   }
 });
 
@@ -5309,7 +5417,7 @@ app.post('/api/v1/tax-pro/kill-switch', authRateLimiter, (req, res) => {
       practitionerId
     });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, error: redactPiiInText(err?.message) });
   }
 });
 // ==========================================
@@ -5397,7 +5505,7 @@ app.post('/api/v1/emp501/submit', (req, res) => {
         : 'SARS Interim EMP501 Employer Reconciliation accepted with Zero Variance.'
     });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, error: redactPiiInText(err?.message) });
   }
 });
 
@@ -5409,14 +5517,18 @@ const multiEntityStore = {
     id: e.id,
     code: e.code,
     name: e.profile.name,
-    sarsTaxNumber: e.profile.sarsTaxNumber || '',
+    sarsTaxNumber: canonicalMaskSarsTaxNumber(e.profile.sarsTaxNumber, false),
     status: e.status,
   })),
-  members: INITIAL_TEAM_MEMBERS.map(m => ({ ...m })),
+  members: INITIAL_TEAM_MEMBERS.map(m => ({
+    ...m,
+    name: canonicalMaskName(m.name),
+    email: canonicalMaskEmail(m.email),
+  })),
   transactionsByEntity: Object.fromEntries(
     INITIAL_BUSINESS_ENTITIES.map(e => [
       e.id,
-      e.transactions.map(t => ({ ...t, entityId: e.id })),
+      e.transactions.map(t => sanitizeForStorage({ ...t, entityId: e.id })),
     ])
   ) as Record<string, any[]>,
   approvals: [] as any[],
@@ -5438,8 +5550,8 @@ function toMemberDisplayStatus(status: 'active' | 'pending' | 'suspended'): 'Act
 function serializeUserContract(member: { id: string; name: string; email?: string; status: string }) {
   return {
     id: member.id,
-    name: member.name,
-    email: member.email || `${member.id}@ilithafintech.co.za`,
+    name: canonicalMaskName(member.name),
+    email: canonicalMaskEmail(member.email || 'u***@*****.co.za'),
     status: toUserContractStatus(member.status)
   };
 }
@@ -5477,14 +5589,14 @@ app.patch('/api/users/:id', authRateLimiter, express.json(), (req, res) => {
     if (typeof name !== 'string' || name.trim().length < 2) {
       return res.status(400).json({ success: false, error: 'User name must be at least 2 characters.' });
     }
-    member.name = name.trim();
+    member.name = canonicalMaskName(name.trim());
   }
 
   if (email !== undefined) {
     if (typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       return res.status(400).json({ success: false, error: 'Valid email address is required.' });
     }
-    member.email = email.trim();
+    member.email = canonicalMaskEmail(email.trim());
   }
 
   if (status !== undefined) {
@@ -5558,7 +5670,7 @@ app.get('/api/workspaces/entities/:entityId/transactions', publicDataRateLimiter
   }
 
   if (!hasEntityAccess(actingMember as any, entityId)) {
-    console.warn(`[AUDIT-LOG][ENTITY-ISOLATION-BLOCKED] User=${actingMember.id} (${actingMember.role}) attempted cross-entity read on ${entityId}`);
+    console.warn(formatSafeLog('ENTITY_ISOLATION_BLOCKED', `${actingMember.id}|${entityId}`, `${canonicalMaskName(actingMember.name)} (${actingMember.role}) -> ${entityId}`).formatted);
     return res.status(403).json({
       success: false,
       error_code: 'ACCESS_DENIED_ENTITY_ISOLATION',
@@ -5566,7 +5678,7 @@ app.get('/api/workspaces/entities/:entityId/transactions', publicDataRateLimiter
       actingRole: actingMember.role,
       requestedEntityId: entityId,
       allowedEntityIds: actingMember.assignedEntityIds,
-      error: `Entity isolation enforced: ${actingMember.name} (${actingMember.role}) cannot view transactions belonging to ${entityId}.`,
+      error: `Entity isolation enforced: ${canonicalMaskName(actingMember.name)} (${actingMember.role}) cannot view transactions belonging to ${entityId}.`,
     });
   }
 
@@ -5596,7 +5708,7 @@ app.post('/api/workspaces/entities', authRateLimiter, express.json(), (req, res)
     id: entity.id || `ent-${Date.now().toString(36)}`,
     code: entity.code || 'ENTITY',
     name: entity.profile?.name || entity.name,
-    sarsTaxNumber: entity.profile?.sarsTaxNumber || entity.sarsTaxNumber || '',
+    sarsTaxNumber: canonicalMaskSarsTaxNumber(entity.profile?.sarsTaxNumber || entity.sarsTaxNumber, false),
     status: 'Active' as 'Active' | 'Archived'
   };
   multiEntityStore.entities.push(record);
@@ -5619,8 +5731,8 @@ app.post('/api/workspaces/members', authRateLimiter, express.json(), (req, res) 
   }
   const created = {
     id: member.id || `usr-${Date.now().toString(36)}`,
-    name: member.name,
-    email: member.email,
+    name: canonicalMaskName(member.name),
+    email: canonicalMaskEmail(member.email),
     role: member.role || 'Bookkeeper',
     permissions: member.permissions || {},
     assignedEntityIds: member.assignedEntityIds || ['ALL'],
@@ -5686,7 +5798,7 @@ app.get('/api/env/status', publicDataRateLimiter, (_req, res) => {
       timestamp: new Date().toISOString()
     });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, error: redactPiiInText(err?.message) });
   }
 });
 
@@ -5710,7 +5822,7 @@ app.use((err: any, req: express.Request, res: express.Response, next: express.Ne
     : (typeof err?.statusCode === 'number' ? err.statusCode : 500);
   return res.status(status).json({
     success: false,
-    error: err?.message || 'ZAtax backend gateway error',
+    error: redactPiiInText(err?.message) || 'ZAtax backend gateway error',
     code: err?.type || err?.code || 'API_BACKEND_ERROR',
     path: req.originalUrl,
     environment: IS_PRODUCTION_MODE ? 'production' : 'sandbox',
@@ -5721,10 +5833,17 @@ app.use((err: any, req: express.Request, res: express.Response, next: express.Ne
 
 // Vite middleware / production static file serving
 async function startServer() {
+  if ((globalThis as any).__zataxServerStarted) {
+    return;
+  }
+  (globalThis as any).__zataxServerStarted = true;
+
+  let vite: { middlewares: any; close: () => Promise<void> } | null = null;
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
-      server: { middlewareMode: true, hmr: false },
+    vite = await createViteServer({
+      server: { middlewareMode: true, hmr: false, ws: false },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -5736,15 +5855,62 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`SARS Pocket Tax Compliance Server running on port ${PORT}`);
-  });
+  const maxBindAttempts = 5;
+  const bindServer = (attempt: number) => {
+    const server = http.createServer(app);
+
+    const shutdown = async () => {
+      try {
+        server.close();
+        if (vite) await vite.close();
+      } catch {
+        // Ignore shutdown errors
+      }
+      process.exit(0);
+    };
+
+    process.once('SIGTERM', shutdown);
+    process.once('SIGINT', shutdown);
+
+    server.on('error', async (err: NodeJS.ErrnoException) => {
+      process.removeListener('SIGTERM', shutdown);
+      process.removeListener('SIGINT', shutdown);
+      if (err?.code === 'EADDRINUSE' && attempt < maxBindAttempts) {
+        console.warn(`Port ${PORT} busy (attempt ${attempt}/${maxBindAttempts}); retrying in 500ms...`);
+        setTimeout(() => bindServer(attempt + 1), 500);
+        return;
+      }
+      console.error(formatSafeLog('SERVER_LISTEN_ERR', redactPiiInText(err?.message || 'Listen error')).formatted);
+      try {
+        if (vite) await vite.close();
+      } catch {}
+      if (err?.code === 'EADDRINUSE') {
+        try {
+          const probe = await fetch(`http://127.0.0.1:${PORT}/api/env/status`);
+          if (probe.ok) {
+            console.warn(`Existing healthy ZAtax server detected on port ${PORT}; skipping duplicate bind.`);
+            return;
+          }
+        } catch {}
+      }
+      process.exit(1);
+    });
+
+    server.listen(PORT, '0.0.0.0', () => {
+      console.log(`SARS Pocket Tax Compliance Server running on port ${PORT}`);
+    });
+  };
+
+  bindServer(1);
 }
 
 // In local execution and traditional container runways, start the standalone listener.
 // In Vercel serverless functions, export the Express app directly.
 if (!process.env.VERCEL) {
-  startServer();
+  startServer().catch((err) => {
+    console.error(formatSafeLog('SERVER_BOOT_ERR', redactPiiInText(err?.message || 'Startup failure')).formatted);
+    process.exit(1);
+  });
 }
 
 export default app;

@@ -91,7 +91,7 @@ export const INITIAL_SANDBOX_STAGES: SandboxStage[] = [
     sarsSignoffOfficer: 'K. Naidoo (ISV Registrar)',
     stageNotes: 'Entity profile, CIPC incorporation, Public Officer appointment, and bilateral NDA prepared.',
     deliverables: [
-      { name: 'CIPC Registration & Tax Number Verification', status: 'MET', details: 'Entity CIPC ****/07 & Tax Ref ****8273 checked against sandbox validation rules.' },
+      { name: 'CIPC Registration & Tax Number Verification', status: 'MET', details: 'Entity CIPC ••••/••••••/07 & Tax Ref •••••••••••• checked against sandbox validation rules.' },
       { name: 'SARS ISV Bilateral NDA & Terms of Service Preparation', status: 'MET', details: 'Draft prepared for Applicant Public Officer review and sandbox onboarding dossier.' },
       { name: 'POPIA Section 19 Data Protection Impact Assessment', status: 'MET', details: 'AES-256 field-level tokenization validated in test harness.' }
     ]
@@ -272,7 +272,7 @@ export const INITIAL_STATUTORY_CERTIFICATES: StatutoryCertificate[] = [
     fingerprintSha256: '3a41c29e71b2d04a6c41b8027734ea02998f4a13e2f5b66d418702b85e09f441',
     validUntil: '2027-03-14',
     associatedModule: 'SBD 4 Bidder Disclosure & CSD State Employee Validator',
-    blockingImpact: 'None — Written approval for Director N. Khumalo (Persal P7829104) verified.',
+    blockingImpact: 'None — Written approval for Director N. Khumalo (Persal TOK_PERSAL_XXXX_104) verified.',
     remediationAction: 'Approval certificate linked to SBD 4 declaration to prevent tender disqualification.',
     fileAttachmentName: 'sec30_persal_written_approval_did.pdf',
     issuedAt: '2026-03-15'
@@ -331,12 +331,12 @@ export const DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER: ProductionAccreditationDo
   issuingBody: 'Candidate ISV Submission for SARS Digital Service Provider Review',
   gazetteNoticeRef: 'Government Gazette No. 49812 / Notice 842 of 2026 (TAA §255 Evaluation)',
   entityName: 'Ilitha Fintech Operations (Pty) Ltd',
-  cipcRegistration: '2026/707498/07',
-  directorName: 'V Zenzile',
-  leadDeveloper: 'S Cengcani',
-  registeredAddress: '6787 Unique Homes, Mangaung, Bloemfontein 9301',
-  sarsTaxReference: '9304318273',
-  publicOfficerName: 'V Zenzile',
+  cipcRegistration: '••••/••••••/07',
+  directorName: 'V. Zenzile',
+  leadDeveloper: 'S. Cengcani',
+  registeredAddress: 'Mangaung, Bloemfontein',
+  sarsTaxReference: '••••••••••••',
+  publicOfficerName: 'V. Zenzile',
   publicOfficerDesignation: 'Director & Public Officer',
   accreditedModules: [
     'Candidate Module: SARS eFiling Direct REST & SOAP Gateways v3',

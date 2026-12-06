@@ -32,7 +32,7 @@ import {
 } from '../types';
 import { formatZAR } from '../utils/taxCalculations';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
-import { maskCompanyTaxRef } from '../utils/popiaMasking';
+import { maskSarsTaxNumber, maskName, maskVatNumber, maskEmail, redactPiiInText } from '../lib/poipaMask';
 import { isSandboxEnvironment, SANDBOX_SIMULATION_BADGE, SANDBOX_DRAFT_DISCLAIMER, SANDBOX_SYSTEM_SIM_DISCLAIMER, SANDBOX_EXPORT_FOOTER } from '../utils/envConfig';
 
 interface UploadedDocument {
@@ -232,7 +232,7 @@ export const AiTaxDeductionsAdvisor: React.FC<AiTaxDeductionsAdvisorProps> = ({
       type: 'Section 18A Certificate',
       size: 180000,
       uploadedAt: '2026-01-10',
-      snippet: 'Official Section 18A donation tax certificate. IT3(d) Unique Reference: PBO-930012345-2026. Amount: R25,000.'
+      snippet: 'Official Section 18A donation tax certificate. IT3(d) Unique Reference: PBO-TOK-2345-2026. Amount: R25,000.'
     }
   ]);
   const [activeFilter, setActiveFilter] = useState<'ALL' | 'DEDUCTION' | 'TAX_CREDIT' | 'ACCELERATED_ALLOWANCE'>('ALL');
@@ -258,7 +258,14 @@ export const AiTaxDeductionsAdvisor: React.FC<AiTaxDeductionsAdvisorProps> = ({
             type: d.type,
             textSnippet: d.snippet
           })),
-          profile
+          profile: {
+            ...profile,
+            name: maskName(profile.name),
+            sarsTaxNumber: maskSarsTaxNumber(profile.sarsTaxNumber, false),
+            taxNumber: maskSarsTaxNumber(profile.taxNumber, false),
+            vatNumber: maskVatNumber(profile.vatNumber, false),
+            email: maskEmail(profile.email || '')
+          }
         })
       });
       clearTimeout(timeoutId);
@@ -269,7 +276,10 @@ export const AiTaxDeductionsAdvisor: React.FC<AiTaxDeductionsAdvisorProps> = ({
         throw new Error(data.error || 'Statutory calculation fallback needed');
       }
 
-      setAnalysisResult(data.result);
+      setAnalysisResult({
+        ...data.result,
+        summary: redactPiiInText(data.result.summary || '')
+      });
 
       addAuditLog(
         'AI_TAX_DEDUCTIONS_ANALYSIS_EXECUTED',
@@ -367,7 +377,7 @@ export const AiTaxDeductionsAdvisor: React.FC<AiTaxDeductionsAdvisorProps> = ({
       'REPUBLIC OF SOUTH AFRICA • INCOME TAX ACT NO. 58 OF 1962',
       'AI-ASSISTED TAX DEDUCTIONS, ALLOWANCES & CREDITS SIMULATION DOSSIER (DRAFT)',
       `REPORT REFERENCE:       ${submissionRef}`,
-      `TAXPAYER ENTITY:        ${profile.name} [Tax Ref: ${maskCompanyTaxRef(profile.sarsTaxNumber || '9304318273', isSandbox)}]`,
+      `TAXPAYER ENTITY:        ${maskName(profile.name)} [Tax Ref: ${maskSarsTaxNumber(profile.sarsTaxNumber, false)}]`,
       `STATUTORY RATE:         ${((profile.taxBracketRate || 0.27) * 100).toFixed(0)}%`,
       `EVALUATION DATE:        ${new Date().toISOString()}`,
       `TOTAL POTENTIAL SAVING: ${formatZAR(analysisResult.totalIdentifiedSavingsZAR)}`,
@@ -400,7 +410,7 @@ export const AiTaxDeductionsAdvisor: React.FC<AiTaxDeductionsAdvisorProps> = ({
       ''
     ].join('\n'));
 
-    const content = [...headers, ...body, SANDBOX_SYSTEM_SIM_DISCLAIMER, SANDBOX_EXPORT_FOOTER].join('\n');
+    const content = redactPiiInText([...headers, ...body, SANDBOX_SYSTEM_SIM_DISCLAIMER, SANDBOX_EXPORT_FOOTER].join('\n'));
     downloadBlobFile(
       `${isSandbox ? 'SANDBOX_ONLY_' : ''}AI_Tax_Deductions_Draft_${submissionRef}.txt`,
       content,

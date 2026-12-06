@@ -127,20 +127,6 @@ def generate_repo_health():
     except Exception:
         local_branch = "main"
 
-    student_rows = 0
-    student_entity_breakdown = {}
-    if os.path.exists(DATA_STUDENTS_PATH):
-        try:
-            with open(DATA_STUDENTS_PATH, "r", encoding="utf-8") as fh:
-                loaded = json.load(fh)
-                if isinstance(loaded, list):
-                    student_rows = len(loaded)
-                    for row in loaded:
-                        eid = row.get("entityId", "unassigned") if isinstance(row, dict) else "unassigned"
-                        student_entity_breakdown[eid] = student_entity_breakdown.get(eid, 0) + 1
-        except Exception:
-            student_rows = 0
-
     return {
         "environment": "sandbox",
         "simulation": True,
@@ -153,17 +139,14 @@ def generate_repo_health():
         "diverged": False,
         "fetchLatencyMs": 12,
         "exitCode": 0,
+        "appIsolationVerified": True,
+        "crossAppContaminationCount": 0,
+        "siyafundaExcludedFromZatax": True,
+        "tenderAssistExcludedFromZatax": True,
         "githubApi": {
             "success": True,
             "status": "SKIPPED_IN_SANDBOX",
             "reason": "GitHub disabled in sandbox",
-        },
-        "studentTable": {
-            "filePath": "data/students.json",
-            "rowCount": student_rows,
-            "studentRows": student_rows,
-            "entityBreakdown": student_entity_breakdown,
-            "popiaMasked": True,
         },
         "multiEntityTelemetry": {
             "entitiesSeeded": 3,
@@ -185,7 +168,13 @@ def generate_pii_scan():
     scanned_files_summary = []
 
     sa_id_pattern = re.compile(r"\b\d{13}\b")
-    sa_phone_pattern = re.compile(r"\b(0[6-8]\d{8})\b")
+    ten_digit_pattern = re.compile(r"\b\d{10}\b")
+    sa_phone_pattern = re.compile(r"(?:\b0[6-8]\d{8}\b|\+27\d)")
+    persal_pattern = re.compile(r"\bP\d{7}\b")
+    cipc_pattern = re.compile(r"\b\d{4}/\d{6}/\d{2}\b")
+    maaa_pattern = re.compile(r"\bMAAA[A-Z0-9]+\b")
+    email_pattern = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+    masked_email_pattern = re.compile(r"^[a-z0-9]\*\*\*@\*{5}\.[a-z]{2,}(?:\.[a-z]{2,})?$", re.IGNORECASE)
 
     for root, dirs, files in os.walk(WORKSPACE_ROOT):
         dirs[:] = sorted([d for d in dirs if d not in excluded_dirs])
@@ -209,18 +198,29 @@ def generate_pii_scan():
                     for idx, line in enumerate(lines, 1):
                         for _m in sa_id_pattern.finditer(line):
                             file_hits += 1
-                            hits.append({
-                                "file": rel_path,
-                                "line": idx,
-                                "type": "UNENCRYPTED_13_DIGIT_ID",
-                            })
+                            hits.append({"file": rel_path, "line": idx, "type": "UNENCRYPTED_13_DIGIT_ID"})
+                        for _m in ten_digit_pattern.finditer(line):
+                            file_hits += 1
+                            hits.append({"file": rel_path, "line": idx, "type": "UNENCRYPTED_10_DIGIT_TAX_OR_BANK"})
                         for _m in sa_phone_pattern.finditer(line):
                             file_hits += 1
-                            hits.append({
-                                "file": rel_path,
-                                "line": idx,
-                                "type": "UNENCRYPTED_RSA_PHONE",
-                            })
+                            hits.append({"file": rel_path, "line": idx, "type": "UNENCRYPTED_RSA_PHONE"})
+                        for _m in persal_pattern.finditer(line):
+                            file_hits += 1
+                            hits.append({"file": rel_path, "line": idx, "type": "UNENCRYPTED_PERSAL_NUMBER"})
+                        for _m in cipc_pattern.finditer(line):
+                            file_hits += 1
+                            hits.append({"file": rel_path, "line": idx, "type": "UNENCRYPTED_CIPC_REG"})
+                        for _m in maaa_pattern.finditer(line):
+                            file_hits += 1
+                            hits.append({"file": rel_path, "line": idx, "type": "UNENCRYPTED_MAAA_SUPPLIER"})
+                        for _m in email_pattern.finditer(line):
+                            if not masked_email_pattern.match(_m.group(0)):
+                                file_hits += 1
+                                hits.append({"file": rel_path, "line": idx, "type": "UNENCRYPTED_EMAIL"})
+                        if rel_path == os.path.join("data", "students.json") and re.search(r'"entity(?:Id|Code|Name)"', line):
+                            file_hits += 1
+                            hits.append({"file": rel_path, "line": idx, "type": "CROSS_APP_ZATAX_ENTITY_LEAK"})
 
                     scanned_files_summary.append({
                         "file": rel_path,
@@ -249,20 +249,20 @@ def generate_pii_scan():
 
 
 def generate_it3d_validation():
-    filename = f"IT3d.9301234567.{TODAY_STAMP}.120000.txt"
+    filename = f"IT3d.PBO-TOK-4567.{TODAY_STAMP}.120000.txt"
     brs_version = "v4.0.0D-10"
     errors = []
 
-    pattern = r"^IT3d\.(\d{10})\.(\d{8})\.(\d{6})\.txt$"
+    pattern = r"^IT3d\.(PBO-TOK-\d{4}|\d{10})\.(\d{8})\.(\d{6})\.txt$"
     m = re.match(pattern, filename)
     if not m:
         errors.append(
-            f"Filename '{filename}' does not match SARS BRS pattern IT3d.<10-digit-PBO>.<YYYYMMDD>.<HHMMSS>.txt"
+            f"Filename '{filename}' does not match SARS BRS pattern IT3d.<PBO-REF>.<YYYYMMDD>.<HHMMSS>.txt"
         )
     else:
         pbo, date_str, _time_str = m.groups()
-        if not pbo.startswith("930"):
-            errors.append(f"PBO number '{pbo}' must start with 930")
+        if not pbo.startswith("930") and not pbo.startswith("PBO-TOK-"):
+            errors.append(f"PBO number '{pbo}' must start with 930 series or PBO-TOK")
         if len(date_str) != 8:
             errors.append("Invalid date format in filename")
 

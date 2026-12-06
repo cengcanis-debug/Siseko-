@@ -24,7 +24,7 @@ import {
   FileArchive,
   FileJson
 } from 'lucide-react';
-import { maskEmail, maskName, maskSAId } from '../utils/popiaCrypto';
+import { maskEmail, maskName, maskID, maskEmployeeOrSupplierCode, formatSafeLog, redactPiiInText } from '../lib/poipaMask';
 import { downloadBlobFile } from '../utils/systemBridge';
 import { CANONICAL_SANDBOX_HOST, GOVTECH_ISOLATED_TARGET } from '../utils/envConfig';
 import { RoleType } from '../types';
@@ -82,8 +82,8 @@ interface Student {
   status?: string;
 }
 
-// Re-export POPIA Compliance Utilities from popiaCrypto
-export { maskEmail, maskName, maskSAId };
+// Re-export POPIA Compliance Utilities from canonical helper
+export { maskEmail, maskName, maskID as maskSAId };
 
 interface RepoHealthData {
   success: boolean;
@@ -224,7 +224,7 @@ export const RealRepoHealthCheck: React.FC<RealRepoHealthCheckProps> = ({ onNoti
         setAuditManifest(data.manifest);
       }
     } catch (err: any) {
-      console.error(err);
+      console.error(formatSafeLog('AUDIT_PACK_MANIFEST_ERROR', String(err?.message || 'Error')).formatted);
     } finally {
       setLoadingAuditPack(false);
     }
@@ -264,7 +264,7 @@ export const RealRepoHealthCheck: React.FC<RealRepoHealthCheckProps> = ({ onNoti
 
   // Copy helper
   const copyToClipboard = (text: string, label: string) => {
-    navigator.clipboard.writeText(text);
+    navigator.clipboard.writeText(redactPiiInText(text));
     setCopiedSha(label);
     if (onNotify) onNotify(`Copied ${label} to clipboard`);
     setTimeout(() => setCopiedSha(null), 2000);
@@ -372,9 +372,9 @@ export const RealRepoHealthCheck: React.FC<RealRepoHealthCheckProps> = ({ onNoti
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-user-role': currentUserRole },
         body: JSON.stringify({
-          fullName: newStudentName,
-          email: newStudentEmail,
-          saIdNumber: newStudentId || '010101-ENC-9087',
+          fullName: maskName(newStudentName),
+          email: maskEmail(newStudentEmail),
+          saIdNumber: maskID(newStudentId || 'TOK_RSA_ID_XXXXXX_XXX_087'),
           qualification: newStudentQual,
           institution: newStudentInst
         })
@@ -687,7 +687,7 @@ export const RealRepoHealthCheck: React.FC<RealRepoHealthCheckProps> = ({ onNoti
                     <div className="p-2 rounded bg-slate-950 border border-slate-800/80">
                       <span className="text-slate-500 text-[10px] block">Author</span>
                       <span className="font-semibold text-slate-200 truncate block">
-                        {healthData.checks.githubApi.data.author}
+                        {maskName(healthData.checks.githubApi.data.author)}
                       </span>
                     </div>
                     <div className="p-2 rounded bg-slate-950 border border-slate-800/80">
@@ -957,9 +957,9 @@ export const RealRepoHealthCheck: React.FC<RealRepoHealthCheckProps> = ({ onNoti
                     <Users className="w-4 h-4" />
                   </div>
                   <div>
-                    <h3 className="text-sm font-bold text-white">4. Student Database Row Count</h3>
+                    <h3 className="text-sm font-bold text-white">4. Siyafunda Student DB (Isolated)</h3>
                     <p className="text-[11px] font-mono text-slate-400">
-                      Direct disk count from data/students.json
+                      Isolated data/students.json count (excluded from ZAtax packs)
                     </p>
                   </div>
                 </div>
@@ -1279,10 +1279,10 @@ export const RealRepoHealthCheck: React.FC<RealRepoHealthCheckProps> = ({ onNoti
                     </tr>
                   ) : (
                     students.map((student, idx) => {
-                      // NEVER render row.email directly
-                      const displayEmail = maskEmail(student.email); // -> [EMAIL MASKED]
-                      const displayName = maskName(student.fullName || student.name); // -> S Dlamini
-                      const displayId = student.studentNumber || student.id || `STU-${idx + 1}`;
+                      // NEVER render raw student identifiers directly
+                      const displayEmail = maskEmail(student.email);
+                      const displayName = maskName(student.fullName || student.name);
+                      const displayId = maskEmployeeOrSupplierCode(student.studentNumber || student.id || `STU-${idx + 1}`);
                       const rowKey = `stu-row-${student.id || student.studentNumber || student.studentId || 'idx'}-${idx}`;
                       const deleteId = student.id || student.studentId || student.studentNumber || '';
 
@@ -1625,7 +1625,7 @@ export const RealRepoHealthCheck: React.FC<RealRepoHealthCheckProps> = ({ onNoti
                   required
                   value={newStudentName}
                   onChange={(e) => setNewStudentName(e.target.value)}
-                  placeholder="e.g. Zola Khumalo"
+                  placeholder="e.g. N. Khumalo"
                   className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white outline-none focus:border-emerald-500"
                 />
               </div>
@@ -1637,7 +1637,7 @@ export const RealRepoHealthCheck: React.FC<RealRepoHealthCheckProps> = ({ onNoti
                   required
                   value={newStudentEmail}
                   onChange={(e) => setNewStudentEmail(e.target.value)}
-                  placeholder="e.g. zola.khumalo@uct.ac.za"
+                  placeholder="e.g. n***@*****.ac.za"
                   className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white outline-none focus:border-emerald-500 font-mono"
                 />
               </div>
@@ -1648,7 +1648,7 @@ export const RealRepoHealthCheck: React.FC<RealRepoHealthCheckProps> = ({ onNoti
                   type="text"
                   value={newStudentId}
                   onChange={(e) => setNewStudentId(e.target.value)}
-                  placeholder="e.g. 020815-ENC-9087"
+                  placeholder="e.g. TOK_RSA_ID_XXXXXX_XXX_087"
                   className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white outline-none focus:border-emerald-500 font-mono"
                 />
               </div>

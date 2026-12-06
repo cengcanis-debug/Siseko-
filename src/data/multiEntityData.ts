@@ -78,7 +78,7 @@ export const INITIAL_BUSINESS_ENTITIES: BusinessEntityWorkspace[] = [
     createdAt: '2026-01-10',
     profile: {
       ...initialTaxProfile,
-      registrationNumber: '2026/707498/07'
+      registrationNumber: 'CIPC-TOK-1007'
     },
     transactions: initialTransactions,
     invoices: initialInvoices,
@@ -129,17 +129,17 @@ export const INITIAL_BUSINESS_ENTITIES: BusinessEntityWorkspace[] = [
       name: 'Kalahari Clean Energy (Pty) Ltd',
       entityType: 'Small Business SME (Pty Ltd)',
       vatRegistered: true,
-      vatNumber: '4520193847',
-      registrationNumber: '2024/519204/07',
+      vatNumber: 'VAT-TOK-3847',
+      registrationNumber: 'CIPC-TOK-2007',
       taxBracketRate: 0.27,
       provisionalCycle: 'Cycle 1 (Aug 31)',
       medicalAidMembers: 0,
       hasRetirementAnnuity: false,
-      idNumber: '8504125100081',
-      sarsTaxNumber: '9128475012',
+      idNumber: 'TOK_RSA_ID_XXXXXX_XXX_081',
+      sarsTaxNumber: 'TAX-TOK-5012',
       ficaStatus: 'Verified',
       ficaProgress: 100,
-      directorsList: ['V Zenzile', 'M Ndlovu'],
+      directorsList: ['V. Zenzile', 'M. Ndlovu'],
       isOtpVerified: true,
       lastIdentitySync: '2026-10-15',
       is12BAApplied: true,
@@ -163,7 +163,7 @@ export const INITIAL_BUSINESS_ENTITIES: BusinessEntityWorkspace[] = [
         deductiblePercentage: 0,
         taxPositionImpactZAR: 162000,
         explanation: 'Commercial turnkey solar EPC milestone billing. Output VAT R90,000 accounted for under VAT201 Box 1.',
-        bankAccountSource: 'Investec Corporate Call',
+        bankAccountSource: 'Capitec Business EFT (****5013)',
         status: 'classified'
       },
       {
@@ -180,7 +180,7 @@ export const INITIAL_BUSINESS_ENTITIES: BusinessEntityWorkspace[] = [
         deductiblePercentage: 100,
         taxPositionImpactZAR: -270000,
         explanation: 'Qualifies for Section 12BA 125% upfront capital deduction and R120,000 Input VAT Box 14 refund claim.',
-        bankAccountSource: 'Investec Corporate Call',
+        bankAccountSource: 'Capitec Business EFT (****5013)',
         status: 'classified'
       },
       {
@@ -197,7 +197,7 @@ export const INITIAL_BUSINESS_ENTITIES: BusinessEntityWorkspace[] = [
         deductiblePercentage: 100,
         taxPositionImpactZAR: -3834,
         explanation: 'Verified engineering site transit corroborated with GPS fleet logbook.',
-        bankAccountSource: 'Nedbank Fleet Card',
+        bankAccountSource: 'Capitec Business EFT (****5013)',
         status: 'classified'
       },
       {
@@ -214,7 +214,7 @@ export const INITIAL_BUSINESS_ENTITIES: BusinessEntityWorkspace[] = [
         deductiblePercentage: 100,
         taxPositionImpactZAR: -84375,
         explanation: 'Integrated solar storage qualifying under Section 12BA energy generation infrastructure.',
-        bankAccountSource: 'Investec Corporate Call',
+        bankAccountSource: 'Capitec Business EFT (****5013)',
         status: 'classified'
       },
       {
@@ -231,7 +231,7 @@ export const INITIAL_BUSINESS_ENTITIES: BusinessEntityWorkspace[] = [
         deductiblePercentage: 100,
         taxPositionImpactZAR: -2160,
         explanation: 'Electrical CoC sign-off required to substantiate Section 12BA vault audit trail.',
-        bankAccountSource: 'Nedbank Project Treasury',
+        bankAccountSource: 'Capitec Business EFT (****5013)',
         status: 'classified'
       },
       {
@@ -248,7 +248,7 @@ export const INITIAL_BUSINESS_ENTITIES: BusinessEntityWorkspace[] = [
         deductiblePercentage: 0,
         taxPositionImpactZAR: 32400,
         explanation: 'Monthly commercial solar operations & telemetry retainer including 15% output VAT.',
-        bankAccountSource: 'Investec Corporate Call',
+        bankAccountSource: 'Capitec Business EFT (****5013)',
         status: 'classified'
       },
       {
@@ -265,7 +265,7 @@ export const INITIAL_BUSINESS_ENTITIES: BusinessEntityWorkspace[] = [
         deductiblePercentage: 100,
         taxPositionImpactZAR: -9450,
         explanation: 'Direct EPC project materials supported by valid Section 20(4) tax invoice.',
-        bankAccountSource: 'Nedbank Project Treasury',
+        bankAccountSource: 'Capitec Business EFT (****5013)',
         status: 'classified'
       }
     ],
@@ -273,7 +273,7 @@ export const INITIAL_BUSINESS_ENTITIES: BusinessEntityWorkspace[] = [
       {
         id: 'inv-kal-1',
         supplierName: 'VoltServe Clean Energy Distributors',
-        vatNumber: '4190284711',
+        vatNumber: 'VAT-TOK-4711',
         invoiceNumber: 'VLT-CPT-8801',
         date: '2026-06-15',
         category: 'Equipment',
@@ -290,13 +290,13 @@ export const INITIAL_BUSINESS_ENTITIES: BusinessEntityWorkspace[] = [
     ],
     bankAccounts: [
       {
-        id: 'bank-nedbank',
-        bankName: 'Nedbank',
-        accountName: 'Kalahari Clean Energy Project Treasury',
-        accountNumberMasked: '•••• •••• •••• 3014',
+        id: 'bank-capitec-kal',
+        bankName: 'Capitec Bank',
+        accountName: 'Capitec Project EFT Account (****5013)',
+        accountNumberMasked: '****5013',
         balanceZAR: 418500.0,
         accountType: 'Business Current',
-        lastSynced: 'Real-time API Feed (Open Banking TLS 1.3)',
+        lastSynced: 'Capitec Instant EFT Settlement',
         status: 'Connected'
       }
     ],
@@ -325,17 +325,17 @@ export const INITIAL_BUSINESS_ENTITIES: BusinessEntityWorkspace[] = [
       name: 'Table Bay Freight & Advisory CC',
       entityType: 'Self-Employed / Sole Prop',
       vatRegistered: true,
-      vatNumber: '4810293746',
-      registrationNumber: '2019/338102/23',
+      vatNumber: 'VAT-TOK-3746',
+      registrationNumber: 'CIPC-TOK-3023',
       taxBracketRate: 0.31,
       provisionalCycle: 'Cycle 2 (Feb 28)',
       medicalAidMembers: 2,
       hasRetirementAnnuity: true,
-      idNumber: '8209195042088',
-      sarsTaxNumber: '9840127364',
+      idNumber: 'TOK_RSA_ID_XXXXXX_XXX_088',
+      sarsTaxNumber: 'TAX-TOK-7364',
       ficaStatus: 'Verified',
       ficaProgress: 100,
-      directorsList: ['T Mkhize'],
+      directorsList: ['T. Mkhize'],
       isOtpVerified: true,
       lastIdentitySync: '2026-10-20'
     },
@@ -354,7 +354,7 @@ export const INITIAL_BUSINESS_ENTITIES: BusinessEntityWorkspace[] = [
         deductiblePercentage: 0,
         taxPositionImpactZAR: 31000,
         explanation: 'Standard rated domestic port transit fee subject to 15% output VAT.',
-        bankAccountSource: 'ABSA Commercial Logistics',
+        bankAccountSource: 'Capitec Business EFT (****5013)',
         status: 'classified'
       },
       {
@@ -371,7 +371,7 @@ export const INITIAL_BUSINESS_ENTITIES: BusinessEntityWorkspace[] = [
         deductiblePercentage: 100,
         taxPositionImpactZAR: -8804,
         explanation: 'Zero-rated fuel purchase fully deductible for haulage trade.',
-        bankAccountSource: 'ABSA Commercial Logistics',
+        bankAccountSource: 'Capitec Business EFT (****5013)',
         status: 'classified'
       },
       {
@@ -388,7 +388,7 @@ export const INITIAL_BUSINESS_ENTITIES: BusinessEntityWorkspace[] = [
         deductiblePercentage: 100,
         taxPositionImpactZAR: -1550,
         explanation: 'Direct operational GPS telemetry fee with valid Section 20(4) tax invoice.',
-        bankAccountSource: 'ABSA Commercial Logistics',
+        bankAccountSource: 'Capitec Business EFT (****5013)',
         status: 'classified'
       },
       {
@@ -405,7 +405,7 @@ export const INITIAL_BUSINESS_ENTITIES: BusinessEntityWorkspace[] = [
         deductiblePercentage: 100,
         taxPositionImpactZAR: -4650,
         explanation: 'Cold-chain container terminal storage and power charges directly in production of income.',
-        bankAccountSource: 'ABSA Commercial Logistics',
+        bankAccountSource: 'Capitec Business EFT (****5013)',
         status: 'classified'
       },
       {
@@ -422,7 +422,7 @@ export const INITIAL_BUSINESS_ENTITIES: BusinessEntityWorkspace[] = [
         deductiblePercentage: 100,
         taxPositionImpactZAR: -3100,
         explanation: 'Statutory truck refrigeration repair deductible in full under Section 11(d).',
-        bankAccountSource: 'ABSA Commercial Logistics',
+        bankAccountSource: 'Capitec Business EFT (****5013)',
         status: 'classified'
       },
       {
@@ -439,7 +439,7 @@ export const INITIAL_BUSINESS_ENTITIES: BusinessEntityWorkspace[] = [
         deductiblePercentage: 0,
         taxPositionImpactZAR: 24800,
         explanation: 'Domestic agricultural export haulage billed at standard 15% VAT rate.',
-        bankAccountSource: 'ABSA Commercial Logistics',
+        bankAccountSource: 'Capitec Business EFT (****5013)',
         status: 'classified'
       },
       {
@@ -456,7 +456,7 @@ export const INITIAL_BUSINESS_ENTITIES: BusinessEntityWorkspace[] = [
         deductiblePercentage: 100,
         taxPositionImpactZAR: -1069.5,
         explanation: 'Exempt public road toll fees incurred strictly on commercial freight corridors.',
-        bankAccountSource: 'ABSA Commercial Logistics',
+        bankAccountSource: 'Capitec Business EFT (****5013)',
         status: 'classified'
       }
     ],
@@ -464,7 +464,7 @@ export const INITIAL_BUSINESS_ENTITIES: BusinessEntityWorkspace[] = [
       {
         id: 'inv-tb-1',
         supplierName: 'Cape Logistics Telemetry Services',
-        vatNumber: '4481029384',
+        vatNumber: 'VAT-TOK-9384',
         invoiceNumber: 'CLT-2026-441',
         date: '2026-06-10',
         category: 'Software & Cloud',
@@ -481,13 +481,13 @@ export const INITIAL_BUSINESS_ENTITIES: BusinessEntityWorkspace[] = [
     ],
     bankAccounts: [
       {
-        id: 'bank-absa',
-        bankName: 'Absa',
-        accountName: 'Table Bay Logistics Current',
-        accountNumberMasked: '•••• •••• •••• 7741',
+        id: 'bank-capitec-tb',
+        bankName: 'Capitec Bank',
+        accountName: 'Capitec Logistics EFT Account (****5013)',
+        accountNumberMasked: '****5013',
         balanceZAR: 142900.0,
         accountType: 'Business Current',
-        lastSynced: 'Synchronized via Direct API',
+        lastSynced: 'Capitec Instant EFT Settlement',
         status: 'Connected'
       }
     ],
@@ -510,8 +510,8 @@ export const INITIAL_BUSINESS_ENTITIES: BusinessEntityWorkspace[] = [
 export const INITIAL_TEAM_MEMBERS: TeamMember[] = [
   {
     id: 'usr-owner-01',
-    name: 'V Zenzile',
-    email: 'vzenzile@ilithafintech.co.za',
+    name: 'V. Zenzile',
+    email: 'v***@*****.co.za',
     title: 'Managing Director & Public Officer',
     role: 'Owner',
     permissions: getDefaultPermissionsForRole('Owner'),
@@ -522,8 +522,8 @@ export const INITIAL_TEAM_MEMBERS: TeamMember[] = [
   },
   {
     id: 'usr-admin-02',
-    name: 'Zola K.',
-    email: 'zola.k@ilithafintech.co.za',
+    name: 'Z. Khumalo',
+    email: 'z***@*****.co.za',
     title: 'Group Workspace Administrator',
     role: 'Admin',
     permissions: getDefaultPermissionsForRole('Admin'),
@@ -534,8 +534,8 @@ export const INITIAL_TEAM_MEMBERS: TeamMember[] = [
   },
   {
     id: 'usr-acc-03',
-    name: 'Khanyi M.',
-    email: 'khanyi@kma-taxpractitioners.co.za',
+    name: 'K. Mokoena',
+    email: 'k***@*****.co.za',
     title: 'Entity A Tax Accountant (Simulated Reviewer)',
     role: 'Accountant',
     permissions: getDefaultPermissionsForRole('Accountant'),
@@ -546,8 +546,8 @@ export const INITIAL_TEAM_MEMBERS: TeamMember[] = [
   },
   {
     id: 'usr-aud-04',
-    name: 'Priya N.',
-    email: 'priya.n@shieldaudit.co.za',
+    name: 'P. Naidoo',
+    email: 'p***@*****.co.za',
     title: 'External Statutory Auditor (Entity C View-Only)',
     role: 'Auditor',
     permissions: getDefaultPermissionsForRole('Auditor'),
@@ -558,8 +558,8 @@ export const INITIAL_TEAM_MEMBERS: TeamMember[] = [
   },
   {
     id: 'usr-cust-05',
-    name: 'S Cengcani',
-    email: 'support@ilithafintech.co.za',
+    name: 'S. Cengcani',
+    email: 's***@*****.co.za',
     title: 'Group Compliance Lead (Delegated Approver)',
     role: 'Custom',
     permissions: {
@@ -592,7 +592,7 @@ export const INITIAL_SUBMISSION_APPROVALS: SubmissionApprovalRequest[] = [
     title: 'VAT201 Refund Return (§12BA Solar Capex Input Claim)',
     amountImpactZAR: -30000,
     preparedByUserId: 'usr-book-03',
-    preparedByName: 'Zola K.',
+    preparedByName: 'Z. Khumalo',
     preparedByRole: 'Bookkeeper',
     preparedAt: '2026-11-13 14:22 SAST',
     status: 'PENDING_APPROVAL'
@@ -606,11 +606,11 @@ export const INITIAL_SUBMISSION_APPROVALS: SubmissionApprovalRequest[] = [
     title: 'TAA Rule 7 ADR1 Notice of Objection (Source Code 4015 Travel)',
     amountImpactZAR: 68475,
     preparedByUserId: 'usr-book-03',
-    preparedByName: 'Zola K.',
+    preparedByName: 'Z. Khumalo',
     preparedByRole: 'Bookkeeper',
     preparedAt: '2026-11-12 09:40 SAST',
     status: 'APPROVED_FOR_FILING',
-    reviewedByName: 'Khanyi M.',
+    reviewedByName: 'K. Mokoena',
     reviewedByRole: 'Accountant',
     reviewedAt: '2026-11-12 11:05 SAST',
     reviewNotes: 'Verified against Logbook_2026.pdf (#789) and signed Vehicle Purchase Agreement in vault.',

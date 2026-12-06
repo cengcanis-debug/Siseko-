@@ -1,112 +1,11 @@
 {
   "environment": "sandbox",
-  "generatedAt": "2026-11-30T09:59:46.918911+00:00",
+  "generatedAt": "2026-12-03T09:03:11.706596+00:00",
   "popiaSection": "POPIA Section 19 Technical & Organisational Safeguards",
-  "filesScanned": 113,
-  "kbParsed": 3204.6,
-  "durationMs": 180,
-  "hits": [
-    {
-      "file": "scripts/stressTest.ts",
-      "line": 200,
-      "type": "UNENCRYPTED_13_DIGIT_ID"
-    },
-    {
-      "file": "scripts/stressTest.ts",
-      "line": 524,
-      "type": "UNENCRYPTED_13_DIGIT_ID"
-    },
-    {
-      "file": "scripts/stressTest.ts",
-      "line": 996,
-      "type": "UNENCRYPTED_RSA_PHONE"
-    },
-    {
-      "file": "scripts/stressTest.ts",
-      "line": 2274,
-      "type": "UNENCRYPTED_13_DIGIT_ID"
-    },
-    {
-      "file": "scripts/stressTest.ts",
-      "line": 2280,
-      "type": "UNENCRYPTED_13_DIGIT_ID"
-    },
-    {
-      "file": "scripts/stressTest.ts",
-      "line": 2281,
-      "type": "UNENCRYPTED_13_DIGIT_ID"
-    },
-    {
-      "file": "src/components/PopiaComplianceCenterModal.tsx",
-      "line": 115,
-      "type": "UNENCRYPTED_13_DIGIT_ID"
-    },
-    {
-      "file": "src/components/PopiaComplianceCenterModal.tsx",
-      "line": 377,
-      "type": "UNENCRYPTED_13_DIGIT_ID"
-    },
-    {
-      "file": "src/components/PopiaComplianceCenterModal.tsx",
-      "line": 377,
-      "type": "UNENCRYPTED_13_DIGIT_ID"
-    },
-    {
-      "file": "src/components/PopiaComplianceCenterModal.tsx",
-      "line": 377,
-      "type": "UNENCRYPTED_13_DIGIT_ID"
-    },
-    {
-      "file": "src/components/SarsSandboxReadinessHub.tsx",
-      "line": 311,
-      "type": "UNENCRYPTED_13_DIGIT_ID"
-    },
-    {
-      "file": "src/data/emp501Data.ts",
-      "line": 95,
-      "type": "UNENCRYPTED_13_DIGIT_ID"
-    },
-    {
-      "file": "src/data/emp501Data.ts",
-      "line": 109,
-      "type": "UNENCRYPTED_13_DIGIT_ID"
-    },
-    {
-      "file": "src/data/emp501Data.ts",
-      "line": 123,
-      "type": "UNENCRYPTED_13_DIGIT_ID"
-    },
-    {
-      "file": "src/data/emp501Data.ts",
-      "line": 137,
-      "type": "UNENCRYPTED_13_DIGIT_ID"
-    },
-    {
-      "file": "src/data/emp501Data.ts",
-      "line": 151,
-      "type": "UNENCRYPTED_13_DIGIT_ID"
-    },
-    {
-      "file": "src/data/emp501Data.ts",
-      "line": 165,
-      "type": "UNENCRYPTED_13_DIGIT_ID"
-    },
-    {
-      "file": "src/data/mockData.ts",
-      "line": 22,
-      "type": "UNENCRYPTED_13_DIGIT_ID"
-    },
-    {
-      "file": "src/data/multiEntityData.ts",
-      "line": 138,
-      "type": "UNENCRYPTED_13_DIGIT_ID"
-    },
-    {
-      "file": "src/data/multiEntityData.ts",
-      "line": 334,
-      "type": "UNENCRYPTED_13_DIGIT_ID"
-    }
-  ],
+  "filesScanned": 117,
+  "kbParsed": 3363.4,
+  "durationMs": 481,
+  "hits": [],
   "scannedFilesSummary": [
     {
       "file": "AGENTS.md",
@@ -134,17 +33,17 @@
     },
     {
       "file": "sars_vat_ocr_workflow.py",
-      "bytes": 13445,
-      "lines": 287,
-      "sha256": "cadb1d09035f28bca77d82166cc8a9ae28b1ffb24438f6b46db1d5bb11c24664",
+      "bytes": 14221,
+      "lines": 296,
+      "sha256": "74c7f1bb855c41112bd658fed55f0ede3d45aaca1e5e8cbeb27833a5ff714a44",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "server.ts",
-      "bytes": 258525,
-      "lines": 5601,
-      "sha256": "fc9731dcb4cd896a5e070e27df3e611f973ac8be5bde1f564bb7a9314e68eb60",
+      "bytes": 266479,
+      "lines": 5796,
+      "sha256": "fa86b7c0e88217deed7f39475187b8b0ca02d8c5e716c08b152f7498694c8988",
       "hitsFound": 0,
       "status": "CLEAN"
     },
@@ -158,9 +57,9 @@
     },
     {
       "file": "vercel.json",
-      "bytes": 1133,
+      "bytes": 1149,
       "lines": 54,
-      "sha256": "247b55226999c998000cd6c31580a542b3e424f74c6a08c35ece62ebd86a5727",
+      "sha256": "1c94476be281a9592036a0b42c6c907a2e4c31ede9e57e86ee877d69b04d6e11",
       "hitsFound": 0,
       "status": "CLEAN"
     },
@@ -198,17 +97,25 @@
     },
     {
       "file": "api/index.ts",
-      "bytes": 50,
-      "lines": 3,
-      "sha256": "d72d4e9f9c2fe5b60770e8c973d41a7d370f25b544782b409eb6c04320db01ed",
+      "bytes": 1606,
+      "lines": 43,
+      "sha256": "5921e11f38a1fbd9d1a25336a148ed012873caefce6a12cd4447b01454587efe",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "data/students.json",
-      "bytes": 10171,
-      "lines": 302,
-      "sha256": "941f3c9cd236ac1f50b7d2edfefc206eda7254aff646e6a3f99484b4098d91fa",
+      "bytes": 8542,
+      "lines": 262,
+      "sha256": "670208c4a9f2d84a194715f13a64f00dd9561d8dbffc2d345838e7f77e5768bf",
+      "hitsFound": 0,
+      "status": "CLEAN"
+    },
+    {
+      "file": "lib/poipaMask.ts",
+      "bytes": 22096,
+      "lines": 621,
+      "sha256": "d9fb33261d6f32157984fe48d73db130061e15489a970da5d18289860b996ed8",
       "hitsFound": 0,
       "status": "CLEAN"
     },
@@ -222,33 +129,33 @@
     },
     {
       "file": "mobile_api_boilerplate/backend/audit_pricing_engine.py",
-      "bytes": 8353,
-      "lines": 214,
-      "sha256": "e837e86ba776b4fea6ff0680fcd518b28978933c6892537d3bf7a02fc825dcff",
+      "bytes": 9089,
+      "lines": 223,
+      "sha256": "29a046f422f428ac418b4ff048b14ac63d0852072f0fa54fb8f35effe72b7241",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "mobile_api_boilerplate/backend/auth_onboarding.py",
-      "bytes": 14472,
-      "lines": 363,
-      "sha256": "cfb00c5e14a1d27a0995817ca1b4b16b1e2a9d87598cac74d8df417f2074bb13",
+      "bytes": 16131,
+      "lines": 391,
+      "sha256": "1705246ebdd11946833589333c7bc861f963e110b0e762beda8a8d6c3f874e94",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "mobile_api_boilerplate/backend/main.py",
-      "bytes": 9865,
-      "lines": 249,
-      "sha256": "4421f35d6d86f1b0f40d4916a930703af9d56e18c4a3104d0432369acb3bce45",
+      "bytes": 10717,
+      "lines": 264,
+      "sha256": "cfb761a086b186252d0e44fb2acc1e19b11112f023b226145695a4a52bbc9b3e",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "mobile_api_boilerplate/backend/runway_monitor.py",
-      "bytes": 8509,
-      "lines": 168,
-      "sha256": "418f5371e2e6c4975aa9773c0507b1e3855be9fc9ba4c11c67a033608f66ccbb",
+      "bytes": 8678,
+      "lines": 170,
+      "sha256": "2445863aa0da9cc6b7c7fd0456b3779378bfb3e94a341273a18e46c8541a96dd",
       "hitsFound": 0,
       "status": "CLEAN"
     },
@@ -262,41 +169,41 @@
     },
     {
       "file": "scripts/generate_audit_pack.py",
-      "bytes": 14089,
+      "bytes": 15055,
       "lines": 383,
-      "sha256": "11f1e4bcfa01e4a53655d9c06c09fc82a51da50bfbbef70dab12ec928d2fa278",
+      "sha256": "551b632d76ffc13b0138359f909afff8a6986913115465741883b0a20e8d2d0b",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "scripts/stressTest.ts",
-      "bytes": 101817,
-      "lines": 2307,
-      "sha256": "5173e43cc32d6f812af2634fee58caacba6d6d59136193b4b3024f6a8d49d2ee",
-      "hitsFound": 6,
-      "status": "FLAGGED"
+      "bytes": 104688,
+      "lines": 2342,
+      "sha256": "3e5ec8f1e12377ebf279625a7db7d3ef20281c63fd82486cd6bede4bd5f7f0c2",
+      "hitsFound": 0,
+      "status": "CLEAN"
     },
     {
       "file": "scripts/validate_it3d.py",
-      "bytes": 11244,
-      "lines": 298,
-      "sha256": "e0e62325e6b8a5a687701ee5b4239261f7372eb1e62626f56d73bd95ca9efcf3",
+      "bytes": 17553,
+      "lines": 416,
+      "sha256": "aa6fdf8848e840ab7544445de969f26afa97806503385737ba634b7e098506cd",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "server/cryptoPii.ts",
-      "bytes": 2600,
-      "lines": 72,
-      "sha256": "5cd2b80c017a61b2cabb5c0bd227df238511f6972303ffaf856a638e7ae20e90",
+      "bytes": 2132,
+      "lines": 66,
+      "sha256": "a2739dbbd877a234bd47da1b34339c539744b8e3de4dec36f13bc607b5cbcef6",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/App.tsx",
-      "bytes": 116536,
-      "lines": 2728,
-      "sha256": "760c0f87c05b56107342c464fbc014b744f8036ab239e2a96c7933d78531096b",
+      "bytes": 124600,
+      "lines": 2884,
+      "sha256": "3abc69baa22cc6af27c14509034d7710b7193d307442303059d594574b823307",
       "hitsFound": 0,
       "status": "CLEAN"
     },
@@ -310,9 +217,9 @@
     },
     {
       "file": "src/types.ts",
-      "bytes": 27061,
-      "lines": 846,
-      "sha256": "b8d34a43b2d3a2d3d4e91890ed09f9c00fe9f5f2ad0ec8c9bff22836223118d5",
+      "bytes": 27273,
+      "lines": 847,
+      "sha256": "cc3988d7eea08ee412b838ea46353cfbcd9a2c04454ff9a7b7403844f5b44af1",
       "hitsFound": 0,
       "status": "CLEAN"
     },
@@ -326,33 +233,33 @@
     },
     {
       "file": "src/components/AfsStatementsDrafter.tsx",
-      "bytes": 12300,
-      "lines": 257,
-      "sha256": "96ad058a5a207708b8dced67c1297a2e8755b03a75152b06fdb4d645b8ab1216",
+      "bytes": 12453,
+      "lines": 259,
+      "sha256": "0e4ed2ba5be964d53d35b7e515633e10f5566025652682c6a0470d4408bece5e",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/components/AiTaxDeductionsAdvisor.tsx",
-      "bytes": 32143,
-      "lines": 680,
-      "sha256": "23e94a3a0d5bb47d8eea8a77d7a58e54f80baa01f5c1b7b398e7538b494062d5",
+      "bytes": 32618,
+      "lines": 690,
+      "sha256": "0a1bc879704796ae74d8cd3abbd100004fef244f8d25237319b578f60f15cf83",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/components/AutomatedIntegratedSystemHub.tsx",
-      "bytes": 61169,
-      "lines": 1151,
-      "sha256": "4bd48e29addddb718b7d0c53f7a4848dc9746ef0565cad4cdcd7b3c18b7e8ef0",
+      "bytes": 61164,
+      "lines": 1153,
+      "sha256": "0775c8e72fc4e44e8719d94ea90ef7db52b10605ab8de715dc954f3b59710d89",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/components/BackendValidationErrorTracker.tsx",
-      "bytes": 36968,
-      "lines": 774,
-      "sha256": "691268571e3ba5455e4d93ef16d8ea744cb17faebdfc5751a455ff7d7038640e",
+      "bytes": 37989,
+      "lines": 798,
+      "sha256": "864ed875c5e4760da317d0d267245678ce740702111d5d7f6ab1a36e28534f4d",
       "hitsFound": 0,
       "status": "CLEAN"
     },
@@ -366,33 +273,33 @@
     },
     {
       "file": "src/components/Emp501InterimReconciliation.tsx",
-      "bytes": 49756,
-      "lines": 951,
-      "sha256": "add24ce795a157fa5e48695a262e754afa053a441d50564655ab0de978cbbbd6",
+      "bytes": 49961,
+      "lines": 954,
+      "sha256": "fa6147a20882facdce765fce1d7d135b73c1de574bc0dc6956c2af1f5027d6d2",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/components/EtiCalculatorPanel.tsx",
-      "bytes": 19911,
-      "lines": 440,
-      "sha256": "f8218adc08bf55b3ebd086a07e1344169b224a0f2d5668de7016610088111dcf",
+      "bytes": 19960,
+      "lines": 443,
+      "sha256": "668dc67a23de4cf2c3868823ff062442f571ac8134ded5d4d08f4523a7738a5a",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/components/GlobalAiChatbotWidget.tsx",
-      "bytes": 13300,
-      "lines": 325,
-      "sha256": "e036fd23e7c2b3576da38f9cf1f3d916ba66fac24eeedef4a2abf6bd7c37b76a",
+      "bytes": 13534,
+      "lines": 326,
+      "sha256": "7867001a1945a1b08c9b401243ab59fe22fd419dc0d6b072ce71318ab7882cd0",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/components/ImmediatePreAuditModal.tsx",
-      "bytes": 18755,
-      "lines": 396,
-      "sha256": "1b08b2ca6d146736a59c6b8498030069519cd84179e615824fa37bcd72eb5d15",
+      "bytes": 20469,
+      "lines": 429,
+      "sha256": "5199534f9cb95880bd7fa44ffba9d5399da28eec539720fc69b0aa7f10179bd5",
       "hitsFound": 0,
       "status": "CLEAN"
     },
@@ -414,17 +321,17 @@
     },
     {
       "file": "src/components/MultiEntityAccessHub.tsx",
-      "bytes": 83289,
-      "lines": 1752,
-      "sha256": "578cfc56974539077a7a1a689d9c55eebfeb8f81a51a4be1eed42777b39d3e3d",
+      "bytes": 83954,
+      "lines": 1764,
+      "sha256": "659bc2c8f2b345d37c090914704cfb41e8302cb25cbf556bf1e65937ad48fcee",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/components/PboDonationsSection18A.tsx",
-      "bytes": 23985,
-      "lines": 544,
-      "sha256": "2921bd9f2b75d78567e8f02b74714f0ae85ed982dd90a9e3fe0d216e5ae17bc0",
+      "bytes": 24274,
+      "lines": 555,
+      "sha256": "9e5613246b3de5d9571abf919d7e5a9bf50e2bf9758cf2a32e747a6d64734b66",
       "hitsFound": 0,
       "status": "CLEAN"
     },
@@ -438,169 +345,169 @@
     },
     {
       "file": "src/components/Phase17SubscriptionAndTravelAuditor.tsx",
-      "bytes": 30324,
-      "lines": 660,
-      "sha256": "b600ba4eecac86048cb1d989c991e8423280e724dbf9a021f78f4c7bfd55c013",
+      "bytes": 30354,
+      "lines": 661,
+      "sha256": "9c9ddfe78772cdb0e03721f03fe17c6e8b7cb571e423c7000f3b4aa645f2566d",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/components/Phase18DevOpsInfrastructure.tsx",
-      "bytes": 12985,
-      "lines": 289,
-      "sha256": "15713947a2455f2bd5ce6488adcef9e65d7714026d99d888501202ec73e76d98",
+      "bytes": 13075,
+      "lines": 290,
+      "sha256": "2011ccafbebc70e056ab0f9beee401fc8c04ec4260192eae5d38b6e6ea0aa557",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/components/PopiaComplianceCenterModal.tsx",
-      "bytes": 24590,
-      "lines": 472,
-      "sha256": "ffab32e0b078fd8b7440e4d66b2cd3353b69276226b21e9b424c8e2148d9f3ef",
-      "hitsFound": 4,
-      "status": "FLAGGED"
+      "bytes": 27342,
+      "lines": 513,
+      "sha256": "31ea2034dc1292b85a1c867cb28e9cef178fc9d2ab3225ef9c67ebf57fe0c7de",
+      "hitsFound": 0,
+      "status": "CLEAN"
     },
     {
       "file": "src/components/ProductionAccreditationModal.tsx",
-      "bytes": 20510,
-      "lines": 387,
-      "sha256": "561febf8435d1e76ca0700f14d27ac795fa21633ddafc5120cae82dc06efaad0",
+      "bytes": 22290,
+      "lines": 424,
+      "sha256": "65d5e47f4447e1e8e92b13ace53d1e13f637c125fc29cb341508e418bfdba9ed",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/components/ProductionLaunchCockpit.tsx",
-      "bytes": 23214,
-      "lines": 502,
-      "sha256": "21ca3a773f7df83512c0ff093d79d6fac67deda902302cc9eadbd6f2aeaa9a76",
+      "bytes": 23741,
+      "lines": 513,
+      "sha256": "1286ad1793314e7a2da4b289773c4754ac03a4ca6dc8ce2ed61ba1497e715bc3",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/components/RealRepoHealthCheck.tsx",
-      "bytes": 85224,
+      "bytes": 85473,
       "lines": 1699,
-      "sha256": "69cd100e8e6f9bd5edef9c5e9899a91c502a96fb20bd6ed498422e6a7451e084",
+      "sha256": "21fef06d74fda454f67f1e855b97ab86ccf536c7f73ceff791abe81f6c4e5d9d",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/components/SandboxStageAndCertificatesPanel.tsx",
-      "bytes": 50025,
-      "lines": 1030,
-      "sha256": "27b0ed1f33e39e555e8b27b26169c6ad2ecb3478e585788424fca1355df65282",
+      "bytes": 50970,
+      "lines": 1051,
+      "sha256": "f111b6019db3553ae90410417ee7e33ccf4584ee34570eff98ef7821f0f3dc58",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/components/SarsAiTaxAssistant.tsx",
-      "bytes": 32922,
-      "lines": 718,
-      "sha256": "92935b176906aadec791c3d277d6800585f66f4a5e8ad3acb100cb403059320c",
+      "bytes": 33204,
+      "lines": 720,
+      "sha256": "9d1f49b5ca3774c375efdfa88eeacb8d829a4b2ca137eb73611dc5f13f6489e6",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/components/SarsAutoAssessmentPanel.tsx",
-      "bytes": 60765,
-      "lines": 1119,
-      "sha256": "0fa6e303ee7e4345f0b2086045ce765c914b0200160b3c9f5cf6a60707208547",
+      "bytes": 61397,
+      "lines": 1129,
+      "sha256": "610500207f92b1c0379384326e583f3b332114092526a069b7573f46d534bcc8",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/components/SarsConnectDirectDiagnostic.tsx",
-      "bytes": 71853,
-      "lines": 1401,
-      "sha256": "c6a87d8b0e9f86558c999d60f0fbb5b7cf7a0ac0c9978ac98f8f06dd553e37be",
+      "bytes": 74169,
+      "lines": 1445,
+      "sha256": "25b4c8cf01456a21382a870bcc41dd93bce62c9bc4a7f76154c60fb9b085f2b2",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/components/SarsDisputePackModal.tsx",
-      "bytes": 21372,
+      "bytes": 21430,
       "lines": 391,
-      "sha256": "78912816ad5739783bba7e193439ea97cef7e7f1d46c54a5f59af8ea3d1dc535",
+      "sha256": "68f92e281268efca2b4e701b7a3e6cf1e70eb6fabf3e28f0c14c6f1348aa7508",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/components/SarsIt3dIngestionModal.tsx",
-      "bytes": 44034,
-      "lines": 865,
-      "sha256": "ce81ff753c7b1596d00e8bf068eaea46f75a62ada6320762fb8c805c83bb2ae3",
+      "bytes": 47279,
+      "lines": 926,
+      "sha256": "c12a7844cd4a41cc3e6a806f4cde0478380d80f35768e24e8b776be66235192e",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/components/SarsPreAuditShield.tsx",
-      "bytes": 50617,
-      "lines": 1036,
-      "sha256": "100ea03a867b569932c62b0bda373b875edcd3a645658a458de370720cf259f4",
+      "bytes": 51568,
+      "lines": 1059,
+      "sha256": "7f20c3e470f934b2a9291c8dbe0969f764a014f828be1f4c28c4a00aa1f92a13",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/components/SarsRegistrationFormsManager.tsx",
-      "bytes": 44220,
-      "lines": 891,
-      "sha256": "fa361d4e1e4efbe1ac5706623dac067d867069039208db60df70ed6b193b7eff",
+      "bytes": 46265,
+      "lines": 944,
+      "sha256": "49a8e38230204a50d1d5555ec0a14b7727144461af9253149bfab688776fd473",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/components/SarsSandboxReadinessHub.tsx",
-      "bytes": 101481,
-      "lines": 1953,
-      "sha256": "bf7dccbe13558dc47e38d19b58aa27a1fa7de5ddc0b7b25da3ca4c5364e3eee1",
-      "hitsFound": 1,
-      "status": "FLAGGED"
+      "bytes": 102201,
+      "lines": 1983,
+      "sha256": "37490326d18f657936d2e0955b3a3e706769dc45a8738774ec8be934a671c903",
+      "hitsFound": 0,
+      "status": "CLEAN"
     },
     {
       "file": "src/components/SarsSterlingTradeTestingPanel.tsx",
-      "bytes": 55356,
-      "lines": 994,
-      "sha256": "16d2f9e5e4b918478164ce48ae508e96762f88f5c0db4ca9de5ac7251c5d83f4",
+      "bytes": 55570,
+      "lines": 1009,
+      "sha256": "084b06ad999b09b063b744ab47692df253af140aec7b0847d3380d07ac005418",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/components/SarsVdpCenter.tsx",
-      "bytes": 40589,
-      "lines": 827,
-      "sha256": "a6f0be2407c32ad6577e0cb4297055d4cae18cf65403ae8a5b52b9d677a036d6",
+      "bytes": 40892,
+      "lines": 832,
+      "sha256": "5fbca5d28b7f029f4843594a7385ef60f703a0fe6a1fffa5f1db65219e29f771",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/components/SbcAdvisoryWizard.tsx",
-      "bytes": 14134,
+      "bytes": 14142,
       "lines": 280,
-      "sha256": "28de4516d36b7abe47decf3ba6917bf59862ef0203dba78a25ee4659d94061e3",
+      "sha256": "56b0efee0d3d42958f03e410804c0828dc96a17e91c8f7595c1d8335df3ad9b2",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/components/SessionSecurityModal.tsx",
-      "bytes": 13215,
-      "lines": 314,
-      "sha256": "17850977d51762848a71ef6661359ef6ce26066a76fc30203fb2e898b2fb2ff4",
+      "bytes": 13270,
+      "lines": 315,
+      "sha256": "58e2cb61a7338dfd4c1e58cad75e56aad4ee1bd8525966439b606311a55ee294",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/components/StatutoryEnhancementsHub.tsx",
-      "bytes": 116151,
+      "bytes": 116177,
       "lines": 2082,
-      "sha256": "acbfd45afc35ec4d238eba92c214b981cf3858ac407a4a52b1428b69c3fdab00",
+      "sha256": "0e10b9e33ea2e2cfb073b52756f6579fdab335e073206a37c62b1fdd5c68d2ed",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/components/TaxDeadlineAlertBell.tsx",
-      "bytes": 13212,
-      "lines": 323,
-      "sha256": "1a4f8a5b05781423c3f07bd687863c0a91026030a3a92d81f2cb79e0cbc59328",
+      "bytes": 14860,
+      "lines": 358,
+      "sha256": "f2d21bb13f4ec7b564f50c7d8a2d4db7c1d86d4917300284c379fb4d7a1f7e40",
       "hitsFound": 0,
       "status": "CLEAN"
     },
@@ -614,17 +521,17 @@
     },
     {
       "file": "src/components/TaxLiteracyHub.tsx",
-      "bytes": 187872,
-      "lines": 3126,
-      "sha256": "a21566983a376398ba99288e5db94441669afbcdcb386b5ff42e205ef74e523f",
+      "bytes": 187982,
+      "lines": 3127,
+      "sha256": "e58508df56058f8e767e51bb8a148b6df4e1ab688aca43ae93851c2447f3f0da",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/components/TaxProfessionalConnect.tsx",
-      "bytes": 126833,
-      "lines": 2527,
-      "sha256": "04d93874df69747d7595a55c3def4fff8370c045a7654d26151d12cee30d6a53",
+      "bytes": 127318,
+      "lines": 2534,
+      "sha256": "a050c35b51d8ed4260fa9750a616d2ad109c44d2b5e1d46a643e893fb3e637b1",
       "hitsFound": 0,
       "status": "CLEAN"
     },
@@ -638,65 +545,73 @@
     },
     {
       "file": "src/components/TaxReportPDF.tsx",
-      "bytes": 24041,
-      "lines": 546,
-      "sha256": "d15831b5eeda7069e6b6c84885aed65c37d6bfc4a88ecc73837d33ddb83944b6",
+      "bytes": 24101,
+      "lines": 547,
+      "sha256": "1d32ef64883a2b14129a68ca1c33779ac11364d94014cc1648c4cf8afdef9c4f",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/components/TaxVisuals.tsx",
-      "bytes": 30811,
+      "bytes": 30819,
       "lines": 698,
-      "sha256": "4a9f0b497d9b19f7fbd99231f5d443831578255fb1eba3f14983bb560cdd609b",
+      "sha256": "e2d7d1f9e5ae7e71273b341c459eacc242633559c53c1394668717d1bfa88762",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/components/TravelLogbookCalculator.tsx",
-      "bytes": 104949,
+      "bytes": 105108,
       "lines": 2350,
-      "sha256": "3333252b7c8a02ba01a0cc0d153343fe52e08d4b4ddc4ab7fd41f07c19ee9fb2",
+      "sha256": "95f98d8c3b1fc59de17ecee7dadc47adde0766677639fa125740a837eafcfd43",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/components/TrustLoansCompliance.tsx",
-      "bytes": 61143,
-      "lines": 1252,
-      "sha256": "5736199d0aee66e87a694de6d63e1b918afc13b9db7028251576f39491c6e235",
+      "bytes": 61388,
+      "lines": 1255,
+      "sha256": "ae8f1ac48e88ee1758bd10fd8b86b6138035a9fffcdcc581d9d1b2ee40875814",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/components/TwoPotRetirementSimulator.tsx",
-      "bytes": 16373,
+      "bytes": 16381,
       "lines": 326,
-      "sha256": "6ba25c8d2af24ef1c111fb2a44a8d31dc76a3f6e27b0445a196e8ddd3547148e",
+      "sha256": "11c8ee2f0e6f27958435c51a77e65dc5349fcdc0a9b156295e82eeff62ed168f",
+      "hitsFound": 0,
+      "status": "CLEAN"
+    },
+    {
+      "file": "src/components/UnifiedEightViewsHub.tsx",
+      "bytes": 42613,
+      "lines": 857,
+      "sha256": "ce73abd4ca0b5c80c3dc1d1d174d0e9aa2d71c9bd294e8fe7ee319c437d202ef",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/components/VatFilingCenter.tsx",
-      "bytes": 52775,
-      "lines": 1053,
-      "sha256": "e9f01bedf2ec209d9b5f6e007809835a6ed022d76749b7c6178601eebf9c24f9",
+      "bytes": 52927,
+      "lines": 1058,
+      "sha256": "1b588e592f34c767c05d4e3a83cbaef2993339877d7f6259a814dfd01e609b3f",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/components/VatOcrScannerPanel.tsx",
-      "bytes": 76950,
+      "bytes": 77186,
       "lines": 1746,
-      "sha256": "5764cc27dd1cfed7c5d5a85595c63862cb7898ea1b28bd93f7f785c43bc9fa0b",
+      "sha256": "b2e1e1866a07402d42b89f6fbe1ab43b470f38f4f4115660066a3de43d6ef900",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/components/VatRefundManager.tsx",
-      "bytes": 44820,
+      "bytes": 44973,
       "lines": 935,
-      "sha256": "d334ee7224e7b14a7e14208514ad43a3fc13dd5e90da107d5877eeeb406a52f5",
+      "sha256": "78c67422fbc29a3d016f9d2cb8b0e660dc52015a827228e92adf1dfaff40475b",
       "hitsFound": 0,
       "status": "CLEAN"
     },
@@ -710,49 +625,57 @@
     },
     {
       "file": "src/data/emp501Data.ts",
-      "bytes": 5481,
+      "bytes": 5473,
       "lines": 201,
-      "sha256": "350020f3830568bf9ac309bef18a73a20a0ec4c747d6b7ea896a3523e4b50f28",
-      "hitsFound": 6,
-      "status": "FLAGGED"
+      "sha256": "9c61226a300d7d4e67ae2a422d1837fd09cac99737d8e0aa323ce42f8df1999e",
+      "hitsFound": 0,
+      "status": "CLEAN"
     },
     {
       "file": "src/data/mockData.ts",
-      "bytes": 22915,
+      "bytes": 22933,
       "lines": 609,
-      "sha256": "e8436ed32f523084bcd3e7544381ad71086c04d16d0ba45fc56cd3bd82143a63",
-      "hitsFound": 1,
-      "status": "FLAGGED"
+      "sha256": "ca7029525531311002ad155c950e96c4b5143eb9b21ad92e466437e5627b9837",
+      "hitsFound": 0,
+      "status": "CLEAN"
     },
     {
       "file": "src/data/multiEntityData.ts",
-      "bytes": 21470,
+      "bytes": 21447,
       "lines": 619,
-      "sha256": "987492ac6dbe079bfff51c81b01cde0cb8d46e5b630e3ba32fb6502e4d09f9cc",
-      "hitsFound": 2,
-      "status": "FLAGGED"
+      "sha256": "dce3daf2868c856b697e6cd42d334f1b2c96016ef83338654e7a6727e3fd0458",
+      "hitsFound": 0,
+      "status": "CLEAN"
     },
     {
       "file": "src/data/taxProfessionalData.ts",
-      "bytes": 14841,
+      "bytes": 14823,
       "lines": 409,
-      "sha256": "c9268aa963afa6f03a354adb922552bff08387e14cf3e3d2bdfd1196b0f519f1",
+      "sha256": "a7f2295332026c10c85264ade2a4e8fc2b8a50c56d0e80bf0af62cf87e9afd7a",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/hooks/useUser.ts",
-      "bytes": 1957,
-      "lines": 73,
-      "sha256": "ec6cb22b4cf32b2f2ac1bc95b9aa391ff8b0f19f2800388d5d0f97df82124adc",
+      "bytes": 2140,
+      "lines": 75,
+      "sha256": "c5dbcb21decafe203993f085a897d6c7255ff2e2e54825a8a9127f5c626e4d7b",
+      "hitsFound": 0,
+      "status": "CLEAN"
+    },
+    {
+      "file": "src/lib/poipaMask.ts",
+      "bytes": 37,
+      "lines": 1,
+      "sha256": "9fc9083e8da990d39a8ee55e16edecb0a12ed4d0db08abedc29bb85db46ef980",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/projects/zatax/assessment-decoder/ITA34Decoder.tsx",
-      "bytes": 49414,
-      "lines": 944,
-      "sha256": "910e9218e94095c8237f89d617fe2f6b08e0c08f860e4492991a3239c120c296",
+      "bytes": 49396,
+      "lines": 942,
+      "sha256": "95078057d057f6073f0ae367246d46cab09f11b4e59ae4902f57016c43855788",
       "hitsFound": 0,
       "status": "CLEAN"
     },
@@ -782,9 +705,9 @@
     },
     {
       "file": "src/services/api.ts",
-      "bytes": 18973,
-      "lines": 419,
-      "sha256": "c2a6f04b9b6e4656427fd3711a77098568394da3c1b91cfaa72023b5db53d77a",
+      "bytes": 19073,
+      "lines": 421,
+      "sha256": "03772dffe84ca3f8b579d61b90091dbe7c4866e98007313a1553561c3796a5cc",
       "hitsFound": 0,
       "status": "CLEAN"
     },
@@ -798,33 +721,33 @@
     },
     {
       "file": "src/services/mockUserRepository.ts",
-      "bytes": 1509,
-      "lines": 40,
-      "sha256": "5a050aebca792db72e33071f33ce8f465bd74a7ed89a5266e6bef7fe40a6818e",
+      "bytes": 1603,
+      "lines": 42,
+      "sha256": "78d1a1d738eb4f9ffec1cf6237862e8404c4aaca05863660717c96486dada42a",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/services/sarsApiService.ts",
-      "bytes": 8224,
-      "lines": 268,
-      "sha256": "26f2e17b3f95df363588522bbca1126a4ff1937a8c72093b86195b3f3ebb11fc",
+      "bytes": 11520,
+      "lines": 342,
+      "sha256": "cf0488a5b9eea0ef4803cd0ec3f9fd0cb5db9cc552046d2e0af17a8b6856765b",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/services/userRepository.ts",
-      "bytes": 7815,
-      "lines": 237,
-      "sha256": "2fd9fa24a4d7608d06bad7a7b7ac417065bebc73545a253110c625ad31e76c80",
+      "bytes": 7905,
+      "lines": 238,
+      "sha256": "c532d22736b07691cb4cd5bd7eb79c0b56c0efd52057c13aeaa7dedfd7db97fd",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/services/userRepositoryFactory.ts",
-      "bytes": 1550,
-      "lines": 42,
-      "sha256": "44c771bf04145215f09c7feff3452b051ed3c36dae5e1e66f66ee73b8a43f91f",
+      "bytes": 1652,
+      "lines": 43,
+      "sha256": "01a8ec42456f72a32ab0c3aa8fdd524316542cdb9afc05ee54f070e4f9c90916",
       "hitsFound": 0,
       "status": "CLEAN"
     },
@@ -846,97 +769,97 @@
     },
     {
       "file": "src/utils/cidbJvCalculator.ts",
-      "bytes": 6423,
+      "bytes": 6434,
       "lines": 157,
-      "sha256": "bc5537a47d4288f502aea0626d60fe8da8d7d05a7a39104ff490b0f03f0e6e75",
+      "sha256": "02376c8317cadb232288219315a5872cb311cf26082abe0e5df9fa49774d3c40",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/utils/envConfig.ts",
-      "bytes": 11371,
-      "lines": 285,
-      "sha256": "f69715c338be35080c6c3155c01ef23f1d310f693c9ece5eedbe7bacb47f2a9b",
+      "bytes": 11940,
+      "lines": 292,
+      "sha256": "6d8a8be3736829e24eacac8d7b3fe39288c74bdbc43b076836d2be4e745d1f6c",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/utils/formatValidation.ts",
-      "bytes": 7264,
-      "lines": 213,
-      "sha256": "2ef17cbf51369d0f170dd14c2ac26789a7fbdd03381f0e006456daa1f0fdd47c",
+      "bytes": 7710,
+      "lines": 220,
+      "sha256": "74b13a4e7856223cc7647e836f1eea8a6e74d9ea672cc6d79abcf9ad79cd2fe5",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/utils/popiaCrypto.ts",
-      "bytes": 2581,
-      "lines": 71,
-      "sha256": "c4c4ff661e44f9cd4a45163cebb8e21c239a6e857b44a6ae3f861e28d3e954c0",
+      "bytes": 2172,
+      "lines": 66,
+      "sha256": "dd84f9c2a0c3797d060fd3d1f4c421d7fff64fabef9d5ea02183d4d92d646781",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/utils/popiaMasking.ts",
-      "bytes": 8763,
-      "lines": 247,
-      "sha256": "43f505b222c410287733c559d448fe35b88e47d4db7e6e3643a2a7f1c139aa95",
+      "bytes": 5446,
+      "lines": 167,
+      "sha256": "6bbb84d1aa37dcaa17d1d9fa1e42af66f447a2610cbc79b3b36d0371acdb73a6",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/utils/receiptTaxClassifier.ts",
-      "bytes": 36951,
-      "lines": 948,
-      "sha256": "91fa65312347bc35e24ab207bc7d9e86987e34d76257503c0e138b2935c17107",
+      "bytes": 37350,
+      "lines": 955,
+      "sha256": "43561ccb377d17604855745b4b1b350968280d1f12142eec632252f63a903dc4",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/utils/sandboxStagesAndCertificates.ts",
-      "bytes": 20589,
+      "bytes": 20680,
       "lines": 429,
-      "sha256": "098a07bfc4dfc1c6e7158212265349e7cf51831c2872ddd6b076cde7fbba1cbd",
+      "sha256": "76b66dcb5a0f03f3e84810253cef819d62ee79d8903a4b283366135785b13107",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/utils/sarsAutoAssessmentEngine.ts",
-      "bytes": 8784,
-      "lines": 190,
-      "sha256": "2f68f6a4117d0d037f87d01736da8eec1d7b07f42d407d599d5eda268f9d7bc5",
+      "bytes": 8869,
+      "lines": 191,
+      "sha256": "064bb5af638c777cac5447084c6ff580c18f83ca937e241a4b1815c1aed18410",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/utils/sarsIt3dParser.ts",
-      "bytes": 31032,
-      "lines": 854,
-      "sha256": "b913f44b9005e65e5277c42e7e6b1f780711e77eb4a02b982fb3af03e73de6cf",
+      "bytes": 47410,
+      "lines": 1184,
+      "sha256": "67d93925049c1c44574106c876b01b408a07000990f7c0627d814f953dd37d7b",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/utils/sarsLogbook.ts",
-      "bytes": 16944,
-      "lines": 440,
-      "sha256": "1f0d0550a69afffebd204cce5b093e742933201928b7c9ef09d5fa6d4159619d",
+      "bytes": 17063,
+      "lines": 441,
+      "sha256": "db2b92a6d3c5efb628e8b1fefa583ec5155bd76a4a96adbf12aff1a8a8f5c7a7",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/utils/sarsPreAuditEngine.ts",
-      "bytes": 21840,
-      "lines": 465,
-      "sha256": "90796f8261317bd16af287df843129df070331f0c6f42faedc47fbc1cf59df63",
+      "bytes": 23699,
+      "lines": 527,
+      "sha256": "111ff41294a41ac8175c85701bb8d06f4515e5052fe70d96746cc52ddc8284c3",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/utils/sarsSterlingTradeTesting.ts",
-      "bytes": 23548,
-      "lines": 546,
-      "sha256": "b1f760068ef06ae85fe19fe11de3476fd155088d0cbd65b2aa7eea114919869f",
+      "bytes": 23757,
+      "lines": 565,
+      "sha256": "a7288de1cfa47fdf392bf56464ac7c87340eee685640373a7d7ad95af5b71f13",
       "hitsFound": 0,
       "status": "CLEAN"
     },
@@ -950,41 +873,41 @@
     },
     {
       "file": "src/utils/sarsTaxPinGateway.ts",
-      "bytes": 4928,
-      "lines": 126,
-      "sha256": "a4293f7e21fffce1d6e71332bc2ebdccab623c7fa37e165138f2afe06cfc5df7",
+      "bytes": 5006,
+      "lines": 128,
+      "sha256": "a7fa837dc4f5d79fe13b3ec36d95b9cb91dec3a9429c95942c3c8545be123832",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/utils/sarsVdpEngine.ts",
-      "bytes": 7911,
-      "lines": 189,
-      "sha256": "d29bc104d22356ee15bd14995ad3ed4c8f246a5ec4fa032a13d4a73757b97e6a",
+      "bytes": 8048,
+      "lines": 190,
+      "sha256": "f772df5ef227264ae082830c504d3d2c46dc492194306e33fe947c4b3e6d48c1",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/utils/sbdCsdCompliance.ts",
-      "bytes": 6685,
-      "lines": 181,
-      "sha256": "2dc94f0503f6e82dcdb7a098cb6dd98cba8498371fa656616fa420a041792684",
+      "bytes": 7107,
+      "lines": 204,
+      "sha256": "244dc44623df3d9a6d149de792cbd71f7310a4d745f03b1225077c936c169c64",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/utils/sessionSecurity.ts",
-      "bytes": 12169,
-      "lines": 389,
-      "sha256": "d694bc71a9603e6bece73c59e91379a80272a8598e626f981ee5ba8084751d16",
+      "bytes": 12552,
+      "lines": 397,
+      "sha256": "9e4afdfd2d9153cb8b9e60167ceebb09f096ff4ea03fe28540b73680c1b65027",
       "hitsFound": 0,
       "status": "CLEAN"
     },
     {
       "file": "src/utils/systemBridge.ts",
-      "bytes": 5713,
-      "lines": 184,
-      "sha256": "1a105688569c397933e345acfe90f46ef74a526a40645da20c1ac48ca61d8977",
+      "bytes": 6404,
+      "lines": 199,
+      "sha256": "e6f6bbe67b657a6aff6a1b11172d3749ec0a06a2c97197c39c2c016680fb6673",
       "hitsFound": 0,
       "status": "CLEAN"
     },
@@ -1009,6 +932,14 @@
       "bytes": 27683,
       "lines": 714,
       "sha256": "f550dddcf88d9b7e5e143ee748872bed010595854ccd94a81a6dc293a1130613",
+      "hitsFound": 0,
+      "status": "CLEAN"
+    },
+    {
+      "file": "src/utils/unifiedEightViews.ts",
+      "bytes": 20563,
+      "lines": 483,
+      "sha256": "7c0e64cafc140d70aa6bd802ce0d7d86b62e291e23c9c4961b6c83aeb45d08e8",
       "hitsFound": 0,
       "status": "CLEAN"
     }

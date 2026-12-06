@@ -19,7 +19,8 @@ import {
   ExternalLink,
   ChevronRight,
   RefreshCw,
-  FolderLock
+  FolderLock,
+  CreditCard
 } from 'lucide-react';
 import { UserTaxProfile, RoleType } from '../types';
 import { formatZAR } from '../utils/taxCalculations';
@@ -35,8 +36,8 @@ import {
   maskVatNumber,
   maskCompanyTaxRef,
   maskPayeNumber,
-  sanitizeSandboxEmail
 } from '../utils/popiaMasking';
+import { maskEmail, maskName } from '../lib/poipaMask';
 
 interface ProductionLaunchCockpitProps {
   profile: UserTaxProfile;
@@ -194,6 +195,17 @@ export const ProductionLaunchCockpit: React.FC<ProductionLaunchCockpitProps> = (
       actionLabel: 'Manage Entities & Roles',
       stat: '3 Active Entity Workspaces',
       badge: 'RBAC Active'
+    },
+    {
+      id: 'pricing',
+      title: 'Service Pricing & Subscription Tiers',
+      category: 'Billing & Plans',
+      description: 'Compare saved ZAR monthly subscription tariffs (Lite, Pro, Wealth), entity limits, VAT-201 access, and backend runway rates.',
+      icon: CreditCard,
+      color: 'emerald',
+      actionLabel: 'View Pricing Structure',
+      stat: 'R149 · R499 · R1,200 / mo',
+      badge: 'Saved Tariffs'
     }
   ];
 
@@ -250,7 +262,7 @@ export const ProductionLaunchCockpit: React.FC<ProductionLaunchCockpitProps> = (
             <div className="pt-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-400">
               <div className="flex items-center gap-1.5">
                 <span className="text-slate-500">Taxpayer:</span>
-                <span className="font-semibold text-white">{profile.name}</span>
+                <span className="font-semibold text-white">{maskName(profile.name)}</span>
               </div>
               <span className="text-slate-600" aria-hidden="true">/</span>
               <div className="flex items-center gap-1.5">
@@ -260,15 +272,15 @@ export const ProductionLaunchCockpit: React.FC<ProductionLaunchCockpitProps> = (
               <span className="text-slate-600" aria-hidden="true">/</span>
               <div className="flex items-center gap-1.5 flex-wrap">
                 <span className="text-slate-500">VAT:</span>
-                <span className="font-mono text-slate-200">{maskVatNumber(profile.vatNumber || '4910284910', isSandbox)}</span>
+                <span className="font-mono text-slate-200">{maskVatNumber(profile.vatNumber || 'VAT-TOK-4910', true, false)}</span>
                 <span className="text-slate-600" aria-hidden="true">•</span>
-                <span className="font-mono text-slate-300">CIPC {maskCipcNumber(profile.registrationNumber || '2026/707498/07', isSandbox)}</span>
+                <span className="font-mono text-slate-300">CIPC {maskCipcNumber(profile.registrationNumber || '••••/••••••/07', true, false)}</span>
                 <span className="text-slate-600" aria-hidden="true">•</span>
-                <span className="font-mono text-slate-300">Tax Ref {maskCompanyTaxRef(profile.sarsTaxNumber || '9304318273', isSandbox)}</span>
+                <span className="font-mono text-slate-300">Tax Ref {maskCompanyTaxRef(profile.sarsTaxNumber || 'TAX-TOK-8273', true, false)}</span>
                 <span className="text-slate-600" aria-hidden="true">•</span>
-                <span className="font-mono text-slate-300">PAYE {maskPayeNumber(profile.payeNumber || '7910284910', isSandbox)}</span>
+                <span className="font-mono text-slate-300">PAYE {maskPayeNumber(profile.payeNumber || 'PAYE-TOK-4910', true, false)}</span>
                 <span className="text-slate-600" aria-hidden="true">•</span>
-                <span className="font-mono text-cyan-300">{isSandbox ? SANDBOX_SUPPORT_EMAIL : sanitizeSandboxEmail(profile.email, false)}</span>
+                <span className="font-mono text-cyan-300">{maskEmail(profile.email || SANDBOX_SUPPORT_EMAIL)}</span>
                 {isSandbox && (
                   <span className="text-[9.5px] font-mono px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold">
                     {SANDBOX_SIMULATION_BADGE}

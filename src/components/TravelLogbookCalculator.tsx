@@ -42,7 +42,7 @@ import {
   calculateHaversineDistance
 } from '../utils/sarsLogbook';
 import { downloadBlobFile } from '../utils/systemBridge';
-import { maskCompanyTaxRef } from '../utils/popiaMasking';
+import { maskSarsTaxNumber, maskName, maskBank, redactPiiInText } from '../lib/poipaMask';
 import { isSandboxEnvironment } from '../utils/envConfig';
 
 export interface TripLogEntry {
@@ -583,8 +583,8 @@ export const TravelLogbookCalculator: React.FC<TravelLogbookCalculatorProps> = (
 
   // Vehicle Parameters
   const [vehicleValue, setVehicleValue] = useState<number>(450000);
-  const [vehicleRegistration, setVehicleRegistration] = useState('CA 829-410');
-  const [vehicleMakeModel, setVehicleMakeModel] = useState('BMW 320d Luxury Line');
+  const [vehicleRegistration, setVehicleRegistration] = useState('REG-TOK-410');
+  const [vehicleMakeModel, setVehicleMakeModel] = useState('Executive Sedan (2.0L)');
   const [fuelPaidByEmployee, setFuelPaidByEmployee] = useState(true);
   const [maintPaidByEmployee, setMaintPaidByEmployee] = useState(true);
 
@@ -1013,15 +1013,15 @@ export const TravelLogbookCalculator: React.FC<TravelLogbookCalculatorProps> = (
     const submissionRef = `SIM-BRS-LOG-${Date.now().toString(36).toUpperCase()}`;
     const csvContent = generateSARSLogbookCSV(processed.trips, processed.summary, {
       submissionReference: submissionRef,
-      taxpayerReferenceNumber: maskCompanyTaxRef(profile?.sarsTaxNumber || '9304318273', isSandbox),
+      taxpayerReferenceNumber: maskSarsTaxNumber(profile?.sarsTaxNumber, false),
       userId: 'USR-FINTECH-AUTH',
       userRole: currentUserRole,
       calculationLogicSummary: `Section 8(1)(b) deemed cost rate of R${totalRatePerKm.toFixed(2)}/km across ${businessKmLogged.toLocaleString()} km business travel against simulated logbook.`
     });
 
     downloadBlobFile(
-      `${isSandbox ? 'SANDBOX_ONLY_' : ''}Travel_Logbook_BRS_${submissionRef}_${vehicleRegistration.replace(/\s+/g, '_')}.csv`,
-      csvContent,
+      `${isSandbox ? 'SANDBOX_ONLY_' : ''}Travel_Logbook_BRS_${submissionRef}_${maskBank(vehicleRegistration, true).replace(/[^A-Z0-9-]/gi, '')}.csv`,
+      redactPiiInText(csvContent),
       'text/csv;charset=utf-8;'
     );
 
@@ -1818,7 +1818,7 @@ export const TravelLogbookCalculator: React.FC<TravelLogbookCalculatorProps> = (
               <div className="text-right sm:text-right font-mono text-xs">
                 <p className="font-bold text-slate-900">TAX YEAR: 2026/2027</p>
                 <p className="text-slate-600">VAULT ID: #789</p>
-                <p className="text-slate-600">REF: {profile?.sarsTaxNumber || '9304318273'}</p>
+                <p className="text-slate-600">REF: {maskSarsTaxNumber(profile?.sarsTaxNumber, false)}</p>
               </div>
             </div>
 
@@ -1826,11 +1826,11 @@ export const TravelLogbookCalculator: React.FC<TravelLogbookCalculatorProps> = (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 p-4 bg-slate-100 rounded-xl text-xs">
               <div>
                 <span className="text-[10px] text-slate-500 uppercase font-bold block">Taxpayer Name</span>
-                <span className="font-bold text-slate-900">{profile?.name || 'Taxpayer Representative'}</span>
+                <span className="font-bold text-slate-900">{maskName(profile?.name || 'Taxpayer Representative')}</span>
               </div>
               <div>
                 <span className="text-[10px] text-slate-500 uppercase font-bold block">Vehicle Registration</span>
-                <span className="font-bold font-mono text-slate-900">{vehicleRegistration}</span>
+                <span className="font-bold font-mono text-slate-900">{vehicleRegistration.startsWith('REG-TOK-') ? vehicleRegistration : maskBank(vehicleRegistration, false)}</span>
               </div>
               <div>
                 <span className="text-[10px] text-slate-500 uppercase font-bold block">Make & Model</span>

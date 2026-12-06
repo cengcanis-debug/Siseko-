@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { RoleType, UserTaxProfile } from '../types';
 import { validateSouthAfricanId } from '../utils/sarsIt3dParser';
-import { maskSAId, maskCompanyTaxRef, maskEmployeeIdNumber, maskEmployeeExportName } from '../utils/popiaMasking';
+import { maskID, maskSarsTaxNumber, maskName, redactPiiInText } from '../lib/poipaMask';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
 import { isSandboxEnvironment, SANDBOX_SIMULATION_BADGE, SANDBOX_SYSTEM_SIM_DISCLAIMER, SANDBOX_EXPORT_FOOTER } from '../utils/envConfig';
 
@@ -104,10 +104,13 @@ export const EtiCalculatorPanel: React.FC<EtiCalculatorPanelProps> = ({
       return;
     }
 
+    const maskedEmpName = maskName(name);
+    const maskedEmpId = maskID(idNumber);
+
     const newEmp: EtiEmployee = {
       id: `eti-${Date.now()}`,
-      name,
-      idNumber,
+      name: maskedEmpName,
+      idNumber: maskedEmpId,
       age,
       monthlyWage: wage,
       qualifyingMonthTier: tier,
@@ -122,9 +125,9 @@ export const EtiCalculatorPanel: React.FC<EtiCalculatorPanelProps> = ({
     const claim = calculateIndividualEti(newEmp);
     addAuditLog(
       'ETI_EMPLOYEE_ADDED',
-      `Registered youth employee ${name} (Age ${age}, Wage ${formatZAR(wage)}/mo) for ETI. Monthly credit generated: ${formatZAR(claim)}.`
+      `Registered youth employee ${maskedEmpName} (Age ${age}, Wage ${formatZAR(wage)}/mo) for ETI. Monthly credit generated: ${formatZAR(claim)}.`
     );
-    showBanner(`🎉 ${name} enrolled for ETI! Monthly EMP201 credit: ${formatZAR(claim)}.`);
+    showBanner(`🎉 ${maskedEmpName} enrolled for ETI! Monthly EMP201 credit: ${formatZAR(claim)}.`);
   };
 
   const handleDeleteEmployee = (id: string) => {
@@ -146,8 +149,8 @@ export const EtiCalculatorPanel: React.FC<EtiCalculatorPanelProps> = ({
     const isSandbox = isSandboxEnvironment();
     const timestamp = new Date().toISOString();
     const submissionRef = generateSubmissionRef('SIM-ETI');
-    const companyName = profile?.name || 'Ilitha Fintech Operations (Pty) Ltd';
-    const taxNumber = maskCompanyTaxRef(profile?.sarsTaxNumber || '9304318273', isSandbox);
+    const companyName = maskName(profile?.name || 'Sandton Entity');
+    const taxNumber = maskSarsTaxNumber(profile?.sarsTaxNumber, false);
 
     const headers = [
       ...(isSandbox ? [`# ${SANDBOX_SIMULATION_BADGE}`, `# ${SANDBOX_SYSTEM_SIM_DISCLAIMER}`] : []),
@@ -169,8 +172,8 @@ export const EtiCalculatorPanel: React.FC<EtiCalculatorPanelProps> = ({
       const claim = calculateIndividualEti(emp);
       return [
         `"${emp.id}"`,
-        `"${maskEmployeeExportName(emp.name, isSandbox).replace(/"/g, '""')}"`,
-        `"${maskEmployeeIdNumber(emp.idNumber, isSandbox)}"`,
+        `"${maskName(emp.name).replace(/"/g, '""')}"`,
+        `"${maskID(emp.idNumber)}"`,
         emp.age,
         emp.monthlyWage,
         `"${emp.qualifyingMonthTier === 'first_12' ? 'First 12 Qualifying Months' : 'Second 12 Qualifying Months'}"`,
@@ -180,7 +183,7 @@ export const EtiCalculatorPanel: React.FC<EtiCalculatorPanelProps> = ({
       ].join(',');
     });
 
-    const csvContent = [...headers, ...rows, ...(isSandbox ? ['', `# ${SANDBOX_EXPORT_FOOTER}`] : [])].join('\n');
+    const csvContent = redactPiiInText([...headers, ...rows, ...(isSandbox ? ['', `# ${SANDBOX_EXPORT_FOOTER}`] : [])].join('\n'));
     downloadBlobFile(
       `${isSandbox ? 'SANDBOX_ONLY_' : ''}ETI_EMP201_Schedule_${submissionRef}.csv`,
       csvContent,
@@ -308,8 +311,8 @@ export const EtiCalculatorPanel: React.FC<EtiCalculatorPanelProps> = ({
                   const claim = calculateIndividualEti(emp);
                   return (
                     <tr key={emp.id} className="hover:bg-white/5 transition-colors">
-                      <td className="py-2.5 text-white font-sans font-bold">{emp.name}</td>
-                      <td className="py-2.5 text-white/60">{maskSAId(emp.idNumber)}</td>
+                      <td className="py-2.5 text-white font-sans font-bold">{maskName(emp.name)}</td>
+                      <td className="py-2.5 text-white/60">{maskID(emp.idNumber)}</td>
                       <td className="py-2.5 text-white/80">{emp.age} yrs</td>
                       <td className="py-2.5 font-bold text-white">{formatZAR(emp.monthlyWage)}</td>
                       <td className="py-2.5">

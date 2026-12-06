@@ -3,6 +3,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from typing import List, Optional
 import datetime
+import hashlib
+import re
 import uvicorn
 from auth_onboarding import router as auth_router
 from audit_pricing_engine import router as audit_router
@@ -90,16 +92,29 @@ class AuditLogEntry(BaseModel):
 # --- IN-MEMORY AUDIT LOG FOR TESTING & SECURE VAULT CHECKS ---
 AUDIT_TRAIL = []
 
+def redact_pii_python(text: str) -> str:
+    redacted = str(text or "")
+    redacted = re.sub(r"\bP\d{7}\b", "TOK_PERSAL_XXXX_000", redacted)
+    redacted = re.sub(r"\b\d{13}\b", "TOK_RSA_ID_XXXXXX_XXX_000", redacted)
+    redacted = re.sub(r"\b\d{4}/\d{6}/\d{2}\b", "••••/••••••/••", redacted)
+    redacted = re.sub(r"\+27[\s-]?\d[\d\s-]{7,12}\d", "+27 ** *** **00", redacted)
+    redacted = re.sub(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b", "n***@*****.co.za", redacted)
+    redacted = re.sub(r"\b\d{10,16}\b", "••••••••••••", redacted)
+    return redacted
+
 def write_audit_log(operation: str, user_role: str, status: str, details: str):
+    ts = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    safe_details = redact_pii_python(details)
+    digest = hashlib.sha256(str(details or "").encode("utf-8")).hexdigest()[:16]
     entry = {
-        "timestamp": datetime.datetime.utcnow().isoformat(),
+        "timestamp": ts,
         "operation": operation,
         "user_role": user_role,
         "status": status,
-        "details": details
+        "details": safe_details
     }
     AUDIT_TRAIL.append(entry)
-    print(f"[AUDIT LOG] {entry}")
+    print(f"[AUDIT LOG] [{operation}] sha256:{digest} | {safe_details} | {ts}")
 
 @app.get("/")
 def health_check():

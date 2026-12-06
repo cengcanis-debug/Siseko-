@@ -35,8 +35,11 @@ export function validateLuhnChecksum(digitsOnly: string): boolean {
  */
 export function validateSarsTaxReferenceNumber(taxNumber: string): { isValid: boolean; error?: string } {
   const cleaned = taxNumber.replace(/[\s-]/g, '');
+  if (/^TAXTOK[A-Z0-9]{4,}$/i.test(cleaned) || /^•{4,}$/.test(cleaned)) {
+    return { isValid: true };
+  }
   if (!/^\d{10}$/.test(cleaned)) {
-    return { isValid: false, error: 'SARS Tax Reference must be exactly 10 numeric digits.' };
+    return { isValid: false, error: 'SARS Tax Reference must be 10 numeric digits or a valid POPIA token.' };
   }
   if (!validateLuhnChecksum(cleaned)) {
     return { isValid: false, error: 'Failed Luhn Mod-10 checksum validation (invalid SARS check digit).' };
@@ -114,22 +117,23 @@ export function validateTcsPinFormat(
 
 /**
  * Validates CIPC Company / Close Corporation Registration Number format
- * Format: YYYY/NNNNNN/NN (e.g. 2026/707498/07, 1998/012345/23)
- * Allowed Type Codes:
- * 07 = Private Company (Pty) Ltd
- * 06 = Public Company Ltd
- * 08 = Non-Profit Company (NPC)
- * 23 = Close Corporation (CC)
- * 21 = Incorporated (Inc.)
- * 10 = External Company
+ * Format: YYYY/NNNNNN/NN (or masked ••••/••••••/NN)
  */
 export function validateCipcRegistrationNumber(cipcNum: string): { isValid: boolean; enterpriseType?: string; error?: string } {
   const cleaned = cipcNum.trim();
+  const maskedMatch = cleaned.match(/^•{4}\/•{6}\/(\d{2})$/);
+  if (maskedMatch) {
+    return { isValid: true, enterpriseType: `Masked CIPC Entity (Type ${maskedMatch[1]})` };
+  }
+  const tokenMatch = cleaned.match(/^CIPC-TOK-(\d{2,4})$/i);
+  if (tokenMatch) {
+    return { isValid: true, enterpriseType: `Tokenized CIPC Entity (Type ${tokenMatch[1].slice(-2)})` };
+  }
   const regex = /^(\d{4})\/(\d{6})\/(\d{2})$/;
   const match = cleaned.match(regex);
 
   if (!match) {
-    return { isValid: false, error: 'Invalid CIPC format. Expected YYYY/NNNNNN/NN (e.g., 2026/707498/07).' };
+    return { isValid: false, error: 'Invalid CIPC format. Expected YYYY/NNNNNN/NN.' };
   }
 
   const year = parseInt(match[1], 10);
@@ -185,10 +189,13 @@ export function validateCipcBorEntry(entry: CipcBorEntry): { isValid: boolean; e
   }
 
   // 3. ID / Passport check
-  const idClean = entry.idOrPassportNumber.replace(/[\s-]/g, '');
+  const idTrimmed = entry.idOrPassportNumber.trim();
+  const idClean = idTrimmed.replace(/[\s-]/g, '');
   if (entry.isSouthAfricanCitizen) {
-    if (!/^\d{13}$/.test(idClean)) {
-      errors.push('South African ID number must be exactly 13 numeric digits.');
+    if (/^TOK_RSA_ID_XXXXXX_XXX_\d{3}$/i.test(idTrimmed)) {
+      // Valid POPIA-tokenized SA ID
+    } else if (!/^\d{13}$/.test(idClean)) {
+      errors.push('South African ID number must be 13 numeric digits or a valid TOK_RSA_ID token.');
     } else if (!validateLuhnChecksum(idClean)) {
       errors.push('South African ID number failed Luhn checksum validation (invalid check digit).');
     }

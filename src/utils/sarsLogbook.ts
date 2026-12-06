@@ -3,6 +3,7 @@
  * Designed under Section 8(1)(b) of the Income Tax Act No. 58 of 1962 (South Africa).
  * Targets FICA & POPIA Secured Local Data residency standards.
  */
+import { maskSarsTaxNumber, redactPiiInText } from '../../lib/poipaMask';
 
 export interface GPSTripInput {
   timestamp: string;
@@ -369,7 +370,7 @@ export function generateSARSLogbookCSV(
   metadata?: LogbookExportMetadata
 ): string {
   const submissionRef = metadata?.submissionReference || `SARS-BRS-LOG-${Date.now()}`;
-  const taxpayerRef = metadata?.taxpayerReferenceNumber || '9304318273';
+  const taxpayerRef = maskSarsTaxNumber(metadata?.taxpayerReferenceNumber || 'TAX-TOK-8273', false);
   const userId = metadata?.userId || 'USR-AUTH-TAX';
   const userRole = metadata?.userRole || 'Accountant';
   const logicSummary = metadata?.calculationLogicSummary || 'Section 8(1)(b) Deemed Rate & Section 11(a) Business Mileage Apportionment';
@@ -436,5 +437,5 @@ export function generateSARSLogbookCSV(
     ''
   ].join('\n');
 
-  return summaryHeader + headers.join(',') + '\n' + rows.join('\n');
+  return redactPiiInText(summaryHeader + headers.join(',') + '\n' + rows.join('\n'));
 }

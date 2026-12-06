@@ -52,10 +52,12 @@ import {
 import {
   maskCipcNumber,
   maskVatNumber,
-  maskCompanyTaxRef,
+  maskSarsTaxNumber,
   maskPayeNumber,
-  sanitizeSandboxEmail
-} from '../utils/popiaMasking';
+  maskEmail,
+  maskName,
+  redactPiiInText
+} from '../lib/poipaMask';
 
 interface VaultItem {
   id: string;
@@ -138,7 +140,7 @@ export const AutomatedIntegratedSystemHub: React.FC<AutomatedIntegratedSystemHub
       category: 'Purchase Agreement',
       verified: true,
       sha256: '4f70c388bc5f74de055f93976f57e1ad485f269a83d47f9c8f9219d3fbc95018',
-      metadata: { vehicle: 'Toyota Hilux 2.8 GD-6', purchasePrice: 650000, financeAgreement: 'Absa Vehicle Finance #AF-99214' }
+      metadata: { vehicle: 'Toyota Hilux 2.8 GD-6', purchasePrice: 650000, financeAgreement: 'Capitec Settlement Agreement #AF-99214' }
     },
     {
       id: 'vault-pbo-18a',
@@ -146,7 +148,7 @@ export const AutomatedIntegratedSystemHub: React.FC<AutomatedIntegratedSystemHub
       category: 'Section 18A Certificate',
       verified: true,
       sha256: '12d8a5719bc4e0405baefb3c19e59d482cfa847321590abce37f59d81347ba01',
-      metadata: { pboNumber: '930012345', it3dReference: 'IT3D-PBO-2026-98124', donationAmount: 25000 }
+      metadata: { pboNumber: 'PBO-TOK-2345', it3dReference: 'IT3D-PBO-2026-98124', donationAmount: 25000 }
     },
     {
       id: 'vault-vat-inv-882',
@@ -154,7 +156,7 @@ export const AutomatedIntegratedSystemHub: React.FC<AutomatedIntegratedSystemHub
       category: 'Tax Invoice',
       verified: true,
       sha256: 'a12bc90812ed34125fbc7492a83e0129bcfa892134fe01a239cbdfa12098bc43',
-      metadata: { invoiceNo: 'MK-98214', supplierVat: '4920192831', totalZAR: 14375, vatZAR: 1875 }
+      metadata: { invoiceNo: 'MK-98214', supplierVat: 'VAT-TOK-2831', totalZAR: 14375, vatZAR: 1875 }
     },
     {
       id: 'vault-coc-solar',
@@ -259,7 +261,7 @@ export const AutomatedIntegratedSystemHub: React.FC<AutomatedIntegratedSystemHub
         'Verified Business Distance: 12,450 km mapped to contemporaneous trip coordinates & petrol slips.',
         'VAULT CHECK PASS: Signed Vehicle Purchase Agreement verified (File: Purchase_Agreement.pdf, SHA256 verified).',
         'Cost of vehicle: R650,000.00 (within gazetted deemed rate bracket R595,001 - R695,000).',
-        'Section 18A PBO Certificate verified (PBO #930012345, IT3(d) Reference verified).'
+        'Section 18A PBO Certificate verified (PBO #PBO-TOK-2345, IT3(d) Reference verified).'
       ],
       metrics: {
         corroboratedDocuments: 4,
@@ -388,7 +390,7 @@ export const AutomatedIntegratedSystemHub: React.FC<AutomatedIntegratedSystemHub
     }
 
     const submissionRef = generateSubmissionRef('ZATAX-INTEGRATED-SYS');
-    const content = [
+    const content = redactPiiInText([
       SANDBOX_SIMULATION_BADGE,
       SANDBOX_DRAFT_DISCLAIMER,
       '=========================================================================',
@@ -398,13 +400,13 @@ export const AutomatedIntegratedSystemHub: React.FC<AutomatedIntegratedSystemHub
       `Generated At: ${new Date().toISOString()}`,
       ...(isSandbox ? [`Environment Protection: ${SANDBOX_MASKED_BADGE}`] : []),
       `Dossier Submission Ref: ${submissionRef}`,
-      `Taxpayer Name: ${profile.name}`,
+      `Taxpayer Name: ${maskName(profile.name)}`,
       `Entity Type: ${profile.entityType}`,
-      `CIPC Registration: ${maskCipcNumber(profile.registrationNumber || '2026/707498/07', isSandbox)}`,
-      `SARS Tax Reference: ${maskCompanyTaxRef(profile.sarsTaxNumber || '9304318273', isSandbox)}`,
-      `VAT Registration: VAT ${maskVatNumber(profile.vatNumber || '4910284910', isSandbox)} (Registered Vendor: ${profile.vatRegistered ? 'YES' : 'NO'})`,
-      `PAYE Reference: ${maskPayeNumber(profile.payeNumber || '7910284910', isSandbox)}`,
-      `Support Email: ${isSandbox ? SANDBOX_SUPPORT_EMAIL : sanitizeSandboxEmail(profile.email, false)}`,
+      `CIPC Registration: ${maskCipcNumber(profile.registrationNumber || 'CIPC-TOK-7498', false)}`,
+      `SARS Tax Reference: ${maskSarsTaxNumber(profile.sarsTaxNumber || 'TAX-TOK-8273', false)}`,
+      `VAT Registration: VAT ${maskVatNumber(profile.vatNumber || 'VAT-TOK-4910', false)} (Registered Vendor: ${profile.vatRegistered ? 'YES' : 'NO'})`,
+      `PAYE Reference: ${maskPayeNumber(profile.payeNumber || 'PAYE-TOK-4910', false)}`,
+      `Support Email: ${maskEmail(profile.email || SANDBOX_SUPPORT_EMAIL)}`,
       `Authorized Operator Role: ${currentUserRole}`,
       `Tax Year of Assessment: 2026`,
       '',
@@ -432,7 +434,7 @@ export const AutomatedIntegratedSystemHub: React.FC<AutomatedIntegratedSystemHub
       '=========================================================================',
       '- Travel Logbook: Verified in Vault Simulation (ID #789, 12,450 km mapped)',
       '- Vehicle Purchase Agreement: On file in Vault Simulation (Toyota Hilux 2.8 GD-6, R650,000)',
-      '- Section 18A PBO Certificate: Simulated Check (PBO #930012345, R25,000)',
+      '- Section 18A PBO Certificate: Simulated Check (PBO #PBO-TOK-2345, R25,000)',
       '- VAT Tax Invoices: Section 20(4) format validation',
       '',
       '=========================================================================',
@@ -486,11 +488,11 @@ export const AutomatedIntegratedSystemHub: React.FC<AutomatedIntegratedSystemHub
       '=========================================================================',
       'SIMULATION REVIEW NOTICE',
       '=========================================================================',
-      `Prepared In Sandbox By: ${profile.name} (${currentUserRole})`,
+      `Prepared In Sandbox By: ${maskName(profile.name)} (${currentUserRole})`,
       SANDBOX_SYSTEM_SIM_DISCLAIMER,
       'STATUS: SIMULATED / DRAFT - NOT LODGED WITH SARS',
       SANDBOX_EXPORT_FOOTER
-    ].join('\n');
+    ].join('\n'));
 
     downloadBlobFile(
       `SANDBOX_ONLY_ZATax_Automated_System_Dossier_${submissionRef}.txt`,
@@ -609,17 +611,17 @@ export const AutomatedIntegratedSystemHub: React.FC<AutomatedIntegratedSystemHub
             </p>
 
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] font-mono text-slate-300 bg-black/35 border border-white/10 rounded-xl px-3 py-2">
-              <span className="text-white font-semibold">{profile.name}</span>
+              <span className="text-white font-semibold">{maskName(profile.name)}</span>
               <span className="text-slate-600">•</span>
-              <span>CIPC {maskCipcNumber(profile.registrationNumber || '2026/707498/07', isSandbox)}</span>
+              <span>CIPC {maskCipcNumber(profile.registrationNumber || 'CIPC-TOK-7498', false)}</span>
               <span className="text-slate-600">•</span>
-              <span>VAT {maskVatNumber(profile.vatNumber || '4910284910', isSandbox)}</span>
+              <span>VAT {maskVatNumber(profile.vatNumber || 'VAT-TOK-4910', false)}</span>
               <span className="text-slate-600">•</span>
-              <span>Tax Ref {maskCompanyTaxRef(profile.sarsTaxNumber || '9304318273', isSandbox)}</span>
+              <span>Tax Ref {maskSarsTaxNumber(profile.sarsTaxNumber || 'TAX-TOK-8273', false)}</span>
               <span className="text-slate-600">•</span>
-              <span>PAYE {maskPayeNumber(profile.payeNumber || '7910284910', isSandbox)}</span>
+              <span>PAYE {maskPayeNumber(profile.payeNumber || 'PAYE-TOK-4910', false)}</span>
               <span className="text-slate-600">•</span>
-              <span className="text-cyan-300">{isSandbox ? SANDBOX_SUPPORT_EMAIL : sanitizeSandboxEmail(profile.email, false)}</span>
+              <span className="text-cyan-300">{maskEmail(profile.email || SANDBOX_SUPPORT_EMAIL)}</span>
             </div>
 
             <div className="flex flex-wrap items-center gap-4 text-xs text-slate-400 pt-1">

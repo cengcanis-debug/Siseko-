@@ -62,7 +62,14 @@ import {
   initialPractitionerAccessLogs
 } from '../data/taxProfessionalData';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
-import { maskCompanyTaxRef, maskVatNumber } from '../utils/popiaMasking';
+import {
+  maskAddress,
+  maskEmail,
+  maskName,
+  maskSarsTaxNumber,
+  maskVatNumber,
+  redactPiiInText
+} from '../lib/poipaMask';
 import {
   SANDBOX_SIMULATION_BADGE,
   SANDBOX_DRAFT_DISCLAIMER,
@@ -213,10 +220,10 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
     const permName = String(permKey);
     addAuditLog(
       'PRACTITIONER_PERMISSION_MODIFIED',
-      `Permission '${permName}' updated for ${activePractitioner.practitionerName} (PR: ${activePractitioner.sarsPrNumber}).`,
+      `Permission '${permName}' updated for ${maskName(activePractitioner.practitionerName)} (PR: ${activePractitioner.sarsPrNumber}).`,
       'info'
     );
-    showBanner(`Permission '${permName}' updated for ${activePractitioner.practitionerName}`);
+    showBanner(`Permission '${permName}' updated for ${maskName(activePractitioner.practitionerName)}`);
   };
 
   const handleMaskingLevelChange = (
@@ -237,7 +244,7 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
     }));
     addAuditLog(
       'POPIA_DATA_MASKING_CHANGED',
-      `Practitioner data masking level set to ${level} for ${activePractitioner.practitionerName}.`,
+      `Practitioner data masking level set to ${level} for ${maskName(activePractitioner.practitionerName)}.`,
       'warn'
     );
     showBanner(`Data minimization rule updated to ${level}`);
@@ -261,7 +268,7 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
 
     if (pendingRevokeId !== practitionerId) {
       setPendingRevokeId(practitionerId);
-      showBanner(`⚠️ Click Revoke again to immediately terminate all access for ${target.practitionerName}.`);
+      showBanner(`⚠️ Click Revoke again to immediately terminate all access for ${maskName(target.practitionerName)}.`);
       setTimeout(() => {
         setPendingRevokeId(prev => (prev === practitionerId ? null : prev));
       }, 6000);
@@ -291,7 +298,7 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
     // Record in Access Logs
     const newLog: PractitionerAccessEvent = {
       id: `ACC-REVOKE-${Date.now()}`,
-      practitionerName: target.practitionerName,
+      practitionerName: maskName(target.practitionerName),
       timestamp: new Date().toISOString(),
       action: 'EMERGENCY_KILL_SWITCH_REVOKED',
       resource: 'All Scopes & Active Token Invalidated',
@@ -302,10 +309,10 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
 
     addAuditLog(
       'KILL_SWITCH_TRIGGERED',
-      `EMERGENCY ACCESS REVOKED: All permissions and access tokens for ${target.practitionerName} (${target.sarsPrNumber}) were terminated.`,
+      `EMERGENCY ACCESS REVOKED: All permissions and access tokens for ${maskName(target.practitionerName)} (${target.sarsPrNumber}) were terminated.`,
       'crit'
     );
-    showBanner(`Access for ${target.practitionerName} has been immediately revoked.`);
+    showBanner(`Access for ${maskName(target.practitionerName)} has been immediately revoked.`);
   };
 
   // Re-activate or re-invite
@@ -334,10 +341,10 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
     }));
     addAuditLog(
       'PRACTITIONER_ACCESS_RESTORED',
-      `Restored active connection for ${activePractitioner.practitionerName}.`,
+      `Restored active connection for ${maskName(activePractitioner.practitionerName)}.`,
       'info'
     );
-    showBanner(`Connection restored for ${activePractitioner.practitionerName}`);
+    showBanner(`Connection restored for ${maskName(activePractitioner.practitionerName)}`);
   };
 
   // Create new invitation
@@ -362,8 +369,8 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
 
     const newInvite: TaxPractitionerInvite = {
       id: `PRAC-${Date.now()}`,
-      practitionerName: inviteForm.name,
-      practitionerEmail: inviteForm.email,
+      practitionerName: maskName(inviteForm.name),
+      practitionerEmail: maskEmail(inviteForm.email),
       firmName: inviteForm.firm || 'Independent Tax Practice',
       sarsPrNumber: inviteForm.sarsPr,
       professionalBody: inviteForm.body,
@@ -393,17 +400,17 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
 
     addAuditLog(
       'TAX_PROFESSIONAL_INVITED',
-      `Issued secure invitation to ${newInvite.practitionerName} (${newInvite.sarsPrNumber}, ${newInvite.professionalBody}). Token: ${newInvite.inviteToken}. Valid for ${days} days.`,
+      `Issued secure invitation to ${maskName(newInvite.practitionerName)} (${newInvite.sarsPrNumber}, ${newInvite.professionalBody}). Token: ${newInvite.inviteToken}. Valid for ${days} days.`,
       'info'
     );
-    showBanner(`Invitation created for ${newInvite.practitionerName}. Token generated.`);
+    showBanner(`Invitation created for ${maskName(newInvite.practitionerName)}. Token generated.`);
   };
 
   // Pre-fill invite from Certified Directory
   const handleInviteFromDirectory = (doc: CertifiedPractitionerDirectoryEntry) => {
     setInviteForm({
-      name: `${doc.name}, ${doc.bodyDesignation}`,
-      email: `${doc.name.toLowerCase().replace(/[^a-z]/g, '')}@taxpractice.co.za`,
+      name: `${maskName(doc.name)}, ${doc.bodyDesignation}`,
+      email: maskEmail(`${doc.name.toLowerCase().replace(/[^a-z]/g, '')}_tok`),
       firm: doc.firmName,
       sarsPr: doc.sarsPrNumber,
       body: doc.professionalBody,
@@ -468,8 +475,8 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
 
     const senderRole = isPractitionerMode ? 'Practitioner' : 'Taxpayer';
     const senderName = isPractitionerMode 
-      ? activePractitioner.practitionerName 
-      : `${profile.name.substring(0, 20)} (Taxpayer)`;
+      ? maskName(activePractitioner.practitionerName)
+      : `${maskName(profile.name)} (Taxpayer)`;
 
     const newMsg: AdvisoryMessage = {
       id: `MSG-${Date.now()}`,
@@ -508,8 +515,9 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
     if (!targetThread) return;
 
     const stampHash = `SHA256:${Math.random().toString(16).substring(2, 10)}${Math.random().toString(16).substring(2, 10)}${Math.random().toString(16).substring(2, 10)}`;
+    const maskedPractitioner = maskName(activePractitioner.practitionerName);
     const signOffData = {
-      practitionerName: activePractitioner.practitionerName,
+      practitionerName: maskedPractitioner,
       sarsPrNumber: activePractitioner.sarsPrNumber,
       signedAt: new Date().toISOString(),
       opinionSummary: `${SANDBOX_SYSTEM_SIM_DISCLAIMER}. Evidentiary checklist draft prepared for practitioner review before formal TAA Section 240 sign-off.`,
@@ -532,9 +540,9 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
       id: `MSG-STAMP-${Date.now()}`,
       threadId,
       senderRole: 'Practitioner',
-      senderName: activePractitioner.practitionerName,
+      senderName: maskedPractitioner,
       timestamp: new Date().toISOString(),
-      message: `DRAFT SIMULATION REVIEW LOG\n\nReviewer Profile: ${activePractitioner.practitionerName} (${activePractitioner.sarsPrNumber})\nNotice: ${SANDBOX_SYSTEM_SIM_DISCLAIMER}\nVerification Hash: ${stampHash}\n\nNot a filed objection or formal practitioner opinion until signed off externally.`,
+      message: `DRAFT SIMULATION REVIEW LOG\n\nReviewer Profile: ${maskedPractitioner} (${activePractitioner.sarsPrNumber})\nNotice: ${SANDBOX_SYSTEM_SIM_DISCLAIMER}\nVerification Hash: ${stampHash}\n\nNot a filed objection or formal practitioner opinion until signed off externally.`,
       isEncrypted: true,
       encryptionAlgorithm: 'AES-256-GCM / Ephemeral Key'
     };
@@ -542,10 +550,10 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
 
     addAuditLog(
       'PRACTITIONER_SIGN_OFF',
-      `Formal Tax Opinion and sign-off executed by ${activePractitioner.practitionerName} (${activePractitioner.sarsPrNumber}) for thread '${targetThread.title}'. Hash: ${stampHash}.`,
+      `Formal Tax Opinion and sign-off executed by ${maskedPractitioner} (${activePractitioner.sarsPrNumber}) for thread '${targetThread.title}'. Hash: ${stampHash}.`,
       'info'
     );
-    showBanner(`Formal sign-off executed by ${activePractitioner.practitionerName}`);
+    showBanner(`Formal sign-off executed by ${maskedPractitioner}`);
   };
 
   // Submit Schedule Consultation
@@ -566,7 +574,7 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
     const newBooking: ConsultationBooking = {
       id: `CONS-${Date.now()}`,
       practitionerId: activePractitioner.id,
-      practitionerName: activePractitioner.practitionerName,
+      practitionerName: maskName(activePractitioner.practitionerName),
       title: scheduleForm.title,
       type: scheduleForm.type,
       date: scheduleForm.date,
@@ -574,7 +582,7 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
       durationMinutes: duration,
       meetingFormat: scheduleForm.format,
       meetingLink,
-      officeAddress: scheduleForm.format === 'IN_OFFICE' ? 'Sandton City Office Towers, Level 14, JHB' : undefined,
+      officeAddress: scheduleForm.format === 'IN_OFFICE' ? maskAddress('Sandton Central, Johannesburg') : undefined,
       status: 'CONFIRMED',
       agendaItems: [
         'Statutory review of ledger and tax position',
@@ -591,7 +599,7 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
 
     addAuditLog(
       'CONSULTATION_SCHEDULED',
-      `Booked ${newBooking.title} with ${newBooking.practitionerName} on ${newBooking.date} at ${newBooking.timeSlot} (${newBooking.meetingFormat}).`,
+      `Booked ${newBooking.title} with ${maskName(newBooking.practitionerName)} on ${newBooking.date} at ${newBooking.timeSlot} (${newBooking.meetingFormat}).`,
       'info'
     );
     showBanner(`Consultation scheduled for ${newBooking.date} (${newBooking.timeSlot})`);
@@ -602,24 +610,24 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
     const cleanDate = consultation.date.replace(/-/g, '');
     const startTime = '100000Z';
     const endTime = '104500Z';
-    const icsContent = [
+    const icsContent = redactPiiInText([
       'BEGIN:VCALENDAR',
       'VERSION:2.0',
       'PRODID:-//ZAtax Compliance Companion//Tax Professional Connect//EN',
       'CALSCALE:GREGORIAN',
       'METHOD:REQUEST',
       'BEGIN:VEVENT',
-      `UID:${consultation.id}@zat-compliance.co.za`,
+      `UID:ICS-${consultation.id}-ZAT-COMPLIANCE`,
       `DTSTAMP:${cleanDate}T${startTime}`,
       `DTSTART:${cleanDate}T${startTime}`,
       `DTEND:${cleanDate}T${endTime}`,
       `SUMMARY:${consultation.title}`,
-      `DESCRIPTION:ZAtax Professional Consultation with ${consultation.practitionerName}. Attached Vault Docs: ${consultation.preparedVaultDocuments.join(', ')}. Meeting Link: ${consultation.meetingLink || 'In-Office'}`,
-      `LOCATION:${consultation.meetingLink || consultation.officeAddress || 'Virtual Meeting'}`,
+      `DESCRIPTION:ZAtax Professional Consultation with ${maskName(consultation.practitionerName)}. Attached Vault Docs: ${consultation.preparedVaultDocuments.join(', ')}. Meeting Link: ${consultation.meetingLink || 'In-Office'}`,
+      `LOCATION:${consultation.meetingLink || maskAddress(consultation.officeAddress || 'Virtual Meeting')}`,
       'STATUS:CONFIRMED',
       'END:VEVENT',
       'END:VCALENDAR'
-    ].join('\r\n');
+    ].join('\r\n'));
 
     downloadBlobFile(
       `SANDBOX_ONLY_Consultation_${consultation.id}_${consultation.date}.ics`,
@@ -631,11 +639,10 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
 
   // Download Draft Mandate / Power of Attorney Worksheet (masked in sandbox)
   const handleDownloadSarsMandate = (practitioner: TaxPractitionerInvite) => {
-    const isSandbox = isSandboxEnvironment();
     const ref = practitioner.mandateReference || `POA-DRAFT-${Date.now().toString().slice(-6)}`;
-    const maskedTaxRef = maskCompanyTaxRef(profile.sarsTaxNumber || '9304318273', isSandbox);
-    const maskedVat = maskVatNumber(profile.vatNumber || '4910284910', isSandbox);
-    const mandateDoc = [
+    const maskedTaxRef = maskSarsTaxNumber(profile.sarsTaxNumber || 'TAX-TOK-8273', false);
+    const maskedVat = maskVatNumber(profile.vatNumber || 'VAT-TOK-4910', false);
+    const mandateDoc = redactPiiInText([
       SANDBOX_SIMULATION_BADGE,
       SANDBOX_DRAFT_DISCLAIMER,
       '========================================================================================',
@@ -645,18 +652,18 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
       '',
       `MANDATE REFERENCE : ${ref}`,
       `DATE GENERATED    : ${new Date().toLocaleDateString('en-ZA', { year: 'numeric', month: 'long', day: 'numeric' })}`,
-      `TAXPAYER NAME     : ${profile.name}`,
+      `TAXPAYER NAME     : ${maskName(profile.name)}`,
       `ENTITY TYPE       : ${profile.entityType}`,
       `SARS TAX REF NO   : ${maskedTaxRef}`,
       `VAT NUMBER        : ${maskedVat}`,
       `FICA STATUS       : ${profile.ficaStatus || 'Verified'}`,
       '',
       'DESIGNATED REVIEWER PROFILE (SIMULATED SAMPLE):',
-      `PRACTITIONER NAME : ${practitioner.practitionerName}`,
+      `PRACTITIONER NAME : ${maskName(practitioner.practitionerName)}`,
       `FIRM NAME         : ${practitioner.firmName}`,
       `REFERENCE         : ${practitioner.sarsPrNumber}`,
       `CONTROLLING BODY  : ${practitioner.professionalBody} (Requires Independent Verification)`,
-      `EMAIL ADDRESS     : ${practitioner.practitionerEmail}`,
+      `EMAIL ADDRESS     : ${maskEmail(practitioner.practitionerEmail)}`,
       '',
       'AUTHORIZED STATUTORY ACCESS SCOPES:',
       `1. Financial Transactions & General Ledger     : ${practitioner.permissions.canViewTransactions ? 'GRANTED' : 'DENIED'}`,
@@ -676,7 +683,7 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
       `WORKSHEET REFERENCE : ${practitioner.sarsPrNumber} [DRAFT SIMULATION]`,
       '========================================================================================',
       SANDBOX_EXPORT_FOOTER
-    ].join('\n');
+    ].join('\n'));
 
     downloadBlobFile(
       `SANDBOX_ONLY_Mandate_Draft_${practitioner.sarsPrNumber}_${ref}.txt`,
@@ -742,13 +749,13 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
                 const nextMode = !isPractitionerMode;
                 setIsPractitionerMode(nextMode);
                 showBanner(nextMode 
-                  ? `Switched to Tax Professional View (${activePractitioner.practitionerName})` 
+                  ? `Switched to Tax Professional View (${maskName(activePractitioner.practitionerName)})` 
                   : 'Returned to Taxpayer / Owner View'
                 );
                 addAuditLog(
                   'PORTAL_VIEW_TOGGLED',
                   nextMode 
-                    ? `Simulated portal view changed to Tax Practitioner: ${activePractitioner.practitionerName}.`
+                    ? `Simulated portal view changed to Tax Practitioner: ${maskName(activePractitioner.practitionerName)}.`
                     : 'Returned to Taxpayer / Owner View.',
                   'info'
                 );
@@ -792,7 +799,7 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
               <Sparkles className="w-4 h-4 text-purple-400 shrink-0" />
               <div>
                 <span className="font-semibold text-purple-200">You are experiencing the app through the eyes of: </span>
-                <span className="font-mono text-white font-bold">{activePractitioner.practitionerName}</span>
+                <span className="font-mono text-white font-bold">{maskName(activePractitioner.practitionerName)}</span>
                 <span className="text-purple-300 ml-1">({activePractitioner.sarsPrNumber} • {activePractitioner.professionalBody})</span>
               </div>
             </div>
@@ -926,7 +933,7 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
                       </div>
                       <div>
                         <div className="flex items-center gap-2">
-                          <h3 className="font-bold text-white text-base font-display">{prac.practitionerName}</h3>
+                          <h3 className="font-bold text-white text-base font-display">{maskName(prac.practitionerName)}</h3>
                           <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${
                             isActive 
                               ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' 
@@ -1041,7 +1048,7 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2">
                 <FileCheck className="w-5 h-5 text-emerald-400" />
-                <h3 className="font-bold text-white text-base">Selected Practitioner: {activePractitioner.practitionerName}</h3>
+                <h3 className="font-bold text-white text-base">Selected Practitioner: {maskName(activePractitioner.practitionerName)}</h3>
               </div>
               <button
                 onClick={() => handleCopyText(`https://zat-app.ilitha.co.za/invite/${activePractitioner.inviteToken}?pin=${activePractitioner.pinCode}`, 'Invite Link & PIN')}
@@ -1085,7 +1092,7 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
               <div>
                 <h3 className="text-base font-bold text-white flex items-center gap-2">
                   <Lock className="w-4 h-4 text-cyan-400" />
-                  <span>Granular Access Controls for {activePractitioner.practitionerName}</span>
+                  <span>Granular Access Controls for {maskName(activePractitioner.practitionerName)}</span>
                 </h3>
                 <p className="text-xs text-slate-400 mt-0.5">
                   Changes take effect in real time. Each toggle triggers cryptographic scope validation and is logged to the POPIA audit ledger.
@@ -1377,7 +1384,7 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
                     {thread.formalSignOff && (
                       <div className="mt-2 pt-2 border-t border-white/5 flex items-center gap-1 text-[10px] text-emerald-400">
                         <Award className="w-3 h-3" />
-                        <span className="truncate">Sign-Off by {thread.formalSignOff.practitionerName}</span>
+                        <span className="truncate">Sign-Off by {maskName(thread.formalSignOff.practitionerName)}</span>
                       </div>
                     )}
                   </div>
@@ -1404,7 +1411,7 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
                     <span>AES-256-GCM Ephemeral Encryption Active</span>
                   </span>
                   <span>•</span>
-                  <span>Practitioner: {activePractitioner.practitionerName}</span>
+                  <span>Practitioner: {maskName(activePractitioner.practitionerName)}</span>
                 </div>
               </div>
 
@@ -1436,7 +1443,7 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
                   >
                     <div className="flex items-center gap-2 text-[11px] text-slate-400 mb-1 px-1">
                       <span className={`font-semibold ${isPractitioner ? 'text-purple-300' : 'text-cyan-300'}`}>
-                        {msg.senderName}
+                        {maskName(msg.senderName)}
                       </span>
                       <span>•</span>
                       <span className="font-mono">{new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
@@ -1515,7 +1522,7 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
                   type="text"
                   value={chatInput}
                   onChange={(e) => setChatInput(e.target.value)}
-                  placeholder={`Write advisory note as ${isPractitionerMode ? activePractitioner.practitionerName : 'Taxpayer'}...`}
+                  placeholder={`Write advisory note as ${isPractitionerMode ? maskName(activePractitioner.practitionerName) : 'Taxpayer'}...`}
                   className="flex-1 bg-slate-900/80 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:border-indigo-400 focus:outline-none"
                 />
                 <button
@@ -1581,7 +1588,7 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
                         </span>
                       </div>
                       <h4 className="font-bold text-white text-base font-display">{consult.title}</h4>
-                      <p className="text-xs text-slate-400">With {consult.practitionerName}</p>
+                      <p className="text-xs text-slate-400">With {maskName(consult.practitionerName)}</p>
                     </div>
 
                     <div className="text-right">
@@ -1605,7 +1612,7 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
                           {isVideo ? 'Encrypted Video Consultation' : consult.meetingFormat === 'PHONE_CONSULTATION' ? 'Direct Phone Consultation' : 'In-Office Practice Visit'}
                         </span>
                         <span className="text-[11px] text-slate-400 block truncate">
-                          {consult.meetingLink || consult.officeAddress || 'Secured Consultation Channel'}
+                          {consult.meetingLink || maskAddress(consult.officeAddress || '') || 'Secured Consultation Channel'}
                         </span>
                       </div>
                     </div>
@@ -1731,7 +1738,7 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
                       </div>
                       <div>
                         <div className="flex items-center gap-2">
-                          <h4 className="font-bold text-white text-base">{doc.name}</h4>
+                          <h4 className="font-bold text-white text-base">{maskName(doc.name)}</h4>
                           <span className="px-1.5 py-0.2 rounded text-[10px] font-mono bg-teal-500/20 text-teal-300 border border-teal-500/30">
                             {doc.professionalBody}
                           </span>
@@ -1759,7 +1766,7 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
                   <div className="pt-3 border-t border-white/5 flex items-center justify-between text-xs">
                     <div>
                       <span className="text-slate-500 block text-[10px]">Location & Rate</span>
-                      <span className="text-slate-300 font-medium">{doc.location} • R {doc.hourlyRateZAR}/hr</span>
+                      <span className="text-slate-300 font-medium">{maskAddress(doc.location)} • R {doc.hourlyRateZAR}/hr</span>
                     </div>
 
                     <button
@@ -1809,9 +1816,9 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
                       </span>
                       <span className="font-semibold text-white">{log.action}</span>
                       <span className="text-slate-400">•</span>
-                      <span className="text-cyan-300">{log.practitionerName}</span>
+                      <span className="text-cyan-300">{maskName(log.practitionerName)}</span>
                     </div>
-                    <p className="text-slate-400 font-mono text-[11px]">{log.resource}</p>
+                    <p className="text-slate-400 font-mono text-[11px]">{redactPiiInText(log.resource)}</p>
                   </div>
 
                   <div className="text-right shrink-0">
@@ -1856,7 +1863,7 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
                     required
                     value={inviteForm.name}
                     onChange={(e) => setInviteForm({ ...inviteForm, name: e.target.value })}
-                    placeholder="e.g. Tax Reviewer Name"
+                    placeholder="e.g. N. Khumalo"
                     className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-400"
                   />
                 </div>
@@ -1868,7 +1875,7 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
                     required
                     value={inviteForm.email}
                     onChange={(e) => setInviteForm({ ...inviteForm, email: e.target.value })}
-                    placeholder="practitioner@taxadvisory.co.za"
+                    placeholder="e.g. n***@*****.co.za"
                     className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-400"
                   />
                 </div>
@@ -2214,7 +2221,7 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
                     id: `MSG-${Date.now()}`,
                     threadId: newT.id,
                     senderRole: isPractitionerMode ? 'Practitioner' : 'Taxpayer',
-                    senderName: isPractitionerMode ? activePractitioner.practitionerName : profile.name,
+                    senderName: isPractitionerMode ? maskName(activePractitioner.practitionerName) : maskName(profile.name),
                     timestamp: new Date().toISOString(),
                     message: newThreadForm.initialMessage,
                     isEncrypted: true,
@@ -2344,7 +2351,7 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
                 <div className="flex items-center justify-between gap-2 min-w-0">
                   <span className="px-2.5 py-1 rounded bg-black/60 text-white text-[11px] font-mono flex items-center gap-1.5 truncate min-w-0 max-w-[70%]">
                     <UserCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    <span className="truncate">{activeVideoBooking.practitionerName}</span>
+                    <span className="truncate">{maskName(activeVideoBooking.practitionerName)}</span>
                   </span>
                   <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-mono shrink-0 flex items-center gap-1">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
@@ -2356,13 +2363,13 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
                   <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-purple-500/20 border-2 border-purple-400/50 mx-auto flex items-center justify-center text-purple-300 font-bold text-xl shadow-lg ring-4 ring-purple-500/10 animate-pulse">
                     REV
                   </div>
-                  <p className="text-xs sm:text-sm text-slate-200 font-bold mt-2 truncate px-2">{activeVideoBooking.practitionerName}</p>
+                  <p className="text-xs sm:text-sm text-slate-200 font-bold mt-2 truncate px-2">{maskName(activeVideoBooking.practitionerName)}</p>
                   <p className="text-[10px] text-amber-300/90 font-mono">System-generated simulation - requires practitioner review</p>
                 </div>
 
                 <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono pt-1 border-t border-white/5">
                   <span className="text-emerald-400 font-bold">Latency: 24ms (TLS 1.3)</span>
-                  <span>Sandton, JHB</span>
+                  <span>Sandton, Johannesburg</span>
                 </div>
               </div>
 
@@ -2371,7 +2378,7 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
                 <div className="flex items-center justify-between gap-2 min-w-0">
                   <span className="px-2.5 py-1 rounded bg-black/60 text-white text-[11px] font-mono flex items-center gap-1.5 truncate min-w-0 max-w-[70%]">
                     <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
-                    <span className="truncate">V Zenzile (You - Taxpayer)</span>
+                    <span className="truncate">{maskName(profile.name)} (You - Taxpayer)</span>
                   </span>
                   <div className="flex items-center gap-1 shrink-0">
                     {isMicMuted && (
@@ -2388,9 +2395,9 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
 
                 <div className="text-center my-auto py-2">
                   <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-cyan-500/20 border-2 border-cyan-400/50 mx-auto flex items-center justify-center text-cyan-300 font-bold text-xl shadow-lg ring-4 ring-cyan-500/10">
-                    VZ
+                    TP
                   </div>
-                  <p className="text-xs sm:text-sm text-slate-200 font-bold mt-2 truncate px-2">{profile.name}</p>
+                  <p className="text-xs sm:text-sm text-slate-200 font-bold mt-2 truncate px-2">{maskName(profile.name)}</p>
                   <p className="text-[10px] text-slate-400 font-mono">
                     {isCameraOff ? 'Camera Off (Voice Only)' : '1080p HD Video Active'}
                   </p>

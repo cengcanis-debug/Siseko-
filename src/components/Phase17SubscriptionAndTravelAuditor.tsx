@@ -22,7 +22,8 @@ import {
 import { RoleType, UserTaxProfile } from '../types';
 import { downloadBlobFile } from '../utils/systemBridge';
 import { isSandboxEnvironment, SANDBOX_SUPPORT_EMAIL } from '../utils/envConfig';
-import { sanitizeSandboxEmail } from '../utils/popiaMasking';
+import { maskEmail, redactPiiInText } from '../lib/poipaMask';
+import { SAVED_SERVICE_PLANS, SubscriptionTierId } from '../data/servicePricing';
 
 interface Phase17Props {
   formatZAR: (val: number) => string;
@@ -31,6 +32,8 @@ interface Phase17Props {
   currentUserRole: RoleType;
   checkPermission: (permission: string) => boolean;
   profile?: UserTaxProfile;
+  currentTier?: SubscriptionTierId;
+  onChangeTier?: (tier: SubscriptionTierId) => void;
 }
 
 export const Phase17SubscriptionAndTravelAuditor: React.FC<Phase17Props> = ({
@@ -39,12 +42,16 @@ export const Phase17SubscriptionAndTravelAuditor: React.FC<Phase17Props> = ({
   showBanner,
   currentUserRole,
   checkPermission,
-  profile
+  profile,
+  currentTier: propCurrentTier,
+  onChangeTier
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<'auditor' | 'billing' | 'webhooks'>('auditor');
 
-  // Account tier state
-  const [currentTier, setCurrentTier] = useState<'lite' | 'pro' | 'wealth'>('pro');
+  // Account tier state (uses shared App state when provided)
+  const [internalTier, setInternalTier] = useState<SubscriptionTierId>('pro');
+  const currentTier = propCurrentTier ?? internalTier;
+  const setCurrentTier = onChangeTier ?? setInternalTier;
 
   // Logbook records for TAA Rule 7 compliance audit
   const [trips, setTrips] = useState([
@@ -63,11 +70,11 @@ export const Phase17SubscriptionAndTravelAuditor: React.FC<Phase17Props> = ({
       id: 'trip-102',
       date: '2026-06-22',
       departure: 'Rosebank, JHB',
-      destination: 'Standard Bank Simmonds St, JHB',
+      destination: 'Sandton CBD Corporate Hub, JHB',
       vehicle_value: 620000,
       business_km: 280.0,
       reason_for_trip: '', // Incomplete
-      client_name: 'Standard Bank of SA',
+      client_name: 'Sandton Corporate Client (Pty) Ltd',
       status: 'incomplete' as 'verified' | 'incomplete'
     },
     {
@@ -99,12 +106,12 @@ export const Phase17SubscriptionAndTravelAuditor: React.FC<Phase17Props> = ({
   const [auditResult, setAuditResult] = useState<any>(null);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
 
-  // Webhook simulator state
-  const [webhookEventType, setWebhookEventType] = useState<'customer.subscription.updated' | 'payment.payfast.notify'>('customer.subscription.updated');
-  const [webhookTier, setWebhookTier] = useState<'lite' | 'pro' | 'wealth'>('wealth');
+  // Capitec Instant EFT verification state
   const isSandbox = isSandboxEnvironment();
-  const [webhookEmail, setWebhookEmail] = useState(
-    isSandbox ? SANDBOX_SUPPORT_EMAIL : sanitizeSandboxEmail(profile?.email || SANDBOX_SUPPORT_EMAIL, false)
+  const [eftReferenceInput, setEftReferenceInput] = useState(`ZTX-${currentTier.toUpperCase()}-CAPITEC`);
+  const [eftTier, setEftTier] = useState<'lite' | 'pro' | 'wealth'>(currentTier);
+  const [eftEmail, setEftEmail] = useState(
+    maskEmail(profile?.email || SANDBOX_SUPPORT_EMAIL)
   );
   const [webhookResult, setWebhookResult] = useState<any>(null);
   const [webhookLoading, setWebhookLoading] = useState(false);
@@ -210,25 +217,25 @@ export const Phase17SubscriptionAndTravelAuditor: React.FC<Phase17Props> = ({
     }
   };
 
-  // Simulate Webhook dispatch
+  // Verify Capitec Instant EFT settlement status (server validation)
   const handleDispatchWebhook = async () => {
     setWebhookLoading(true);
     setWebhookResult(null);
 
+    const safeEmail = maskEmail(eftEmail);
     const payload = {
-      id: `evt_${Date.now()}`,
-      type: webhookEventType,
-      data: webhookEventType === 'customer.subscription.updated' ? {
-        object: {
-          customer_email: webhookEmail,
-          metadata: {
-            account_tier: webhookTier
-          }
-        }
-      } : {
-        merchant_id: '10000100',
-        payment_status: 'COMPLETE',
-        custom_str: `tier=${webhookTier}&email=${webhookEmail}`
+      id: `eft_${Date.now()}`,
+      type: 'capitec.instant_eft.verification',
+      data: {
+        paymentMethod: 'instant_eft',
+        bankName: 'Capitec Bank',
+        accountMasked: '****5013',
+        branchCode: '470010',
+        swiftCode: 'CABLZAKJJ',
+        beneficiary: 'Siseko Cengcani Innovation',
+        reference: redactPiiInText(eftReferenceInput),
+        customer_email: safeEmail,
+        account_tier: eftTier
       }
     };
 
@@ -239,16 +246,11 @@ export const Phase17SubscriptionAndTravelAuditor: React.FC<Phase17Props> = ({
         body: JSON.stringify(payload)
       });
       const data = await res.json();
-      setWebhookResult(data);
-      if (data.updated_tier) {
-        setCurrentTier(data.updated_tier);
-        showBanner(`💳 Webhook processed: Tier updated to ${data.updated_tier.toUpperCase()}`);
-      } else {
-        showBanner(`💳 Webhook processed via ${data.handler || 'IPN'}`);
-      }
-      addAuditLog('PAYMENT_WEBHOOK_RECEIVED', `Received ${webhookEventType} for ${webhookEmail}.`);
+      setWebhookResult(JSON.parse(redactPiiInText(JSON.stringify(data))));
+      showBanner(`Capitec Instant EFT (****5013) verification queued for ${eftTier.toUpperCase()} (${safeEmail}).`);
+      addAuditLog('CAPITEC_EFT_CHECK', `Queued Capitec ****5013 Instant EFT check for ${safeEmail}.`);
     } catch (e: any) {
-      showBanner(`Webhook failure: ${e.message}`);
+      showBanner(`EFT verification error: ${e.message}`);
     } finally {
       setWebhookLoading(false);
     }
@@ -261,18 +263,18 @@ export const Phase17SubscriptionAndTravelAuditor: React.FC<Phase17Props> = ({
         <div>
           <div className="flex items-center gap-2">
             <span className="text-[10px] font-mono font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded uppercase">
-              Phase 17 Enhancement
+              Compliance &amp; Audit Packs
             </span>
             <span className="text-[10px] font-mono text-cyan-400 bg-cyan-500/10 px-2 py-0.5 rounded border border-cyan-500/20">
-              TAA Rule 7 • Sec 11(a) • Stripe/PayFast
+              TAA Rule 7 • Sec 11(a) • Capitec EFT ****5013
             </span>
           </div>
           <h3 className="text-lg font-black text-white mt-1 flex items-center gap-2">
             <Car className="w-5 h-5 text-amber-400" />
-            Subscription Locks & Rule 7 Travel Auditor
+            Subscription Locks &amp; Rule 7 Travel Auditor
           </h3>
           <p className="text-xs text-white/60">
-            Automated statutory travel verification under Tax Administration Act Rule 7 with multi-tier subscription gatekeepers.
+            Automated statutory travel verification under Tax Administration Act Rule 7 with Capitec Instant EFT (****5013) entitlement gates.
           </p>
         </div>
 
@@ -301,11 +303,11 @@ export const Phase17SubscriptionAndTravelAuditor: React.FC<Phase17Props> = ({
           <button
             onClick={() => setActiveSubTab('webhooks')}
             className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
-              activeSubTab === 'webhooks' ? 'bg-purple-500 text-white shadow-md' : 'text-white/60 hover:text-white'
+              activeSubTab === 'webhooks' ? 'bg-emerald-500 text-slate-950 shadow-md' : 'text-white/60 hover:text-white'
             }`}
           >
             <RefreshCw className="w-3.5 h-3.5" />
-            <span>PayFast / Webhooks</span>
+            <span>Capitec EFT (****5013)</span>
           </button>
         </div>
       </div>
@@ -397,7 +399,7 @@ export const Phase17SubscriptionAndTravelAuditor: React.FC<Phase17Props> = ({
                           type="text"
                           value={trip.client_name}
                           onChange={(e) => handleUpdateTrip(trip.id, 'client_name', e.target.value)}
-                          placeholder="Enter verified company name (e.g., Standard Bank Ltd)"
+                          placeholder="Enter verified client company name"
                           className={`w-full bg-slate-950 border rounded-lg px-2.5 py-1.5 text-xs text-white ${
                             trip.client_name.trim() ? 'border-white/20' : 'border-rose-500 text-rose-200'
                           }`}
@@ -495,143 +497,132 @@ export const Phase17SubscriptionAndTravelAuditor: React.FC<Phase17Props> = ({
             </p>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
-              {/* LITE TIER */}
-              <div className={`p-4 rounded-2xl border transition-all ${
-                currentTier === 'lite' 
-                  ? 'bg-cyan-950/30 border-cyan-400 ring-1 ring-cyan-400/50' 
-                  : 'bg-black/30 border-white/10'
-              }`}>
-                <div className="flex justify-between items-start mb-2">
-                  <span className="text-xs font-bold text-white">Lite Personal</span>
-                  <span className="text-[10px] font-mono text-cyan-400 font-bold">R149 / mo</span>
-                </div>
-                <p className="text-[11px] text-white/50 mb-3">Individuals & basic sole proprietors.</p>
-                <ul className="text-xs space-y-1.5 text-white/70 mb-4">
-                  <li className="flex items-center gap-1.5 text-emerald-400">✓ Personal Tax & Logbook</li>
-                  <li className="flex items-center gap-1.5 text-rose-400">✕ VAT-201 Corporate Filing Locked</li>
-                  <li className="flex items-center gap-1.5 text-rose-400">✕ High-Wealth Registry Locked</li>
-                </ul>
-                <button
-                  onClick={() => {
-                    setCurrentTier('lite');
-                    showBanner('Switched active tier to Lite');
-                  }}
-                  className={`w-full py-2 rounded-xl text-xs font-bold transition-all ${
-                    currentTier === 'lite' ? 'bg-cyan-500 text-slate-950' : 'bg-white/10 text-white hover:bg-white/20'
-                  }`}
-                >
-                  {currentTier === 'lite' ? 'Active Tier' : 'Select Lite'}
-                </button>
-              </div>
+              {SAVED_SERVICE_PLANS.map((plan) => {
+                const isActive = currentTier === plan.id;
+                const containerStyle = isActive
+                  ? plan.id === 'wealth'
+                    ? 'bg-purple-950/30 border-purple-400 ring-1 ring-purple-400/50'
+                    : plan.id === 'pro'
+                    ? 'bg-amber-950/30 border-amber-400 ring-1 ring-amber-400/50'
+                    : 'bg-cyan-950/30 border-cyan-400 ring-1 ring-cyan-400/50'
+                  : 'bg-black/30 border-white/10';
+                const priceStyle =
+                  plan.id === 'wealth'
+                    ? 'text-purple-400'
+                    : plan.id === 'pro'
+                    ? 'text-amber-400'
+                    : 'text-cyan-400';
+                const btnStyle = isActive
+                  ? plan.id === 'wealth'
+                    ? 'bg-purple-500 text-white'
+                    : plan.id === 'pro'
+                    ? 'bg-amber-500 text-slate-950'
+                    : 'bg-cyan-500 text-slate-950'
+                  : 'bg-white/10 text-white hover:bg-white/20';
 
-              {/* PRO TIER */}
-              <div className={`p-4 rounded-2xl border transition-all ${
-                currentTier === 'pro' 
-                  ? 'bg-amber-950/30 border-amber-400 ring-1 ring-amber-400/50' 
-                  : 'bg-black/30 border-white/10'
-              }`}>
-                <div className="flex justify-between items-start mb-2">
-                  <span className="text-xs font-bold text-white">Pro SME Business</span>
-                  <span className="text-[10px] font-mono text-amber-400 font-bold">R499 / mo</span>
-                </div>
-                <p className="text-[11px] text-white/50 mb-3">Pty Ltd corporations & active consultants.</p>
-                <ul className="text-xs space-y-1.5 text-white/70 mb-4">
-                  <li className="flex items-center gap-1.5 text-emerald-400">✓ Personal + Corporate Books</li>
-                  <li className="flex items-center gap-1.5 text-emerald-400">✓ VAT-201 Bi-Monthly Return</li>
-                  <li className="flex items-center gap-1.5 text-white/50">• 1 Associated Corporate Entity</li>
-                  <li className="flex items-center gap-1.5 text-rose-400">✕ High-Wealth Registry (&gt;R50m) Locked</li>
-                </ul>
-                <button
-                  onClick={() => {
-                    setCurrentTier('pro');
-                    showBanner('Switched active tier to Pro');
-                  }}
-                  className={`w-full py-2 rounded-xl text-xs font-bold transition-all ${
-                    currentTier === 'pro' ? 'bg-amber-500 text-slate-950' : 'bg-white/10 text-white hover:bg-white/20'
-                  }`}
-                >
-                  {currentTier === 'pro' ? 'Active Tier' : 'Select Pro'}
-                </button>
-              </div>
-
-              {/* WEALTH TIER */}
-              <div className={`p-4 rounded-2xl border transition-all ${
-                currentTier === 'wealth' 
-                  ? 'bg-purple-950/30 border-purple-400 ring-1 ring-purple-400/50' 
-                  : 'bg-black/30 border-white/10'
-              }`}>
-                <div className="flex justify-between items-start mb-2">
-                  <span className="text-xs font-bold text-white">Wealth Advisory Suite</span>
-                  <span className="text-[10px] font-mono text-purple-400 font-bold">R1,200 / mo</span>
-                </div>
-                <p className="text-[11px] text-white/50 mb-3">Family offices, groups, & HWI entities.</p>
-                <ul className="text-xs space-y-1.5 text-white/70 mb-4">
-                  <li className="flex items-center gap-1.5 text-emerald-400">✓ Unlimited Corporate Consolidation</li>
-                  <li className="flex items-center gap-1.5 text-emerald-400">✓ SARS High-Wealth Asset Registry</li>
-                  <li className="flex items-center gap-1.5 text-emerald-400">✓ Section 42 / 45 Group Restructuring</li>
-                  <li className="flex items-center gap-1.5 text-emerald-400">✓ Dedicated SITA Gateway Sandbox</li>
-                </ul>
-                <button
-                  onClick={() => {
-                    setCurrentTier('wealth');
-                    showBanner('Switched active tier to Wealth Suite');
-                  }}
-                  className={`w-full py-2 rounded-xl text-xs font-bold transition-all ${
-                    currentTier === 'wealth' ? 'bg-purple-500 text-white' : 'bg-white/10 text-white hover:bg-white/20'
-                  }`}
-                >
-                  {currentTier === 'wealth' ? 'Active Tier' : 'Select Wealth'}
-                </button>
-              </div>
+                return (
+                  <div key={plan.id} className={`p-4 rounded-2xl border transition-all flex flex-col justify-between ${containerStyle}`}>
+                    <div>
+                      <div className="flex justify-between items-start mb-2">
+                        <span className="text-xs font-bold text-white">{plan.tierName}</span>
+                        <span className={`text-[11px] font-mono tabular-nums font-bold ${priceStyle}`}>
+                          R{plan.monthlyRateZar.toLocaleString('en-ZA')} / mo
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-white/50 mb-3">{plan.targetAudience}</p>
+                      <div className="text-[11px] font-mono text-white/60 mb-2">
+                        Corporate Entities:{' '}
+                        <span className="text-white font-semibold">
+                          {plan.maxCompanyAssociations === 'Unlimited' ? 'Unlimited (999)' : plan.maxCompanyAssociations}
+                        </span>
+                      </div>
+                      <ul className="text-xs space-y-1.5 text-white/75 mb-4">
+                        {plan.includedServices.map((svc) => (
+                          <li key={svc} className="flex items-start gap-1.5 text-emerald-400">
+                            <span>✓</span>
+                            <span>{svc}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                    <button
+                      onClick={() => {
+                        setCurrentTier(plan.id);
+                        showBanner(`Switched active tier to ${plan.shortLabel} (R${plan.monthlyRateZar.toLocaleString('en-ZA')}/mo)`);
+                      }}
+                      className={`w-full py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${btnStyle}`}
+                    >
+                      {isActive ? 'Active Tier' : `Select ${plan.shortLabel}`}
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
       )}
 
-      {/* SUBTAB 3: WEBHOOKS / PAYFAST */}
+      {/* SUBTAB 3: CAPITEC INSTANT EFT (****5013) */}
       {activeSubTab === 'webhooks' && (
         <div className="space-y-6">
-          <div className="p-4 bg-slate-900/60 border border-white/10 rounded-2xl space-y-4">
+          <div className="p-5 bg-slate-900/60 border border-emerald-500/30 rounded-2xl space-y-4">
             <h4 className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-2">
-              <Zap className="w-4 h-4 text-purple-400" />
-              Stripe & PayFast Webhook Dispatch Sandbox
+              <Zap className="w-4 h-4 text-emerald-400" />
+              Capitec Instant EFT ONLY (****5013) Settlement Gateway
             </h4>
-            <p className="text-xs text-white/60">
-              Simulates incoming subscription payment webhooks to verify automatic tier synchronization on the backend.
+            <p className="text-xs text-slate-300">
+              Pay from your own banking app by EFT, then upload Proof of Payment on the Pricing &amp; Plans tab. No card checkout or automated instant unlock is permitted without Admin verification.
             </p>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-black/40 border border-white/10 rounded-xl p-3 text-xs">
+              <div>
+                <div className="text-[10px] text-slate-400">Beneficiary</div>
+                <div className="text-white font-semibold">Siseko Cengcani Innovation</div>
+              </div>
+              <div>
+                <div className="text-[10px] text-slate-400">Bank / Branch</div>
+                <div className="text-white font-semibold font-mono">Capitec Bank · 470010</div>
+              </div>
+              <div>
+                <div className="text-[10px] text-slate-400">Masked Account</div>
+                <div className="text-emerald-300 font-bold font-mono">****5013</div>
+              </div>
+              <div>
+                <div className="text-[10px] text-slate-400">SWIFT</div>
+                <div className="text-white font-semibold font-mono">CABLZAKJJ</div>
+              </div>
+            </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <div>
-                <label className="block text-[9.5px] text-white/50 font-bold uppercase mb-1">Event Type</label>
+                <label className="block text-[9.5px] text-white/50 font-bold uppercase mb-1">EFT Reference</label>
+                <input
+                  type="text"
+                  value={eftReferenceInput}
+                  onChange={(e) => setEftReferenceInput(e.target.value)}
+                  className="w-full bg-slate-950 border border-white/20 rounded-xl px-2.5 py-1.5 text-xs text-white font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[9.5px] text-white/50 font-bold uppercase mb-1">Target Plan (R149 / R499 / R1,200)</label>
                 <select
-                  value={webhookEventType}
-                  onChange={(e: any) => setWebhookEventType(e.target.value)}
+                  value={eftTier}
+                  onChange={(e: any) => setEftTier(e.target.value)}
                   className="w-full bg-slate-950 border border-white/20 rounded-xl px-2.5 py-1.5 text-xs text-white"
                 >
-                  <option value="customer.subscription.updated">Stripe: customer.subscription.updated</option>
-                  <option value="payment.payfast.notify">PayFast: Instant Payment Notification (IPN)</option>
+                  <option value="lite">Lite Personal (R149 / mo)</option>
+                  <option value="pro">Pro Business (R499 / mo)</option>
+                  <option value="wealth">Wealth Advisory (R1,200 / mo)</option>
                 </select>
               </div>
 
               <div>
-                <label className="block text-[9.5px] text-white/50 font-bold uppercase mb-1">Target Account Tier</label>
-                <select
-                  value={webhookTier}
-                  onChange={(e: any) => setWebhookTier(e.target.value)}
-                  className="w-full bg-slate-950 border border-white/20 rounded-xl px-2.5 py-1.5 text-xs text-white"
-                >
-                  <option value="lite">Lite (Personal)</option>
-                  <option value="pro">Pro (Business)</option>
-                  <option value="wealth">Wealth (Advisory Suite)</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[9.5px] text-white/50 font-bold uppercase mb-1">Customer Email</label>
+                <label className="block text-[9.5px] text-white/50 font-bold uppercase mb-1">Masked Account Email</label>
                 <input
                   type="email"
-                  value={webhookEmail}
-                  onChange={(e) => setWebhookEmail(e.target.value)}
+                  value={eftEmail}
+                  onChange={(e) => setEftEmail(e.target.value)}
                   className="w-full bg-slate-950 border border-white/20 rounded-xl px-2.5 py-1.5 text-xs text-white"
                 />
               </div>
@@ -640,15 +631,15 @@ export const Phase17SubscriptionAndTravelAuditor: React.FC<Phase17Props> = ({
             <button
               onClick={handleDispatchWebhook}
               disabled={webhookLoading}
-              className="px-4 py-2 bg-purple-600 hover:bg-purple-500 text-white font-bold rounded-xl text-xs transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
               {webhookLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5" />}
-              <span>{webhookLoading ? 'Dispatching...' : 'Simulate Incoming Payment Webhook'}</span>
+              <span>{webhookLoading ? 'Logging Check...' : 'Verify Instant EFT Settlement Config (****5013)'}</span>
             </button>
 
             {webhookResult && (
-              <div className="p-3 bg-black/50 border border-purple-500/30 rounded-xl font-mono text-xs text-purple-200">
-                <span className="text-[10px] text-white/50 block mb-1">Server Response:</span>
+              <div className="p-3 bg-black/50 border border-emerald-500/30 rounded-xl font-mono text-xs text-emerald-200">
+                <span className="text-[10px] text-white/50 block mb-1">Gateway Response:</span>
                 <pre>{JSON.stringify(webhookResult, null, 2)}</pre>
               </div>
             )}

@@ -14,6 +14,7 @@ export default defineConfig(() => {
     },
     server: {
       hmr: false,
+      ws: false as const,
       watch: null,
       allowedHosts: ['sb-8ct66c03x8lf.vercel.run', '.vercel.run'],
     },

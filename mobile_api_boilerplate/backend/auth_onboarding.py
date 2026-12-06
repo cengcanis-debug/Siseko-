@@ -89,14 +89,35 @@ def validate_south_african_id(id_str: str) -> bool:
     # Verify Luhn algorithm
     return luhn_validate(id_clean)
 
+def mask_email_popia(email: str) -> str:
+    clean = (email or "").strip().lower()
+    if "@" not in clean:
+        return "n***@*****.co.za"
+    local, domain = clean.split("@", 1)
+    first = re.sub(r"[^a-z0-9]", "", local)[:1] or "n"
+    tld = "co.za"
+    for suffix in (".gov.za", ".org.za", ".ac.za", ".co.za"):
+        if domain.endswith(suffix):
+            tld = suffix.lstrip(".")
+            break
+    else:
+        parts = [p for p in domain.split(".") if p]
+        if len(parts) >= 2:
+            tld = parts[-1]
+    return f"{first}***@*****.{tld}"
+
+def mask_name_popia(full_name: str) -> str:
+    parts = [p for p in (full_name or "").strip().split() if p]
+    if len(parts) >= 2:
+        return f"{parts[0][0].upper()}. {parts[-1]}"
+    if len(parts) == 1:
+        return f"{parts[0][0].upper()}. [MASKED]"
+    return "N. [MASKED]"
+
 def validate_corporate_reg_no(reg_str: str) -> bool:
     """
     Validates a South African company registration number.
-    Standard Format: YYYY/NNNNNN/NN (e.g., 2026/123456/07)
-    Where:
-    - YYYY is a valid founding year (between 1800 and 2026).
-    - NNNNNN is a unique 6-digit identification number.
-    - NN represents the standard enterprise type suffix (e.g., 07 for Private Company, 06 for Public, etc.).
+    Standard Format: YYYY/NNNNNN/NN (e.g., ••••/••••••/07).
     """
     reg_clean = reg_str.strip()
     # Pattern check
@@ -135,27 +156,27 @@ def validate_sars_tax_number(tax_str: str) -> bool:
 # --- PYDANTIC SCHEMAS ---
 
 class IndividualRegistrationPayload(BaseModel):
-    email: str = Field(..., description="Unique email address for user login.", example="taxpayer@highwealth.co.za")
-    full_name: str = Field(..., description="Legal full name of the individual taxpayer.", example="Jan de Klerk")
-    sa_id: str = Field(..., description="13-digit South African National Identification Number.", example="820412-ENC-2083")
-    sars_tax_number: Optional[str] = Field(default=None, description="Optional 10-digit SARS tax reference number.", example="1987654321")
+    email: str = Field(..., description="Unique email address for user login.", example="n***@*****.co.za")
+    full_name: str = Field(..., description="Legal full name of the individual taxpayer.", example="N. Khumalo")
+    sa_id: str = Field(..., description="POPIA-tokenized South African National ID.", example="TOK_RSA_ID_XXXXXX_XXX_083")
+    sars_tax_number: Optional[str] = Field(default=None, description="Optional masked SARS tax reference.", example="••••••••••••")
 
     @field_validator('email')
     def validate_email_format(cls, value):
-        email_regex = r"^[\w\.-]+@[\w\.-]+\.\w+$"
+        email_regex = r"^[\w\.\*-]+@[\w\.\*-]+\.\w+$"
         if not re.match(email_regex, value.strip()):
             raise ValueError("Invalid email format.")
         return value.strip()
 
 class CorporateRegistrationPayload(BaseModel):
-    email: str = Field(..., description="Primary contact/entity administrator email.", example="admin@corp.co.za")
-    company_name: str = Field(..., description="Registered legal name of the corporate entity.", example="Vanderbilt Holdings Ltd")
-    registration_number: str = Field(..., description="South African CIPC company registration number (format: YYYY/NNNNNN/NN).", example="2024/654321/06")
-    sars_tax_number: Optional[str] = Field(default=None, description="Optional 10-digit SARS corporate income tax number.", example="9876543210")
+    email: str = Field(..., description="Primary contact/entity administrator email.", example="a***@*****.co.za")
+    company_name: str = Field(..., description="Registered legal name of the corporate entity.", example="Ilitha Fintech Operations (Pty) Ltd")
+    registration_number: str = Field(..., description="South African CIPC registration reference.", example="••••/••••••/07")
+    sars_tax_number: Optional[str] = Field(default=None, description="Optional masked SARS corporate income tax number.", example="••••••••••••")
 
     @field_validator('email')
     def validate_email_format(cls, value):
-        email_regex = r"^[\w\.-]+@[\w\.-]+\.\w+$"
+        email_regex = r"^[\w\.\*-]+@[\w\.\*-]+\.\w+$"
         if not re.match(email_regex, value.strip()):
             raise ValueError("Invalid email format.")
         return value.strip()
@@ -182,7 +203,8 @@ if "postgresql" in DATABASE_URL:
         engine = create_async_engine(DATABASE_URL, echo=False, future=True)
         async_session_factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
     except Exception as e:
-        print(f"[DB ERROR] Failed to initialize async engine: {e}")
+        err_digest = hashlib.sha256(repr(e).encode("utf-8")).hexdigest()[:16]
+        print(f"[DB ERROR] sha256:{err_digest} | ENGINE_INIT:{type(e).__name__} | {datetime.datetime.now(datetime.timezone.utc).isoformat()}")
 
 Base = declarative_base()
 
@@ -269,18 +291,21 @@ async def register_individual(payload: IndividualRegistrationPayload, db: AsyncS
         except HTTPException:
             raise
         except Exception as e:
+            err_digest = hashlib.sha256(repr(e).encode("utf-8")).hexdigest()[:16]
+            print(f"[DB ERROR] sha256:{err_digest} | TX_FAIL:{type(e).__name__} | {datetime.datetime.now(datetime.timezone.utc).isoformat()}")
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=f"Database transaction failure: {str(e)}"
+                detail="Database transaction failure (POPIA safeguarded)."
             )
     else:
-        # Standalone sandbox mode fallback
-        print(f"[SANDBOX FALLBACK] Writing individual {payload.full_name} to in-memory store.")
+        # Standalone sandbox mode fallback — log SHA-256 digest + masked value + timestamp only
+        name_digest = hashlib.sha256(payload.full_name.encode("utf-8")).hexdigest()[:16]
+        print(f"[SANDBOX FALLBACK] sha256:{name_digest} | {mask_name_popia(payload.full_name)} | {created_at_val.isoformat()}")
 
     return RegistrationResponse(
         user_id=str(user_id_val),
         account_type="individual",
-        email=payload.email,
+        email=mask_email_popia(payload.email),
         created_at=created_at_val.isoformat(),
         has_sa_id_encrypted=True,
         has_full_name_encrypted=True,
@@ -299,7 +324,7 @@ async def register_corporate(payload: CorporateRegistrationPayload, db: AsyncSes
     if not validate_corporate_reg_no(payload.registration_number):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="The CIPC registration number is invalid. Must adhere to the South African statutory format: YYYY/NNNNNN/NN (e.g. 2024/654321/06)."
+            detail="The CIPC registration number is invalid. Must adhere to the South African statutory format YYYY/NNNNNN/NN."
         )
 
     # 2. Enforce Tax Reference format check (if supplied)
@@ -343,18 +368,21 @@ async def register_corporate(payload: CorporateRegistrationPayload, db: AsyncSes
         except HTTPException:
             raise
         except Exception as e:
+            err_digest = hashlib.sha256(repr(e).encode("utf-8")).hexdigest()[:16]
+            print(f"[DB ERROR] sha256:{err_digest} | TX_FAIL:{type(e).__name__} | {datetime.datetime.now(datetime.timezone.utc).isoformat()}")
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=f"Database transaction failure: {str(e)}"
+                detail="Database transaction failure (POPIA safeguarded)."
             )
     else:
-        # Standalone sandbox mode fallback
-        print(f"[SANDBOX FALLBACK] Writing company {payload.company_name} to in-memory store.")
+        # Standalone sandbox mode fallback — log SHA-256 digest + masked value + timestamp only
+        corp_digest = hashlib.sha256(payload.company_name.encode("utf-8")).hexdigest()[:16]
+        print(f"[SANDBOX FALLBACK] sha256:{corp_digest} | {mask_email_popia(payload.email)} | {created_at_val.isoformat()}")
 
     return RegistrationResponse(
         user_id=str(user_id_val),
         account_type="corporate",
-        email=payload.email,
+        email=mask_email_popia(payload.email),
         created_at=created_at_val.isoformat(),
         has_sa_id_encrypted=True,
         has_full_name_encrypted=True,

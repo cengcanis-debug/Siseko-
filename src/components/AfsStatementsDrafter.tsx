@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { UserTaxProfile, TaxCycleSnapshot, RoleType } from '../types';
 import { downloadBlobFile } from '../utils/systemBridge';
-import { maskCompanyTaxRef } from '../utils/popiaMasking';
+import { maskSarsTaxNumber, maskName, redactPiiInText } from '../lib/poipaMask';
 import {
   isSandboxEnvironment,
   SANDBOX_SIMULATION_BADGE,
@@ -40,9 +40,9 @@ export const AfsStatementsDrafter: React.FC<AfsStatementsDrafterProps> = ({
   currentUserRole,
   checkPermission
 }) => {
-  const [repName, setRepName] = useState(profile.name || 'Authorised Public Officer');
+  const [repName, setRepName] = useState(maskName(profile.name || 'Authorised Officer'));
   const [repTitle, setRepTitle] = useState('Managing Director & Representative Taxpayer');
-  const [repTaxNumber, setRepTaxNumber] = useState(profile.sarsTaxNumber || profile.taxNumber || '');
+  const [repTaxNumber, setRepTaxNumber] = useState(maskSarsTaxNumber(profile.sarsTaxNumber || profile.taxNumber || '', false));
   const [accountingFramework, setAccountingFramework] = useState<'IFRS for SMEs' | 'SA GAAP' | 'Full IFRS'>('IFRS for SMEs');
   const [signedRecord, setSignedRecord] = useState<{
     signerName: string;
@@ -62,8 +62,9 @@ export const AfsStatementsDrafter: React.FC<AfsStatementsDrafterProps> = ({
     const timestamp = new Date().toISOString();
     const digitalHash = `SHA256-${Math.random().toString(36).substring(2, 10).toUpperCase()}-${Date.now().toString(16).toUpperCase()}`;
 
+    const maskedRep = maskName(repName);
     const record = {
-      signerName: repName,
+      signerName: maskedRep,
       designation: repTitle,
       timestamp: timestamp.replace('T', ' ').substring(0, 19),
       hash: digitalHash
@@ -72,7 +73,7 @@ export const AfsStatementsDrafter: React.FC<AfsStatementsDrafterProps> = ({
     setSignedRecord(record);
     addAuditLog(
       'AFS_DIGITAL_SIGNATURE_APPLIED',
-      `Representative Taxpayer (${repName} - ${repTitle}) executed statutory sign-off on 2026 Annual Financial Statements. Digital Seal: ${digitalHash}`,
+      `Representative Taxpayer (${maskedRep} - ${repTitle}) executed statutory sign-off on 2026 Annual Financial Statements. Digital Seal: ${digitalHash}`,
       'info'
     );
     showBanner(`✍️ Representative Taxpayer Digital Signature applied! Hash: ${digitalHash.substring(0, 16)}...`);
@@ -87,8 +88,8 @@ export const AfsStatementsDrafter: React.FC<AfsStatementsDrafterProps> = ({
     const isSandbox = isSandboxEnvironment();
     const timestamp = new Date().toISOString();
     const submissionRef = `SIM-AFS-DRAFT-${Date.now().toString(36).toUpperCase()}`;
-    const companyName = profile.name || 'Ilitha Fintech Operations (Pty) Ltd';
-    const taxNumber = maskCompanyTaxRef(profile.sarsTaxNumber || '9304318273', isSandbox);
+    const companyName = maskName(profile.name || 'Sandton Entity');
+    const taxNumber = maskSarsTaxNumber(profile.sarsTaxNumber || repTaxNumber, false);
     const netProfit = (liveSnapshot.grossIncome || 0) - (liveSnapshot.operatingExpenses || 0);
 
     const content = [
@@ -117,7 +118,7 @@ export const AfsStatementsDrafter: React.FC<AfsStatementsDrafterProps> = ({
       `   Provisional Tax Balance: ${formatZAR(liveSnapshot.netTaxLiabilityOrRefund || 0)}`,
       '',
       '3. DRAFT DECLARATION & REPRESENTATIVE REVIEW:',
-      `   Representative Taxpayer: ${signedRecord ? signedRecord.signerName : repName}`,
+      `   Representative Taxpayer: ${maskName(signedRecord ? signedRecord.signerName : repName)}`,
       `   Capacity / Designation: ${signedRecord ? signedRecord.designation : repTitle}`,
       `   Sign-Off Status: ${signedRecord ? 'SIMULATED DRAFT REVIEWED' : 'DRAFT IN REVIEW'}`,
       `   Digital Timestamp: ${signedRecord ? signedRecord.timestamp : timestamp}`,
@@ -127,10 +128,11 @@ export const AfsStatementsDrafter: React.FC<AfsStatementsDrafterProps> = ({
       SANDBOX_SYSTEM_SIM_DISCLAIMER,
       SANDBOX_EXPORT_FOOTER
     ].join('\n');
+    const redactedContent = redactPiiInText(content);
 
     downloadBlobFile(
       `${isSandbox ? 'SANDBOX_ONLY_' : ''}AFS_Tax_Pack_${companyName.replace(/[^a-zA-Z0-9]/g, '_')}_${submissionRef}.txt`,
-      content,
+      redactedContent,
       'text/plain;charset=utf-8;'
     );
 

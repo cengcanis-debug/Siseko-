@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { EntityProfile } from '../types';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
-import { maskCompanyTaxRef } from '../utils/popiaMasking';
+import { maskSarsTaxNumber, maskName, redactPiiInText } from '../lib/poipaMask';
 import { isSandboxEnvironment, SANDBOX_SIMULATION_BADGE, SANDBOX_DRAFT_DISCLAIMER, SANDBOX_SYSTEM_SIM_DISCLAIMER, SANDBOX_EXPORT_FOOTER } from '../utils/envConfig';
 
 interface TwoPotRetirementSimulatorProps {
@@ -75,8 +75,8 @@ export const TwoPotRetirementSimulator: React.FC<TwoPotRetirementSimulatorProps>
     const timestamp = new Date().toISOString();
     const submissionRef = generateSubmissionRef('SARS-TWOPOT');
     const isSandbox = isSandboxEnvironment();
-    const taxpayerName = profile.profile?.name || 'Ilitha Fintech Operations (Pty) Ltd';
-    const taxNumber = maskCompanyTaxRef(profile.profile?.sarsTaxNumber || '9304318273', isSandbox);
+    const taxpayerName = maskName(profile.profile?.name || 'Sandton Entity');
+    const taxNumber = maskSarsTaxNumber(profile.profile?.sarsTaxNumber, false);
 
     const content = [
       ...(isSandbox ? [`# ${SANDBOX_SIMULATION_BADGE}`, `# ${SANDBOX_DRAFT_DISCLAIMER}`] : []),
@@ -111,7 +111,7 @@ export const TwoPotRetirementSimulator: React.FC<TwoPotRetirementSimulatorProps>
 
     downloadBlobFile(
       `${isSandbox ? 'SANDBOX_ONLY_' : ''}TwoPot_Simulation_${submissionRef}.txt`,
-      content,
+      redactPiiInText(content),
       'text/plain;charset=utf-8;'
     );
 

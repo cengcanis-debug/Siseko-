@@ -16,6 +16,7 @@ import {
   Scale
 } from 'lucide-react';
 import { UserTaxProfile, RoleType, ChatMessage } from '../types';
+import { maskName, maskVatNumber, redactPiiInText } from '../lib/poipaMask';
 
 interface GlobalAiChatbotWidgetProps {
   profile: UserTaxProfile;
@@ -68,10 +69,11 @@ export const GlobalAiChatbotWidget: React.FC<GlobalAiChatbotWidgetProps> = ({
     const q = text.trim();
     if (!q || isLoading) return;
 
+    const sanitizedQuestion = redactPiiInText(q);
     const userMsg: ChatMessage = {
       id: `user-${Date.now()}`,
       sender: 'user',
-      text: q,
+      text: sanitizedQuestion,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     };
 
@@ -84,13 +86,13 @@ export const GlobalAiChatbotWidget: React.FC<GlobalAiChatbotWidgetProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          question: q,
-          history: messages.slice(-4).map(m => ({ sender: m.sender, text: m.text })),
+          question: sanitizedQuestion,
+          history: messages.slice(-4).map(m => ({ sender: m.sender, text: redactPiiInText(m.text) })),
           profile: {
-            name: profile.name,
+            name: maskName(profile.name),
             entityType: profile.entityType,
             vatRegistered: profile.vatRegistered,
-            vatNumber: profile.vatNumber,
+            vatNumber: maskVatNumber(profile.vatNumber, false),
             grossIncome: liveGrossIncome,
             netTaxLiability: liveNetLiability,
             currentUserRole
@@ -106,7 +108,7 @@ export const GlobalAiChatbotWidget: React.FC<GlobalAiChatbotWidgetProps> = ({
       const assistantMsg: ChatMessage = {
         id: `assistant-${Date.now()}`,
         sender: 'assistant',
-        text: data.reply || 'No answer available.',
+        text: redactPiiInText(data.reply || 'No answer available.'),
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         suggestedQuestions: data.suggestedQuestions || [],
         recommendedAppTools: data.recommendedAppTools || [],
@@ -136,7 +138,7 @@ export const GlobalAiChatbotWidget: React.FC<GlobalAiChatbotWidgetProps> = ({
   };
 
   const handleCopy = (id: string, text: string) => {
-    navigator.clipboard.writeText(text);
+    navigator.clipboard.writeText(redactPiiInText(text));
     setCopiedId(id);
     showBanner('📋 Copied AI advice to clipboard');
     setTimeout(() => setCopiedId(null), 2000);

@@ -21,7 +21,7 @@ import { EntityProfile } from '../../../types';
 import { ITA34_4015_DEFAULT_ASSESSMENT, SOUTH_AFRICAN_TAX_LEGAL_DB } from './legalDatabase';
 import { VaultEvidenceItem, Rule7ObjectionPack } from './types';
 import { downloadBlobFile } from '../../../utils/systemBridge';
-import { maskCipcNumber, maskCompanyTaxRef } from '../../../utils/popiaMasking';
+import { maskCipcNumber, maskSarsTaxNumber, maskName, redactPiiInText } from '../../../lib/poipaMask';
 import {
   SANDBOX_SIMULATION_BADGE,
   SANDBOX_DRAFT_DISCLAIMER,
@@ -87,7 +87,7 @@ export const ITA34Decoder: React.FC<ITA34DecoderProps> = ({
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
   const handleCopy = (text: string, id: string, label: string) => {
-    navigator.clipboard.writeText(text);
+    navigator.clipboard.writeText(redactPiiInText(text));
     setCopiedCode(id);
     showBanner(`📋 Copied ${label} to clipboard.`);
     setTimeout(() => setCopiedCode(null), 2500);
@@ -130,13 +130,12 @@ export const ITA34Decoder: React.FC<ITA34DecoderProps> = ({
       return;
     }
 
-    const isSandbox = isSandboxEnvironment();
     const objRef = `ADR1-2026-OBJ-${Math.floor(100000 + Math.random() * 900000)}`;
     const newPack: Rule7ObjectionPack = {
       objectionRef: objRef,
-      taxpayerName: profile.name || 'Ilitha Fintech Operations (Pty) Ltd',
-      taxpayerId: maskCipcNumber(profile.registrationNumber || '2026/707498/07', isSandbox),
-      taxReferenceNo: maskCompanyTaxRef(profile.sarsTaxNumber || '9304318273', isSandbox),
+      taxpayerName: maskName(profile.name || 'Sandbox Taxpayer'),
+      taxpayerId: maskCipcNumber(profile.registrationNumber, false),
+      taxReferenceNo: maskSarsTaxNumber(profile.sarsTaxNumber, false),
       assessmentNoticeNo,
       taxYear: '2026',
       sourceCode: assessmentData.sourceCode,
@@ -172,9 +171,8 @@ export const ITA34Decoder: React.FC<ITA34DecoderProps> = ({
 
   const handleDownloadADR1Dossier = () => {
     if (!objectionPack) return;
-    const isSandbox = isSandboxEnvironment();
-    const safeId = maskCipcNumber(objectionPack.taxpayerId, isSandbox);
-    const safeTaxRef = maskCompanyTaxRef(objectionPack.taxReferenceNo, isSandbox);
+    const safeId = maskCipcNumber(objectionPack.taxpayerId, false);
+    const safeTaxRef = maskSarsTaxNumber(objectionPack.taxReferenceNo, false);
     const content = [
       SANDBOX_SIMULATION_BADGE,
       SANDBOX_DRAFT_DISCLAIMER,
@@ -182,7 +180,7 @@ export const ITA34Decoder: React.FC<ITA34DecoderProps> = ({
       'SIMULATED / DRAFT - NOT A FILED OBJECTION UNLESS REAL SARS ASSESSMENT ATTACHED',
       '=========================================================================',
       `Objection Reference: ${objectionPack.objectionRef}`,
-      `Taxpayer: ${objectionPack.taxpayerName} (Registration: ${safeId})`,
+      `Taxpayer: ${maskName(objectionPack.taxpayerName)} (Registration: ${safeId})`,
       `SARS Tax Reference: ${safeTaxRef}`,
       `ITA34 Assessment Notice No: ${objectionPack.assessmentNoticeNo} (Simulated)`,
       `Tax Assessment Year: ${objectionPack.taxYear}`,
@@ -214,7 +212,7 @@ export const ITA34Decoder: React.FC<ITA34DecoderProps> = ({
 
     downloadBlobFile(
       `SANDBOX_ONLY_ADR1_Rule7_Objection_${objectionPack.objectionRef}.txt`,
-      content,
+      redactPiiInText(content),
       'text/plain;charset=utf-8;'
     );
 
@@ -810,15 +808,15 @@ export const ITA34Decoder: React.FC<ITA34DecoderProps> = ({
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono text-[11px] bg-black/50 p-3 rounded-xl border border-white/5">
                   <div>
                     <span className="text-white/40 block text-[10px]">Taxpayer Name:</span>
-                    <strong className="text-white">{objectionPack.taxpayerName}</strong>
+                    <strong className="text-white">{maskName(objectionPack.taxpayerName)}</strong>
                   </div>
                   <div>
                     <span className="text-white/40 block text-[10px]">CIPC / ID No:</span>
-                    <strong className="text-white">{objectionPack.taxpayerId}</strong>
+                    <strong className="text-white">{maskCipcNumber(objectionPack.taxpayerId, false)}</strong>
                   </div>
                   <div>
                     <span className="text-white/40 block text-[10px]">SARS Tax Ref:</span>
-                    <strong className="text-cyan-300">{objectionPack.taxReferenceNo}</strong>
+                    <strong className="text-cyan-300">{maskSarsTaxNumber(objectionPack.taxReferenceNo, false)}</strong>
                   </div>
                   <div>
                     <span className="text-white/40 block text-[10px]">Assessment No:</span>
@@ -879,7 +877,7 @@ export const ITA34Decoder: React.FC<ITA34DecoderProps> = ({
                 {/* SIGNATURE BLOCK */}
                 <div className="border-t border-white/15 pt-4 flex flex-col sm:flex-row justify-between items-end gap-4 text-xs font-mono text-white/60">
                   <div>
-                    <div>Prepared by: <span className="text-white">{profile.name || 'Sandbox Operator'}</span></div>
+                    <div>Prepared by: <span className="text-white">{maskName(profile.name || 'Sandbox Operator')}</span></div>
                     <div className="text-amber-300">{SANDBOX_SYSTEM_SIM_DISCLAIMER}</div>
                   </div>
                   <div className="text-right">
