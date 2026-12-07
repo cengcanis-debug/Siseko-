@@ -29,6 +29,7 @@ interface Ita34AssessmentDecoderProps {
   onNavigateToSentinel?: () => void;
   onNavigateToTaxPro?: () => void;
   onSubmitForApproval?: (details: { noticeNo: string; sourceCode: string; amount: number }) => void;
+  isAdmin?: boolean;
 }
 
 export const Ita34AssessmentDecoder: React.FC<Ita34AssessmentDecoderProps> = ({
@@ -39,7 +40,8 @@ export const Ita34AssessmentDecoder: React.FC<Ita34AssessmentDecoderProps> = ({
   checkPermission,
   onNavigateToSentinel,
   onNavigateToTaxPro,
-  onSubmitForApproval
+  onSubmitForApproval,
+  isAdmin = false
 }) => {
   const [assessmentNoticeNo, setAssessmentNoticeNo] = useState('ITA34-2026-98214');
   const [disallowedSourceCode, setDisallowedSourceCode] = useState('4015');
@@ -388,6 +390,7 @@ export const Ita34AssessmentDecoder: React.FC<Ita34AssessmentDecoderProps> = ({
         formatZAR={formatZAR}
         showBanner={showBanner}
         addAuditLog={addAuditLog}
+        isAdmin={isAdmin}
       />
 
       {/* FULL-SCREEN 3-STEP RULE 7 OBJECTION WIZARD & LEGAL DB MODAL */}
@@ -419,6 +422,7 @@ export const Ita34AssessmentDecoder: React.FC<Ita34AssessmentDecoderProps> = ({
               addAuditLog={addAuditLog}
               showBanner={showBanner}
               onNavigateToSentinel={onNavigateToSentinel}
+              isAdmin={isAdmin}
             />
           </div>
         </div>

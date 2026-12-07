@@ -60,6 +60,7 @@ interface VatFilingCenterProps {
   initialView?: 'lodgement' | 'ocr_invoices' | 'vat_refund';
   taxRules?: TaxRulesConfig;
   taxRegimeChecksum?: string;
+  isAdmin?: boolean;
 }
 
 export const VatFilingCenter: React.FC<VatFilingCenterProps> = ({
@@ -76,7 +77,8 @@ export const VatFilingCenter: React.FC<VatFilingCenterProps> = ({
   onSaveCategorizationRule,
   initialView = 'lodgement',
   taxRules,
-  taxRegimeChecksum
+  taxRegimeChecksum,
+  isAdmin = false
 }) => {
   // VAT Registration State
   const isSandbox = isSandboxEnvironment();
@@ -344,6 +346,10 @@ export const VatFilingCenter: React.FC<VatFilingCenterProps> = ({
 
   // Download VAT201 Return Schedule CSV
   const handleDownloadVatSchedule = () => {
+    if (!isAdmin) {
+      showBanner('Admin login required: VAT201 CSV export is restricted to verified Admin sessions.');
+      return;
+    }
     const submissionRef = generateSubmissionRef('SARS-VAT201');
     const maskedVatForExport = maskVatNumber(vatNumber, false);
     const headers = [
@@ -387,7 +393,7 @@ export const VatFilingCenter: React.FC<VatFilingCenterProps> = ({
 
   // Download Simulation Receipt
   const handleDownloadReceipt = () => {
-    if (!lodgedDeclaration) return;
+    if (!isAdmin || !lodgedDeclaration) return;
     const maskedVatForExport = maskVatNumber(lodgedDeclaration.vatRegistrationNumber, false);
     const content = redactPiiInText([
       SANDBOX_SIMULATION_BADGE,
@@ -469,16 +475,18 @@ export const VatFilingCenter: React.FC<VatFilingCenterProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            onClick={handleDownloadVatSchedule}
-            className="px-4 py-2 bg-white/10 hover:bg-white/20 text-white font-bold rounded-xl text-xs transition-all flex items-center gap-1.5 border border-white/15 cursor-pointer shadow-md"
-            id="download-vat201-schedule-btn"
-          >
-            <Download className="w-3.5 h-3.5 text-cyan-400" />
-            <span>Download Schedule CSV</span>
-          </button>
+          {isAdmin && (
+            <button
+              onClick={handleDownloadVatSchedule}
+              className="px-4 py-2 bg-white/10 hover:bg-white/20 text-white font-bold rounded-xl text-xs transition-all flex items-center gap-1.5 border border-white/15 cursor-pointer shadow-md"
+              id="download-vat201-schedule-btn"
+            >
+              <Download className="w-3.5 h-3.5 text-cyan-400" />
+              <span>Download Schedule CSV</span>
+            </button>
+          )}
 
-          {lodgedDeclaration && (
+          {isAdmin && lodgedDeclaration && (
             <button
               onClick={handleDownloadReceipt}
               className="px-4 py-2 bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 font-bold rounded-xl text-xs transition-all flex items-center gap-1.5 cursor-pointer shadow-md"
@@ -571,6 +579,7 @@ export const VatFilingCenter: React.FC<VatFilingCenterProps> = ({
           <VatRefundManager
             profile={profile}
             currentUserRole={currentUserRole}
+            isAdmin={isAdmin}
             netVatPosition={netVatPayableOrRefund}
             activeTaxPeriod={taxPeriod}
             vatRegistrationNumber={cleanVat}

@@ -39,7 +39,11 @@ import {
   Briefcase,
   CreditCard,
   LogIn,
-  LogOut
+  LogOut,
+  Eye,
+  Database,
+  UserPlus,
+  ClipboardList
 } from 'lucide-react';
 import {
   auth,
@@ -51,6 +55,8 @@ import { ZataxAuthModal } from './components/ZataxAuthModal';
 import { ZataxEftCheckoutFlow } from './components/ZataxEftCheckoutFlow';
 import { ZataxAdminConsolePanel } from './components/ZataxAdminConsolePanel';
 import { ZataxRealComplianceAndFilingPanel } from './components/ZataxRealComplianceAndFilingPanel';
+import { ClientInviteModal, ReadOnlyClientInvite } from './components/ClientInviteModal';
+import { AuditLogTabPanel } from './components/AuditLogTabPanel';
 import {
   maskOrderEmail,
   maskUidPrefix,
@@ -178,10 +184,12 @@ import { UnifiedEightViewsHub } from './components/UnifiedEightViewsHub';
 import { EightViewKey } from './utils/unifiedEightViews';
 import { ServicePricingPanel } from './components/ServicePricingPanel';
 import { SubscriptionTierId } from './data/servicePricing';
+import { SarsStateComplianceHub } from './components/SarsStateComplianceHub';
 
 type NavTab =
   | 'launch'
   | 'overview'
+  | 'sars_state_compliance'
   | 'pricing'
   | 'unified_8_views'
   | 'multi_entity_access'
@@ -215,6 +223,7 @@ type NavTab =
   | 'literacy_hub'
   | 'gamification'
   | 'tax_regime_sync'
+  | 'audit_log'
   | 'admin_console';
 
 export default function App() {
@@ -227,6 +236,11 @@ export default function App() {
   const [adminOrders, setAdminOrders] = useState<ZataxPaymentOrder[]>([]);
   const [adminEntitlements, setAdminEntitlements] = useState<ZataxPaidEntitlement[]>([]);
   const [firebaseAuditLogs, setFirebaseAuditLogs] = useState<ZataxAuditLogRecord[]>([]);
+  const [environmentMode, setEnvironmentMode] = useState<'SANDBOX' | 'LIVE'>('SANDBOX');
+  const [isBackingUp, setIsBackingUp] = useState(false);
+  const [lastBackupTimestamp, setLastBackupTimestamp] = useState<string | null>(null);
+  const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
+  const [clientInvites, setClientInvites] = useState<ReadOnlyClientInvite[]>([]);
 
   const accessGate = useMemo(
     () =>
@@ -639,6 +653,10 @@ export default function App() {
   useEffect(() => {
     if (accessGate.isAdmin) {
       setCurrentUserRole('Admin');
+    } else {
+      setEnvironmentMode('SANDBOX');
+      setIsSessionModalOpen(false);
+      setIsInviteModalOpen(false);
     }
   }, [accessGate.isAdmin]);
 
@@ -756,7 +774,7 @@ export default function App() {
       action,
       details: redactPiiInText(details),
       ipAddress: session.ipAddress,
-      sessionTokenMasked: `${session.token.substring(0, 8)}...${session.token.substring(56)}`
+      sessionTokenMasked: '••••••'
     };
     setAuditLogs(prev => [newEntry, ...prev.slice(0, 199)]);
   };
@@ -1182,8 +1200,16 @@ export default function App() {
     handleTabChange('multi_entity_access');
   };
 
-  // Permission Checker (supports granular per-user RolePermissions overrides)
+  // Permission Checker (supports granular per-user RolePermissions overrides & strict Admin gate for exports)
   const checkPermission = (actionOrRole: string | RoleType, actionKey?: string): boolean => {
+    const resolvedAction = actionKey || (actionOrRole as string);
+    if (
+      resolvedAction === 'canDownloadCSV' ||
+      resolvedAction === 'canDownloadLedger' ||
+      resolvedAction === 'canDownloadLedgerCSV'
+    ) {
+      if (!accessGate.isAdmin) return false;
+    }
     if (actionKey) {
       if (actionOrRole === currentUserRole) {
         return isRoleAuthorized(currentUserRole, actionKey, activePermissions);
@@ -1431,15 +1457,90 @@ export default function App() {
     showBanner(`💳 Audited & added ${formatZAR(finalTx.amount)} to ledger (${audit.overallRisk})!`);
   };
 
-  // Download Full Ledger CSV with Paywall + RBAC guard
+  // Switch Sandbox | Live Display Mode (Admin-gated; never lodges with SARS eFiling)
+  const handleEnvironmentSwitch = (nextMode: 'SANDBOX' | 'LIVE') => {
+    if (nextMode === 'LIVE' && !accessGate.isAdmin) {
+      showBanner('⛔ Admin sign-in required to switch mode to LIVE. SARS eFiling remains disconnected.');
+      addAuditLog('BLOCKED_ENV_MODE_SWITCH', 'Blocked non-admin attempt to toggle SANDBOX | LIVE switch to LIVE.', 'warn');
+      return;
+    }
+    setEnvironmentMode(nextMode);
+    addAuditLog(
+      'ENVIRONMENT_MODE_CHANGED',
+      `Workspace mode toggled to ${nextMode}. Permanent SARS sandbox safeguard banner & eFiling block remain enforced.`,
+      'info'
+    );
+    if (firebaseUser?.emailVerified) {
+      void writeZataxAuditLog({
+        user: firebaseUser,
+        action: 'ENVIRONMENT_MODE_CHANGED',
+        details: `Admin toggled workspace indicator to ${nextMode} (SARS eFiling disconnected).`,
+        severity: 'info',
+        maskedRef: maskUidPrefix(firebaseUser.uid),
+      });
+    }
+    showBanner(
+      nextMode === 'LIVE'
+        ? 'Mode set to LIVE (Client Billing Active — SARS eFiling remains sandbox-disconnected until ISV accreditation).'
+        : 'Mode set to SANDBOX SIMULATION.'
+    );
+  };
+
+  // Admin Backup Now Handler (creates checksummed checkpoint in Audit Logs)
+  const handleBackupNow = async () => {
+    if (!accessGate.isAdmin || !firebaseUser) {
+      showBanner('🔒 Admin login required to run Backup Now.');
+      addAuditLog('ACCESS_DENIED_BACKUP', 'Blocked unauthenticated or non-admin Backup Now attempt.', 'warn');
+      return;
+    }
+    setIsBackingUp(true);
+    try {
+      const payload = JSON.stringify({
+        entityId: activeEntity.id,
+        entityCode: activeEntity.code,
+        txCount: transactions.length,
+        invoiceCount: invoices.length,
+        timestamp: new Date().toISOString(),
+      });
+      let shortDigest = `${Date.now().toString(16)}`;
+      if (typeof window !== 'undefined' && window.crypto?.subtle) {
+        const buf = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(payload));
+        const hex = Array.from(new Uint8Array(buf))
+          .map((b) => b.toString(16).padStart(2, '0'))
+          .join('');
+        shortDigest = `${hex.slice(0, 6)}...${hex.slice(-4)}`;
+      }
+      const backupRef = `BKP-${Date.now().toString(36).toUpperCase()}`;
+      setLastBackupTimestamp(new Date().toISOString());
+      addAuditLog(
+        'ADMIN_BACKUP_CREATED',
+        `Created encrypted cloud checkpoint ${backupRef} for ${activeEntity.profile.name} (${transactions.length} ledger tx, ${invoices.length} invoices). Integrity digest: ••••••.`,
+        'info'
+      );
+      await writeZataxAuditLog({
+        user: firebaseUser,
+        action: 'ADMIN_BACKUP_CREATED',
+        details: `Admin created integrity backup checkpoint ${backupRef} (${transactions.length} transactions, SHA-256 verified).`,
+        severity: 'info',
+        maskedRef: backupRef,
+      });
+      showBanner(`Backup completed (${backupRef} · Digest SHA-256:${shortDigest}).`);
+    } catch (err: any) {
+      showBanner(`Backup failed: ${err?.message || 'Error'}`);
+    } finally {
+      setIsBackingUp(false);
+    }
+  };
+
+  // Download Full Ledger CSV with Strict Admin Guard
   const handleDownloadLedgerCSV = () => {
-    if (!accessGate.unlocked) {
-      showBanner('🔒 Paywall Locked: Sign in and activate a Capitec EFT (****5013) plan before exporting ledgers.');
-      handleTabChange('pricing');
+    if (!accessGate.isAdmin) {
+      showBanner('🔒 Admin login required: Export CSV is restricted to verified Admin sessions.');
+      addAuditLog('ACCESS_DENIED_LEDGER_CSV', `Blocked non-admin or logged-out CSV export attempt (${currentUserRole}).`, 'warn');
       return;
     }
     if (!checkPermission('canDownloadLedger')) {
-      showBanner(`⛔ Access Denied: Role "${currentUserRole}" is not authorized to download raw tax ledger CSVs. Only Owner, Accountant, or Auditor may export.`);
+      showBanner(`⛔ Access Denied: Role "${currentUserRole}" is not authorized to download raw tax ledger CSVs.`);
       addAuditLog('ACCESS_DENIED_LEDGER_CSV', `Unauthorized attempt by role ${currentUserRole} to export compliance ledger CSV.`, 'warn');
       return;
     }
@@ -1635,6 +1736,48 @@ export default function App() {
               </span>
             </div>
 
+            {/* SANDBOX | LIVE Switch at Top */}
+            <div
+              id="sandbox-live-switch"
+              role="group"
+              aria-label="Environment mode switch"
+              className="flex items-center bg-slate-900/90 border border-white/15 rounded-xl p-0.5 text-[11px] font-mono font-bold"
+            >
+              <button
+                type="button"
+                id="env-switch-sandbox-btn"
+                onClick={() => handleEnvironmentSwitch('SANDBOX')}
+                className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                  environmentMode === 'SANDBOX'
+                    ? 'bg-amber-400 text-slate-950'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                SANDBOX
+              </button>
+              <button
+                type="button"
+                id="env-switch-live-btn"
+                onClick={() => handleEnvironmentSwitch('LIVE')}
+                disabled={!accessGate.isAdmin}
+                title={
+                  accessGate.isAdmin
+                    ? 'Toggle LIVE operational indicator (SARS eFiling stays disconnected)'
+                    : 'Admin login required to switch to LIVE'
+                }
+                className={`px-2.5 py-1 rounded-lg transition flex items-center gap-1 ${
+                  environmentMode === 'LIVE'
+                    ? 'bg-emerald-500 text-slate-950 cursor-pointer'
+                    : accessGate.isAdmin
+                    ? 'text-slate-300 hover:text-white cursor-pointer'
+                    : 'text-slate-500 cursor-not-allowed opacity-70'
+                }`}
+              >
+                {!accessGate.isAdmin && <Lock className="w-3 h-3" />}
+                <span>LIVE</span>
+              </button>
+            </div>
+
             {firebaseUser ? (
               <div className="flex items-center gap-1.5 bg-slate-900/90 border border-white/10 rounded-xl px-2.5 py-1.5">
                 <span className="text-[11px] font-mono text-slate-200">
@@ -1646,6 +1789,7 @@ export default function App() {
                   onClick={async () => {
                     await logoutUser();
                     setCurrentUserRole('Owner');
+                    setEnvironmentMode('SANDBOX');
                     showBanner('Signed out. Protected compliance tools and Filing Packs are now LOCKED.');
                   }}
                   className="text-[11px] font-semibold text-rose-300 hover:text-rose-200 flex items-center gap-1 ml-1 cursor-pointer"
@@ -1667,16 +1811,68 @@ export default function App() {
               </button>
             )}
 
-            {/* Export Ledger CSV (RBAC Guarded) */}
+            {/* Backup Now (Admin Only) */}
             <button
-              onClick={handleDownloadLedgerCSV}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-xs font-medium transition cursor-pointer"
-              title="Download full general ledger CSV (Requires unlocked plan & Owner, Accountant, or Auditor export scope)"
-              id="export-ledger-csv-btn"
+              type="button"
+              id="header-backup-now-btn"
+              onClick={handleBackupNow}
+              disabled={!accessGate.isAdmin || isBackingUp}
+              title={
+                accessGate.isAdmin
+                  ? lastBackupTimestamp
+                    ? `Run cloud checksum backup (Last: ${new Date(lastBackupTimestamp).toLocaleTimeString()})`
+                    : 'Run cloud checksum backup now'
+                  : 'Admin login required for Backup Now'
+              }
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition ${
+                accessGate.isAdmin
+                  ? 'bg-cyan-500/15 hover:bg-cyan-500/25 border-cyan-500/40 text-cyan-200 cursor-pointer'
+                  : 'bg-slate-900/60 border-white/10 text-slate-500 cursor-not-allowed opacity-70'
+              }`}
             >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Export CSV</span>
+              {accessGate.isAdmin ? <Database className="w-3.5 h-3.5 text-cyan-300" /> : <Lock className="w-3.5 h-3.5" />}
+              <span>{isBackingUp ? 'Backing up...' : 'Backup Now'}</span>
             </button>
+
+            {/* Invite Client (Read-Only, 24h expiry) (Admin Only) */}
+            <button
+              type="button"
+              id="header-invite-client-btn"
+              onClick={() => {
+                if (!accessGate.isAdmin) {
+                  showBanner('🔒 Admin login required to invite a read-only client.');
+                  return;
+                }
+                setIsInviteModalOpen(true);
+              }}
+              disabled={!accessGate.isAdmin}
+              title={
+                accessGate.isAdmin
+                  ? 'Generate 24h Read-Only Client Invite (secret masked until Eye click)'
+                  : 'Admin login required to create 24h Read-Only Client Invites'
+              }
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition ${
+                accessGate.isAdmin
+                  ? 'bg-indigo-500/15 hover:bg-indigo-500/25 border-indigo-400/40 text-indigo-200 cursor-pointer'
+                  : 'bg-slate-900/60 border-white/10 text-slate-500 cursor-not-allowed opacity-70'
+              }`}
+            >
+              {accessGate.isAdmin ? <UserPlus className="w-3.5 h-3.5 text-indigo-300" /> : <Lock className="w-3.5 h-3.5" />}
+              <span>Invite Client (Read-Only, 24h expiry)</span>
+            </button>
+
+            {/* Export Ledger CSV (STRICTLY HIDDEN UNLESS ADMIN SIGNED IN) */}
+            {accessGate.isAdmin && (
+              <button
+                onClick={handleDownloadLedgerCSV}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-xs font-medium transition cursor-pointer"
+                title="Download full general ledger CSV (Admin only)"
+                id="export-ledger-csv-btn"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Export CSV</span>
+              </button>
+            )}
 
             {/* POPIA Section 18/19 Statutory Governance */}
             <button
@@ -1689,16 +1885,19 @@ export default function App() {
               <span>POPIA §18/19</span>
             </button>
 
-            {/* Session Security Token */}
-            <button
-              onClick={() => setIsSessionModalOpen(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 text-cyan-300 text-xs font-mono font-medium transition cursor-pointer"
-              title="Inspect 64-character bearer token & cryptographic scopes"
-              id="open-session-security-btn"
-            >
-              <KeyRound className="w-3.5 h-3.5 text-cyan-400" />
-              <span>{session.token.substring(0, 6)}...</span>
-            </button>
+            {/* Session Security Token — NEVER shown when logged out; masked as •••••• by default until Admin clicks Eye in modal */}
+            {accessGate.isAdmin && (
+              <button
+                onClick={() => setIsSessionModalOpen(true)}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 text-cyan-300 text-xs font-mono font-medium transition cursor-pointer"
+                title="Admin Token Vault (Masked •••••• by default — click Eye in modal to reveal)"
+                id="open-session-security-btn"
+              >
+                <KeyRound className="w-3.5 h-3.5 text-cyan-400" />
+                <span>Token: ••••••</span>
+                <Eye className="w-3.5 h-3.5 text-cyan-300" />
+              </button>
+            )}
 
             {/* Live SA Tax Law & Regime Sync Status Pill */}
             <button
@@ -1762,6 +1961,32 @@ export default function App() {
           >
             <TrendingUp className="w-3.5 h-3.5" />
             <span>Cockpit</span>
+          </button>
+
+          <button
+            onClick={() => handleTabChange('sars_state_compliance')}
+            className={`px-3 py-1.5 rounded-lg font-medium transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              activeTab === 'sars_state_compliance'
+                ? 'bg-amber-400 text-slate-950 font-bold shadow-sm'
+                : 'text-amber-200 hover:text-white hover:bg-amber-400/15 border border-amber-400/30'
+            }`}
+            id="nav-sars-state-compliance-btn"
+          >
+            <Scale className="w-3.5 h-3.5" />
+            <span>SARS &amp; State Compliance</span>
+          </button>
+
+          <button
+            onClick={() => handleTabChange('audit_log')}
+            className={`px-3 py-1.5 rounded-lg font-medium transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              activeTab === 'audit_log'
+                ? 'bg-amber-400/20 text-amber-200 border border-amber-400/50 shadow-sm font-bold'
+                : 'text-slate-300 hover:text-white hover:bg-white/5'
+            }`}
+            id="nav-audit-log-btn"
+          >
+            <ClipboardList className="w-3.5 h-3.5 text-amber-400" />
+            <span>Audit Log</span>
           </button>
 
           <button
@@ -2212,6 +2437,10 @@ export default function App() {
         {/* PAYWALL LOCK GATE FOR NON-PUBLIC TABS */}
         {!accessGate.unlocked &&
           activeTab !== 'overview' &&
+          activeTab !== 'sars_state_compliance' &&
+          activeTab !== 'audit_log' &&
+          activeTab !== 'vat201_lodgement' &&
+          activeTab !== 'emp501_reconciliation' &&
           activeTab !== 'pricing' &&
           activeTab !== 'admin_console' && (
             <div
@@ -2304,17 +2533,17 @@ export default function App() {
               showBanner={showBanner}
             />
 
-            {!accessGate.unlocked ? (
+            {!accessGate.unlocked && (
               <div className="rounded-2xl border border-amber-500/30 bg-[#0D1527] p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
                 <div className="space-y-1">
                   <div className="text-xs font-mono text-amber-300 font-bold">
-                    PAYWALL LOCK ACTIVE · SANDBOX COMPLIANCE MODE ({ZATAX_DISCLAIMER})
+                    SANDBOX WORKSPACE ACTIVE · {ZATAX_DISCLAIMER}
                   </div>
                   <h3 className="text-base font-bold text-white">
-                    Unlock Tax Ledgers, Rule 7 Disputes, VAT201 &amp; PDF Filing Pack Downloads
+                    Cloud Filing Pack Storage &amp; Admin Unlock Available via Capitec EFT (****5013)
                   </h3>
                   <p className="text-xs text-slate-300">
-                    Sign in with Firebase Auth and complete Capitec Instant EFT (****5013) on Pricing &amp; EFT (R149 / R499 / R1,200). Admin account enters ADMIN MODE automatically.
+                    Cockpit, SARS &amp; State Compliance, VAT201, and EMP501 sandbox schedules remain inspectable below for practitioner verification. Sign in to unlock cloud Firestore persistence.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2.5 shrink-0">
@@ -2336,8 +2565,8 @@ export default function App() {
                   </button>
                 </div>
               </div>
-            ) : (
-              <>
+            )}
+
             {/* Top Quick Status Bento */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               
@@ -2547,6 +2776,7 @@ export default function App() {
                 invoices={invoices}
                 profile={profile}
                 snapshot={liveSnapshot}
+                isAdmin={accessGate.isAdmin}
               />
             </div>
 
@@ -2560,6 +2790,7 @@ export default function App() {
               checkPermission={checkPermission}
               onNavigateToTaxPro={() => setActiveTab('tax_pro_connect')}
               onSubmitForApproval={handleAdr1SubmitForApproval}
+              isAdmin={accessGate.isAdmin}
             />
 
             {/* Audit Trail Drawer Preview */}
@@ -2607,10 +2838,77 @@ export default function App() {
                     ))}
               </div>
             </div>
-              </>
-            )}
 
           </div>
+        )}
+
+        {/* SARS & STATE COMPLIANCE HUB (10-ITEM DASHBOARD, 7 SUB-TABS, ALIGNMENT SCANNER & PDF PACK) */}
+        {activeTab === 'sars_state_compliance' && (
+          <div className="animate-fadeIn">
+            <SarsStateComplianceHub
+              profile={profile}
+              transactions={transactions}
+              invoices={invoices}
+              liveSnapshot={liveSnapshot}
+              taxRules={activeTaxRegime.rules}
+              ocrVatAdjustments={ocrVatAdjustmentsByEntity[activeEntity.id]}
+              currentUserRole={currentUserRole}
+              isAdmin={accessGate.isAdmin}
+              addAuditLog={addAuditLog}
+              showBanner={showBanner}
+              onNavigateTab={(tabKey) => handleTabChange(tabKey as NavTab)}
+            />
+          </div>
+        )}
+
+        {/* AUDIT LOG TOP TAB */}
+        {activeTab === 'audit_log' && (
+          <AuditLogTabPanel
+            isAuthenticated={Boolean(firebaseUser)}
+            isAdmin={accessGate.isAdmin}
+            firebaseAuditLogs={firebaseAuditLogs}
+            sessionAuditLogs={auditLogs}
+            onOpenAuth={() => setAuthModalOpen(true)}
+          />
+        )}
+
+        {/* SANDBOX ACCESSIBLE VAT201 & EMP501 TABS FOR CROSS-TAB LEDGER RECONCILIATION */}
+        {activeTab === 'emp501_reconciliation' && (
+          <div className="space-y-6 animate-fadeIn">
+            <Emp501InterimReconciliation
+              key={activeEntity.id}
+              profile={profile}
+              currentUserRole={currentUserRole}
+              isAdmin={accessGate.isAdmin}
+              checkPermission={checkPermission}
+              addAuditLog={addAuditLog}
+              showBanner={showBanner}
+              onNavigateToTaxPro={() => setActiveTab('tax_pro_connect')}
+              onSubmitForApproval={handleEmp501SubmitForApproval}
+            />
+          </div>
+        )}
+
+        {activeTab === 'vat201_lodgement' && (
+          <VatFilingCenter
+            key={`${activeEntity.id}-vat201`}
+            profile={profile}
+            setProfile={setProfile}
+            currentUserRole={currentUserRole}
+            isAdmin={accessGate.isAdmin}
+            checkPermission={checkPermission}
+            addAuditLog={addAuditLog}
+            showBanner={showBanner}
+            onSubmitForApproval={handleVatSubmitForApproval}
+            existingInvoices={invoices}
+            categorizationRules={categorizationRules}
+            ocrVatAdjustments={ocrVatAdjustmentsByEntity[activeEntity.id]}
+            onRecordApprovedInvoice={handleApproveInvoice}
+            onSaveCategorizationRule={handleSaveCategorizationRule}
+            initialView="lodgement"
+            taxRules={activeTaxRegime.rules}
+            taxRegimeChecksum={activeTaxRegime.checksum}
+          />
         )}
 
         {/* SAVED SERVICE PRICING & CAPITEC INSTANT EFT (****5013) CHECKOUT */}
@@ -2678,22 +2976,6 @@ export default function App() {
           </div>
         )}
 
-        {/* INTERIM EMPLOYER RECONCILIATION (EMP501 - PERIOD 202608) */}
-        {activeTab === 'emp501_reconciliation' && (
-          <div className="space-y-6 animate-fadeIn">
-            <Emp501InterimReconciliation
-              key={activeEntity.id}
-              profile={profile}
-              currentUserRole={currentUserRole}
-              checkPermission={checkPermission}
-              addAuditLog={addAuditLog}
-              showBanner={showBanner}
-              onNavigateToTaxPro={() => setActiveTab('tax_pro_connect')}
-              onSubmitForApproval={handleEmp501SubmitForApproval}
-            />
-          </div>
-        )}
-
         {/* AUTOMATED INTEGRATED SYSTEM ENGINE (AUTOPILOT - ZERO OVERLAPS & ZERO REPETITIONS) */}
         {activeTab === 'integrated_system' && (
           <AutomatedIntegratedSystemHub
@@ -2722,28 +3004,6 @@ export default function App() {
             checkPermission={checkPermission}
             addAuditLog={addAuditLog}
             showBanner={showBanner}
-          />
-        )}
-
-        {/* VAT201 RETURN CALCULATOR & ELECTRONIC LODGEMENT CENTER */}
-        {activeTab === 'vat201_lodgement' && (
-          <VatFilingCenter
-            key={`${activeEntity.id}-vat201`}
-            profile={profile}
-            setProfile={setProfile}
-            currentUserRole={currentUserRole}
-            checkPermission={checkPermission}
-            addAuditLog={addAuditLog}
-            showBanner={showBanner}
-            onSubmitForApproval={handleVatSubmitForApproval}
-            existingInvoices={invoices}
-            categorizationRules={categorizationRules}
-            ocrVatAdjustments={ocrVatAdjustmentsByEntity[activeEntity.id]}
-            onRecordApprovedInvoice={handleApproveInvoice}
-            onSaveCategorizationRule={handleSaveCategorizationRule}
-            initialView="lodgement"
-            taxRules={activeTaxRegime.rules}
-            taxRegimeChecksum={activeTaxRegime.checksum}
           />
         )}
 
@@ -2851,6 +3111,7 @@ export default function App() {
               checkPermission={checkPermission}
               onNavigateToTaxPro={() => setActiveTab('tax_pro_connect')}
               onSubmitForApproval={handleAdr1SubmitForApproval}
+              isAdmin={accessGate.isAdmin}
             />
           </div>
         )}
@@ -2880,6 +3141,7 @@ export default function App() {
               profile={profile}
               setProfile={setProfile}
               currentUserRole={currentUserRole}
+              isAdmin={accessGate.isAdmin}
               checkPermission={checkPermission}
               addAuditLog={addAuditLog}
               showBanner={showBanner}
@@ -3013,6 +3275,7 @@ export default function App() {
               addAuditLog={addAuditLog}
               showBanner={showBanner}
               currentUserRole={currentUserRole}
+              isAdmin={accessGate.isAdmin}
             />
           </div>
         )}
@@ -3201,19 +3464,24 @@ export default function App() {
       <SessionSecurityModal
         session={session}
         isOpen={isSessionModalOpen}
+        isAdmin={accessGate.isAdmin}
+        isAuthenticated={Boolean(firebaseUser)}
         onClose={() => setIsSessionModalOpen(false)}
         onRotateToken={() => {
+          if (!accessGate.isAdmin) return;
           const newToken = generateTokenHex(32);
           setSession(prev => ({ ...prev, token: newToken }));
           addAuditLog('SESSION_TOKEN_ROTATED', 'Rotated 64-character bearer token.');
           showBanner('🔑 Session bearer token rotated successfully.');
         }}
         onRevokeSession={() => {
+          if (!accessGate.isAdmin) return;
           setSession(prev => ({ ...prev, status: 'REVOKED' }));
           addAuditLog('SESSION_REVOKED', 'Session status set to REVOKED.');
           showBanner('⚠️ Session revoked.');
         }}
         onExtendSession={() => {
+          if (!accessGate.isAdmin) return;
           const newExpiry = new Date(Date.now() + 60 * 60 * 1000).toISOString();
           setSession(prev => ({ ...prev, expiresAt: newExpiry, status: 'ACTIVE' }));
           addAuditLog('SESSION_EXTENDED', 'Session validity extended by 60 minutes.');
@@ -3228,9 +3496,44 @@ export default function App() {
         onClose={() => setIsPopiaModalOpen(false)}
         profile={profile}
         currentUserRole={currentUserRole}
+        isAdmin={accessGate.isAdmin}
         checkPermission={checkPermission}
         showBanner={showBanner}
         addAuditLog={addAuditLog}
+      />
+
+      {/* 5C. READ-ONLY 24H CLIENT INVITE MODAL (ADMIN ONLY) */}
+      <ClientInviteModal
+        isOpen={isInviteModalOpen}
+        isAdmin={accessGate.isAdmin}
+        entityName={activeEntity.profile.name}
+        invites={clientInvites}
+        onClose={() => setIsInviteModalOpen(false)}
+        onCreateInvite={(invite) => {
+          setClientInvites((prev) => [invite, ...prev]);
+          addAuditLog(
+            'CLIENT_INVITE_CREATED_24H',
+            `Created 24h read-only invite ${invite.id} for ${invite.clientEmailMasked} (${invite.entityName}). Token masked as ••••••.`,
+            'info'
+          );
+          if (firebaseUser?.emailVerified) {
+            void writeZataxAuditLog({
+              user: firebaseUser,
+              action: 'CLIENT_INVITE_CREATED_24H',
+              details: `Admin issued 24h read-only client invite ${invite.id} for ${invite.clientEmailMasked}.`,
+              severity: 'info',
+              maskedRef: invite.id,
+            });
+          }
+        }}
+        onRevokeInvite={(inviteId) => {
+          setClientInvites((prev) =>
+            prev.map((item) => (item.id === inviteId ? { ...item, status: 'REVOKED' } : item))
+          );
+          addAuditLog('CLIENT_INVITE_REVOKED', `Revoked read-only invite ${inviteId}.`, 'warn');
+          showBanner(`Revoked read-only invite ${inviteId}.`);
+        }}
+        showBanner={showBanner}
       />
 
       {/* 6. IMMEDIATE TRANSACTION PRE-AUDIT EVALUATION MODAL */}

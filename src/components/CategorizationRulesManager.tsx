@@ -408,14 +408,16 @@ export const CategorizationRulesManager: React.FC<CategorizationRulesManagerProp
               <span>Load SME Presets</span>
             </button>
 
-            <button
-              onClick={handleExportRules}
-              className="px-3.5 py-2 bg-white/10 hover:bg-white/20 text-indigo-300 border border-indigo-500/30 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-sm"
-              title="Export all categorization rules to JSON"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Export Rules</span>
-            </button>
+            {checkPermission('canDownloadLedger') && (
+              <button
+                onClick={handleExportRules}
+                className="px-3.5 py-2 bg-white/10 hover:bg-white/20 text-indigo-300 border border-indigo-500/30 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-sm"
+                title="Export all categorization rules to JSON"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Export Rules</span>
+              </button>
+            )}
 
             <button
               onClick={handleOpenCreateModal}

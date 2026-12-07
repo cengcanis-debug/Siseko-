@@ -41,6 +41,7 @@ interface SarsDisputePackModalProps {
   formatZAR: (val: number) => string;
   showBanner: (msg: string) => void;
   addAuditLog: (action: string, details: string, severity?: 'info' | 'warn' | 'crit') => void;
+  isAdmin?: boolean;
 }
 
 export const SarsDisputePackModal: React.FC<SarsDisputePackModalProps> = ({
@@ -57,7 +58,8 @@ export const SarsDisputePackModal: React.FC<SarsDisputePackModalProps> = ({
   daysRemaining,
   formatZAR,
   showBanner,
-  addAuditLog
+  addAuditLog,
+  isAdmin = false
 }) => {
   const [copied, setCopied] = useState(false);
   const [sentinelSigned, setSentinelSigned] = useState(true);
@@ -98,6 +100,10 @@ ${SANDBOX_SYSTEM_SIM_DISCLAIMER}`;
   };
 
   const handleDownloadAdr1Pack = () => {
+    if (!isAdmin) {
+      showBanner('Admin login required: Exporting ADR1 objection dossiers is restricted to verified Admin sessions.');
+      return;
+    }
     const timestamp = new Date().toISOString();
     const submissionRef = objectionRef || `SARS-ADR1-${Date.now().toString(36).toUpperCase()}`;
 
@@ -156,6 +162,10 @@ ${SANDBOX_SYSTEM_SIM_DISCLAIMER}`;
   };
 
   const handlePrint = () => {
+    if (!isAdmin) {
+      showBanner('Admin login required: Exporting ADR1 PDF is restricted to verified Admin sessions.');
+      return;
+    }
     window.print();
     addAuditLog('DISPUTE_PACK_PRINTED', `Triggered print preview for draft ADR1 Notice of Objection ${objectionRef}.`);
   };
@@ -365,23 +375,27 @@ ${SANDBOX_SYSTEM_SIM_DISCLAIMER}`;
               <span>{copied ? 'Copied to Clipboard!' : 'Copy Rule 7 Text'}</span>
             </button>
 
-            <button
-              onClick={handleDownloadAdr1Pack}
-              className="flex-1 sm:flex-initial px-3.5 py-2 bg-white/10 hover:bg-white/20 text-cyan-300 border border-cyan-500/30 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
-              id="download-adr1-notice-btn"
-              title="Download formal SARS Form ADR1 Notice of Objection"
-            >
-              <Download className="w-3.5 h-3.5 text-cyan-400" />
-              <span>Download ADR1 Pack</span>
-            </button>
+            {isAdmin && (
+              <>
+                <button
+                  onClick={handleDownloadAdr1Pack}
+                  className="flex-1 sm:flex-initial px-3.5 py-2 bg-white/10 hover:bg-white/20 text-cyan-300 border border-cyan-500/30 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
+                  id="download-adr1-notice-btn"
+                  title="Download formal SARS Form ADR1 Notice of Objection"
+                >
+                  <Download className="w-3.5 h-3.5 text-cyan-400" />
+                  <span>Download ADR1 Pack</span>
+                </button>
 
-            <button
-              onClick={handlePrint}
-              className="flex-1 sm:flex-initial px-4 py-2 bg-cyan-500 hover:bg-cyan-400 text-slate-950 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-lg shadow-cyan-500/20"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>Print / Save ADR1 Dossier (PDF)</span>
-            </button>
+                <button
+                  onClick={handlePrint}
+                  className="flex-1 sm:flex-initial px-4 py-2 bg-cyan-500 hover:bg-cyan-400 text-slate-950 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-lg shadow-cyan-500/20"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Print / Save ADR1 Dossier (PDF)</span>
+                </button>
+              </>
+            )}
           </div>
         </div>
 

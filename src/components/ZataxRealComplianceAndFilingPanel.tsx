@@ -198,9 +198,13 @@ export const ZataxRealComplianceAndFilingPanel: React.FC<
   };
 
   const handleDownloadFilingPackPdf = () => {
-    if (!unlocked) {
-      showBanner('Paywall Locked: Activate a ZAtax plan via Capitec EFT (****5013) or log in as Admin to download the Filing Pack PDF.');
-      onOpenPricing();
+    if (!isAdmin) {
+      showBanner('Admin login required: Filing Pack PDF export is restricted to verified Admin sessions.');
+      if (!currentUser) {
+        onOpenAuth();
+      } else {
+        onOpenPricing();
+      }
       return;
     }
     if (!form.entityName.trim()) {
@@ -339,24 +343,18 @@ export const ZataxRealComplianceAndFilingPanel: React.FC<
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={handleDownloadFilingPackPdf}
-            disabled={loading}
-            className={`px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer shrink-0 ${
-              unlocked
-                ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
-                : 'bg-rose-500/20 border border-rose-500/40 text-rose-200'
-            }`}
-            id="download-filing-pack-pdf-btn"
-          >
-            {unlocked ? <Download className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
-            <span>
-              {unlocked
-                ? 'Download Filing Pack PDF (ITR12 / EMP201 / VAT201)'
-                : 'Paywall Locked · Activate to Download PDF'}
-            </span>
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={handleDownloadFilingPackPdf}
+              disabled={loading}
+              className="px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer shrink-0 bg-emerald-500 hover:bg-emerald-400 text-slate-950"
+              id="download-filing-pack-pdf-btn"
+            >
+              <Download className="w-4 h-4" />
+              <span>Download Filing Pack PDF (ITR12 / EMP201 / VAT201)</span>
+            </button>
+          )}
         </div>
 
         {/* Real Input Form */}

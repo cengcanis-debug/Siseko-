@@ -36,6 +36,7 @@ interface ITA34DecoderProps {
   addAuditLog: (action: string, details: string, severity?: 'info' | 'warn' | 'crit') => void;
   showBanner: (msg: string) => void;
   onNavigateToSentinel?: () => void;
+  isAdmin?: boolean;
 }
 
 export const ITA34Decoder: React.FC<ITA34DecoderProps> = ({
@@ -43,7 +44,8 @@ export const ITA34Decoder: React.FC<ITA34DecoderProps> = ({
   formatZAR,
   addAuditLog,
   showBanner,
-  onNavigateToSentinel
+  onNavigateToSentinel,
+  isAdmin = false
 }) => {
   // Assessment input state
   const [assessmentNoticeNo, setAssessmentNoticeNo] = useState('ITA34-2026-98214');
@@ -170,6 +172,10 @@ export const ITA34Decoder: React.FC<ITA34DecoderProps> = ({
   };
 
   const handleDownloadADR1Dossier = () => {
+    if (!isAdmin) {
+      showBanner('Admin login required to export ADR1 Notice.');
+      return;
+    }
     if (!objectionPack) return;
     const safeId = maskCipcNumber(objectionPack.taxpayerId, false);
     const safeTaxRef = maskSarsTaxNumber(objectionPack.taxReferenceNo, false);
@@ -771,16 +777,18 @@ export const ITA34Decoder: React.FC<ITA34DecoderProps> = ({
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => {
-                      window.print();
-                      showBanner('🖨️ Opening print dialog for ADR1 Objection Brief...');
-                    }}
-                    className="px-3.5 py-2 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 cursor-pointer shadow-md"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Download / Print PDF</span>
-                  </button>
+                  {isAdmin && (
+                    <button
+                      onClick={() => {
+                        window.print();
+                        showBanner('🖨️ Opening print dialog for ADR1 Objection Brief...');
+                      }}
+                      className="px-3.5 py-2 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 cursor-pointer shadow-md"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Download / Print PDF</span>
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -910,14 +918,16 @@ export const ITA34Decoder: React.FC<ITA34DecoderProps> = ({
                     <span>Copy Rule 7 Brief</span>
                   </button>
 
-                  <button
-                    onClick={handleDownloadADR1Dossier}
-                    className="px-4 py-2 bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 font-bold rounded-xl text-xs transition-all flex items-center gap-1.5 cursor-pointer shadow-lg shadow-emerald-500/20"
-                    id="download-adr1-dossier-btn"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Download Form ADR1 Notice</span>
-                  </button>
+                  {isAdmin && (
+                    <button
+                      onClick={handleDownloadADR1Dossier}
+                      className="px-4 py-2 bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 font-bold rounded-xl text-xs transition-all flex items-center gap-1.5 cursor-pointer shadow-lg shadow-emerald-500/20"
+                      id="download-adr1-dossier-btn"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Download Form ADR1 Notice</span>
+                    </button>
+                  )}
                 </div>
 
                 {onNavigateToSentinel && (

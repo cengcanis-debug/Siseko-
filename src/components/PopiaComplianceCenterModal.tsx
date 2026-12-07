@@ -43,6 +43,7 @@ interface PopiaComplianceCenterModalProps {
   onClose: () => void;
   profile: UserTaxProfile;
   currentUserRole: RoleType;
+  isAdmin?: boolean;
   checkPermission?: (action: string) => boolean;
   showBanner: (msg: string) => void;
   addAuditLog?: (action: string, details: string, severity?: 'info' | 'warn' | 'crit') => void;
@@ -53,6 +54,7 @@ export const PopiaComplianceCenterModal: React.FC<PopiaComplianceCenterModalProp
   onClose,
   profile,
   currentUserRole,
+  isAdmin = false,
   checkPermission,
   showBanner = (_msg?: string) => {},
   addAuditLog = (_action?: string, _details?: string, _severity?: 'info' | 'warn' | 'crit') => {}
@@ -70,9 +72,9 @@ export const PopiaComplianceCenterModal: React.FC<PopiaComplianceCenterModalProp
 
   if (!isOpen) return null;
 
-  const canRevealPII = checkPermission
+  const canRevealPII = isAdmin && (checkPermission
     ? (checkPermission('canApproveSubmissions') || checkPermission('canManageTeam'))
-    : (currentUserRole === 'Owner' || currentUserRole === 'Accountant');
+    : true);
 
   const handleExecuteStorageScrub = async () => {
     setIsScrubbing(true);
@@ -99,6 +101,10 @@ export const PopiaComplianceCenterModal: React.FC<PopiaComplianceCenterModalProp
   const isSandbox = isSandboxEnvironment();
 
   const handleDownloadDsar = () => {
+    if (!isAdmin) {
+      showBanner('Admin login required to export POPIA DSAR dossier.');
+      return;
+    }
     const dsarReference = generateSubmissionRef('DSAR');
     const dsarData = {
       simulation: isSandbox,
@@ -452,13 +458,20 @@ export const PopiaComplianceCenterModal: React.FC<PopiaComplianceCenterModalProp
                   <p className="text-slate-300 text-[11px] leading-relaxed">
                     Generates a cryptographically signed JSON dossier containing all ledger entries, travel logbook entries, and statutory return mappings associated with this profile.
                   </p>
-                  <button
-                    onClick={handleDownloadDsar}
-                    className="mt-2 px-4 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-xl font-bold text-xs transition flex items-center gap-1.5 cursor-pointer shadow-md shadow-purple-600/20"
-                  >
-                    <Download className="w-4 h-4" />
-                    <span>Download Official DSAR Dossier (JSON)</span>
-                  </button>
+                  {isAdmin ? (
+                    <button
+                      onClick={handleDownloadDsar}
+                      className="mt-2 px-4 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-xl font-bold text-xs transition flex items-center gap-1.5 cursor-pointer shadow-md shadow-purple-600/20"
+                    >
+                      <Download className="w-4 h-4" />
+                      <span>Download Official DSAR Dossier (JSON)</span>
+                    </button>
+                  ) : (
+                    <div className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-950 border border-white/10 text-slate-400 font-mono text-[11px]">
+                      <Lock className="w-3.5 h-3.5" />
+                      <span>Admin login required for DSAR Dossier JSON portability</span>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>

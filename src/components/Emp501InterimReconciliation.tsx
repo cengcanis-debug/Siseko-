@@ -50,6 +50,7 @@ import {
 interface Emp501InterimReconciliationProps {
   profile: UserTaxProfile;
   currentUserRole: RoleType;
+  isAdmin?: boolean;
   checkPermission: (action: string) => boolean;
   addAuditLog: (action: string, details: string, severity?: 'info' | 'warn' | 'crit') => void;
   showBanner: (msg: string) => void;
@@ -62,6 +63,7 @@ type Emp501Tab = 'monthly_recon' | 'irp5_certificates' | 'eti_audit' | 'sars_sub
 export const Emp501InterimReconciliation: React.FC<Emp501InterimReconciliationProps> = ({
   profile,
   currentUserRole,
+  isAdmin = false,
   checkPermission,
   addAuditLog,
   showBanner,
@@ -187,6 +189,10 @@ export const Emp501InterimReconciliation: React.FC<Emp501InterimReconciliationPr
 
   // Export SARS BRS-Compliant EMP501 Electronic File (masked + labelled in Sandbox)
   const handleDownloadBrsFile = () => {
+    if (!isAdmin) {
+      showBanner('Admin login required: Exporting EMP501 reconciliation files is restricted to verified Admin sessions.');
+      return;
+    }
     const submissionRef = declaration.submissionRef || generateSubmissionRef('EMP501');
     const maskedPaye = maskPayeNumber(declaration.payeReferenceNumber, false);
     const maskedSdl = maskSdlNumber(declaration.sdlReferenceNumber, false);
@@ -300,14 +306,16 @@ export const Emp501InterimReconciliation: React.FC<Emp501InterimReconciliationPr
 
           {/* Action Buttons in Header */}
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              onClick={handleDownloadBrsFile}
-              className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/5 hover:bg-white/10 text-slate-200 border border-white/10 transition flex items-center gap-1.5 cursor-pointer shadow-sm"
-              title="Download SARS BRS-compliant EMP501 text file and audit summary"
-            >
-              <Download className="w-3.5 h-3.5 text-cyan-400" />
-              <span>Export EMP501 File</span>
-            </button>
+            {isAdmin && (
+              <button
+                onClick={handleDownloadBrsFile}
+                className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/5 hover:bg-white/10 text-slate-200 border border-white/10 transition flex items-center gap-1.5 cursor-pointer shadow-sm"
+                title="Download SARS BRS-compliant EMP501 text file and audit summary"
+              >
+                <Download className="w-3.5 h-3.5 text-cyan-400" />
+                <span>Export EMP501 File</span>
+              </button>
+            )}
 
             {onNavigateToTaxPro && (
               <button
@@ -778,15 +786,17 @@ export const Emp501InterimReconciliation: React.FC<Emp501InterimReconciliationPr
 
             <div className="pt-3 border-t border-white/5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
               <span className="text-[11px] font-mono text-slate-500 truncate">
-                Signature: {declaration.cryptographicSignature}
+                Signature: {isAdmin ? declaration.cryptographicSignature : '••••••'}
               </span>
-              <button
-                onClick={handleDownloadBrsFile}
-                className="text-cyan-400 hover:text-cyan-300 font-medium flex items-center gap-1 cursor-pointer transition"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Download EMP501 Audit Manifest</span>
-              </button>
+              {isAdmin && (
+                <button
+                  onClick={handleDownloadBrsFile}
+                  className="text-cyan-400 hover:text-cyan-300 font-medium flex items-center gap-1 cursor-pointer transition"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download EMP501 Audit Manifest</span>
+                </button>
+              )}
             </div>
           </div>
         </div>

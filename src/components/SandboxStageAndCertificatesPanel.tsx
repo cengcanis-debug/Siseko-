@@ -68,6 +68,7 @@ import { ProductionAccreditationModal } from './ProductionAccreditationModal';
 
 interface SandboxStageAndCertificatesPanelProps {
   currentUserRole: RoleType;
+  isAdmin?: boolean;
   addAuditLog: (action: string, details: string, severity?: 'info' | 'warn' | 'crit') => void;
   showBanner: (msg: string) => void;
   onNavigateToTab?: (tab: string) => void;
@@ -75,6 +76,7 @@ interface SandboxStageAndCertificatesPanelProps {
 
 export const SandboxStageAndCertificatesPanel: React.FC<SandboxStageAndCertificatesPanelProps> = ({
   currentUserRole,
+  isAdmin = false,
   addAuditLog,
   showBanner,
   onNavigateToTab
@@ -358,8 +360,8 @@ export const SandboxStageAndCertificatesPanel: React.FC<SandboxStageAndCertifica
 
   // Download PEM file simulation
   const handleDownloadPem = (cert: StatutoryCertificate) => {
-    if (currentUserRole !== 'Owner' && currentUserRole !== 'Accountant' && currentUserRole !== 'Auditor') {
-      showBanner(`⛔ Access Denied: Role "${currentUserRole}" is not authorized to export X.509 certificates. Requires Owner, Accountant, or Auditor.`);
+    if (!isAdmin || (currentUserRole !== 'Owner' && currentUserRole !== 'Accountant' && currentUserRole !== 'Auditor')) {
+      showBanner('Admin login required: Exporting X.509 certificates is restricted to verified Admin sessions.');
       return;
     }
 
@@ -384,8 +386,8 @@ DQEBAQUAA4IBDwAwggEKAoIBAQC7rOqW8xV91k9L8P4mQ9A8bC2mD1xY5k8R9a7
     includeUnmasked = false,
     authCtx?: { legalPaywallAccepted?: boolean; reason?: string; adminRoleOverride?: string }
   ) => {
-    if (currentUserRole !== 'Owner' && currentUserRole !== 'Admin' && currentUserRole !== 'Accountant' && currentUserRole !== 'Auditor') {
-      showBanner(`⛔ Access Denied: Role "${currentUserRole}" is not authorized to export production dossiers. Requires Owner, Accountant, or Auditor.`);
+    if (!isAdmin || (currentUserRole !== 'Owner' && currentUserRole !== 'Admin' && currentUserRole !== 'Accountant' && currentUserRole !== 'Auditor')) {
+      showBanner('Admin login required: Exporting production dossiers is restricted to verified Admin sessions.');
       return;
     }
 
@@ -999,7 +1001,7 @@ ${SANDBOX_EXPORT_FOOTER}
                         <Upload className={`w-3.5 h-3.5 ${isAttesting ? 'animate-spin' : ''}`} />
                         <span>{isAttesting ? 'Attesting...' : 'Attest & Resolve into Vault'}</span>
                       </button>
-                    ) : (
+                    ) : isAdmin ? (
                       <button
                         onClick={() => handleDownloadPem(cert)}
                         className="p-1.5 text-white/40 hover:text-white hover:bg-white/10 rounded-lg transition-all cursor-pointer"
@@ -1007,7 +1009,7 @@ ${SANDBOX_EXPORT_FOOTER}
                       >
                         <Download className="w-3.5 h-3.5" />
                       </button>
-                    )}
+                    ) : null}
                   </div>
                 </div>
               </div>

@@ -198,6 +198,10 @@ export const Phase17SubscriptionAndTravelAuditor: React.FC<Phase17Props> = ({
 
   // Live TAA Rule 7 BRS Audit Dossier download
   const handleDownloadPdf = async () => {
+    if (!checkPermission('canDownloadLedger')) {
+      showBanner('Admin login required: Downloading Rule 7 audit dossiers is restricted to verified Admin sessions.');
+      return;
+    }
     setDownloadingPdf(true);
     try {
       const url = auditResult?.exportUrl || '/api/v1/audit/export/download';
@@ -450,7 +454,7 @@ export const Phase17SubscriptionAndTravelAuditor: React.FC<Phase17Props> = ({
                   <p className="text-xs text-white/80">{auditResult.message}</p>
                 </div>
 
-                {auditResult.success && (
+                {auditResult.success && checkPermission('canDownloadLedger') && (
                   <button
                     onClick={handleDownloadPdf}
                     disabled={downloadingPdf}

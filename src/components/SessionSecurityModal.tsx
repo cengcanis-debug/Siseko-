@@ -12,7 +12,9 @@ import {
   Terminal, 
   CheckCircle2, 
   UserCheck, 
-  Globe
+  Globe,
+  Eye,
+  EyeOff
 } from 'lucide-react';
 import { AppSession } from '../types';
 import { 
@@ -25,6 +27,8 @@ import { maskName } from '../lib/poipaMask';
 interface SessionSecurityModalProps {
   session: AppSession;
   isOpen: boolean;
+  isAdmin: boolean;
+  isAuthenticated: boolean;
   onClose: () => void;
   onRotateToken: () => void;
   onRevokeSession: () => void;
@@ -35,6 +39,8 @@ interface SessionSecurityModalProps {
 export const SessionSecurityModal: React.FC<SessionSecurityModalProps> = ({
   session,
   isOpen,
+  isAdmin,
+  isAuthenticated,
   onClose,
   onRotateToken,
   onRevokeSession,
@@ -43,9 +49,17 @@ export const SessionSecurityModal: React.FC<SessionSecurityModalProps> = ({
 }) => {
   const [copied, setCopied] = useState(false);
   const [copiedHeader, setCopiedHeader] = useState(false);
+  const [showTokenSecret, setShowTokenSecret] = useState(false);
   const [timeRemaining, setTimeRemaining] = useState<string>('');
   const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
   const [isTesting, setIsTesting] = useState(false);
+
+  // Always re-mask secret when modal closes or Admin state changes
+  useEffect(() => {
+    if (!isOpen || !isAdmin || !isAuthenticated) {
+      setShowTokenSecret(false);
+    }
+  }, [isOpen, isAdmin, isAuthenticated]);
 
   // Live countdown timer for session expiry
   useEffect(() => {
@@ -72,9 +86,49 @@ export const SessionSecurityModal: React.FC<SessionSecurityModalProps> = ({
 
   if (!isOpen) return null;
 
+  if (!isAuthenticated || !isAdmin) {
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn" id="session-security-modal">
+        <div className="bg-slate-900 border border-rose-500/30 rounded-3xl p-6 w-full max-w-md space-y-4 shadow-2xl">
+          <div className="flex items-center justify-between border-b border-white/10 pb-3">
+            <div className="flex items-center gap-2 text-rose-300 font-bold text-sm">
+              <Lock className="w-5 h-5" />
+              <span>Admin Authentication Required</span>
+            </div>
+            <button
+              onClick={onClose}
+              className="text-white/40 hover:text-white p-1 rounded-lg hover:bg-white/5 cursor-pointer"
+              id="close-session-modal-btn"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+          <p className="text-xs text-slate-300 leading-relaxed">
+            Session tokens, API keys, and bearer credentials are hidden (`••••••`) when logged out or in standard client sessions. Sign in as a verified Admin and click the Eye toggle to reveal secrets.
+          </p>
+          <div className="p-3 bg-slate-950 rounded-xl border border-white/10 font-mono text-xs text-slate-400 tracking-widest">
+            ••••••••••••••••••••••••
+          </div>
+          <div className="flex justify-end">
+            <button
+              onClick={onClose}
+              className="px-4 py-2 bg-white/10 hover:bg-white/20 text-white text-xs font-bold rounded-xl cursor-pointer"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   const valid = isSessionValid(session);
 
   const handleCopyToken = () => {
+    if (!isAdmin || !showTokenSecret) {
+      showBanner('Click the Eye icon to reveal the token first.');
+      return;
+    }
     navigator.clipboard.writeText(session.token);
     setCopied(true);
     showBanner('📋 64-char session token copied to clipboard!');
@@ -82,6 +136,10 @@ export const SessionSecurityModal: React.FC<SessionSecurityModalProps> = ({
   };
 
   const handleCopyHeader = () => {
+    if (!isAdmin || !showTokenSecret) {
+      showBanner('Click the Eye icon to reveal the token first.');
+      return;
+    }
     navigator.clipboard.writeText(getBearerAuthorizationHeader(session.token));
     setCopiedHeader(true);
     showBanner('📋 Authorization Bearer header copied!');
@@ -136,7 +194,7 @@ export const SessionSecurityModal: React.FC<SessionSecurityModalProps> = ({
                 </span>
               </div>
               <p className="text-xs text-white/50">
-                Cryptographically generated 64-character hex token (32 bytes entropy, secrets.token_hex(32))
+                Admin-only token inspector — masked by default until Eye toggle is clicked
               </p>
             </div>
           </div>
@@ -152,40 +210,53 @@ export const SessionSecurityModal: React.FC<SessionSecurityModalProps> = ({
 
         {/* Main Token Display Box */}
         <div className="bg-black/40 border border-white/10 rounded-2xl p-4 space-y-2 relative z-10">
-          <div className="flex justify-between items-center text-xs">
+          <div className="flex justify-between items-center text-xs gap-2">
             <span className="text-[10.5px] uppercase font-bold text-white/50 font-mono flex items-center gap-1.5">
               <Terminal className="w-3.5 h-3.5 text-cyan-400" />
-              <span>Active 64-Character Hex Session Token</span>
+              <span>Admin Session Token (Masked Default)</span>
             </span>
-            <span className="text-[10px] font-mono text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
-              32 Bytes • 256-bit CSPRNG
-            </span>
+            <button
+              type="button"
+              id="toggle-session-token-visibility-btn"
+              onClick={() => setShowTokenSecret((prev) => !prev)}
+              className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-cyan-200 font-mono text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
+            >
+              {showTokenSecret ? <EyeOff className="w-3.5 h-3.5 text-amber-300" /> : <Eye className="w-3.5 h-3.5 text-cyan-300" />}
+              <span>{showTokenSecret ? 'Hide Token' : 'Reveal Token'}</span>
+            </button>
           </div>
 
-          {/* Token String */}
-          <div className="p-3 bg-slate-950 rounded-xl border border-white/5 font-mono text-xs text-emerald-300 break-all select-all tracking-wider">
-            {session.token}
+          {/* Token String — strictly •••••• until Admin clicks Eye */}
+          <div
+            id="session-token-display-box"
+            className="p-3 bg-slate-950 rounded-xl border border-white/5 font-mono text-xs text-emerald-300 break-all tracking-wider"
+          >
+            {showTokenSecret ? session.token : '•••••• •••••• •••••• •••••• ••••••'}
           </div>
 
           <div className="flex flex-wrap gap-2 pt-1 justify-between items-center text-xs">
             <div className="flex gap-2">
-              <button
-                onClick={handleCopyToken}
-                className="px-3 py-1.5 bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 rounded-xl font-bold transition-all flex items-center gap-1.5 cursor-pointer text-xs"
-                id="copy-session-token-btn"
-              >
-                {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copied ? 'Copied 64-char Hex' : 'Copy Raw Token'}</span>
-              </button>
+              {showTokenSecret && (
+                <>
+                  <button
+                    onClick={handleCopyToken}
+                    className="px-3 py-1.5 bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 rounded-xl font-bold transition-all flex items-center gap-1.5 cursor-pointer text-xs"
+                    id="copy-session-token-btn"
+                  >
+                    {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copied ? 'Copied Hex' : 'Copy Token'}</span>
+                  </button>
 
-              <button
-                onClick={handleCopyHeader}
-                className="px-3 py-1.5 bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/30 rounded-xl font-bold transition-all flex items-center gap-1.5 cursor-pointer text-xs"
-                id="copy-auth-header-btn"
-              >
-                {copiedHeader ? <Check className="w-3.5 h-3.5 text-cyan-400" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copiedHeader ? 'Copied Header' : 'Copy Bearer Header'}</span>
-              </button>
+                  <button
+                    onClick={handleCopyHeader}
+                    className="px-3 py-1.5 bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/30 rounded-xl font-bold transition-all flex items-center gap-1.5 cursor-pointer text-xs"
+                    id="copy-auth-header-btn"
+                  >
+                    {copiedHeader ? <Check className="w-3.5 h-3.5 text-cyan-400" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copiedHeader ? 'Copied Header' : 'Copy Bearer Header'}</span>
+                  </button>
+                </>
+              )}
             </div>
 
             <button
@@ -241,7 +312,7 @@ export const SessionSecurityModal: React.FC<SessionSecurityModalProps> = ({
           <div className="p-3 bg-black/30 border border-white/5 rounded-2xl">
             <span className="text-[10px] text-white/40 uppercase block font-bold font-sans">Masked Identifier</span>
             <span className="text-white/80 font-mono font-bold block mt-0.5 truncate">
-              {maskSessionToken(session.token)}
+              {showTokenSecret ? maskSessionToken(session.token) : '••••••'}
             </span>
             <span className="text-[9px] text-emerald-400 block mt-0.5">Audit-Ready Hash</span>
           </div>

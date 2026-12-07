@@ -166,6 +166,7 @@ export const DEFAULT_SARS_REGISTRATION_DATA: SarsRegistrationFormData = {
 interface SarsRegistrationFormsManagerProps {
   profile: UserTaxProfile;
   currentUserRole: RoleType;
+  isAdmin?: boolean;
   showBanner: (msg: string) => void;
   addAuditLog?: (action: string, details: string, severity?: 'info' | 'warn' | 'crit') => void;
 }
@@ -173,6 +174,7 @@ interface SarsRegistrationFormsManagerProps {
 export const SarsRegistrationFormsManager: React.FC<SarsRegistrationFormsManagerProps> = ({
   profile,
   currentUserRole,
+  isAdmin = false,
   showBanner = (_msg?: string) => {},
   addAuditLog = (_action?: string, _details?: string, _severity?: 'info' | 'warn' | 'crit') => {}
 }) => {
@@ -316,6 +318,11 @@ Authorized Key Custodian:
 
   // Export Form Data as CSV
   const handleExportFormDossier = () => {
+    if (!isAdmin) {
+      showBanner('Admin login required: Exporting ISV registration dossiers is restricted to verified Admin sessions.');
+      addAuditLog('ACCESS_DENIED_ISV_EXPORT', 'Blocked non-admin ISV dossier export attempt.', 'warn');
+      return;
+    }
     const csvContent = redactPiiInText([
       `# ${SANDBOX_SIMULATION_BADGE}`,
       `# ${SANDBOX_DRAFT_DISCLAIMER}`,
@@ -416,14 +423,16 @@ Authorized Key Custodian:
             <span>{copiedKey === 'cover_letter' ? 'Copied Letter' : 'Copy Application'}</span>
           </button>
 
-          <button
-            onClick={handleExportFormDossier}
-            className="px-3.5 py-2 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs font-bold border border-white/15 transition flex items-center gap-1.5 cursor-pointer shadow-md"
-            id="download-form-dossier-btn"
-          >
-            <Download className="w-3.5 h-3.5 text-cyan-400" />
-            <span>Export Dossier (CSV)</span>
-          </button>
+          {isAdmin && (
+            <button
+              onClick={handleExportFormDossier}
+              className="px-3.5 py-2 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs font-bold border border-white/15 transition flex items-center gap-1.5 cursor-pointer shadow-md"
+              id="download-form-dossier-btn"
+            >
+              <Download className="w-3.5 h-3.5 text-cyan-400" />
+              <span>Export Dossier (CSV)</span>
+            </button>
+          )}
 
           <button
             type="button"

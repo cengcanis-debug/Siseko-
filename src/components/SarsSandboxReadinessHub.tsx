@@ -97,6 +97,7 @@ interface SarsSandboxReadinessHubProps {
   addAuditLog: (action: string, details: string, severity?: 'info' | 'warn' | 'crit') => void;
   showBanner: (msg: string) => void;
   currentUserRole: RoleType;
+  isAdmin?: boolean;
 }
 
 interface TestCase {
@@ -115,13 +116,15 @@ export const SarsSandboxReadinessHub: React.FC<SarsSandboxReadinessHubProps> = (
   formatZAR,
   addAuditLog,
   showBanner,
-  currentUserRole
+  currentUserRole,
+  isAdmin = false
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<'registration_forms' | 'sandbox_stages_certs' | 'connect_direct_probe' | 'email_application' | 'testing_suite' | 'sbd_csd_validator' | 'cidb_jv_math' | 'tax_pin_gateway' | 'payload_inspector'>('registration_forms');
   const [copiedSection, setCopiedSection] = useState<string | null>(null);
   const [isRunningTests, setIsRunningTests] = useState<boolean>(false);
   const [testFilter, setTestFilter] = useState<string>('all');
   const [showFullDetails, setShowFullDetails] = useState<boolean>(false);
+  const [showTaxPin, setShowTaxPin] = useState<boolean>(false);
   const [auditPaywallAccepted, setAuditPaywallAccepted] = useState<boolean>(false);
   const [auditReason, setAuditReason] = useState<string>('');
   const isSandbox = isSandboxEnvironment();
@@ -799,6 +802,7 @@ ${annexureCText}`;
         <SarsRegistrationFormsManager
           profile={profile}
           currentUserRole={currentUserRole}
+          isAdmin={isAdmin}
           showBanner={showBanner}
           addAuditLog={addAuditLog}
         />
@@ -808,6 +812,7 @@ ${annexureCText}`;
       {activeSubTab === 'sandbox_stages_certs' && (
         <SandboxStageAndCertificatesPanel
           currentUserRole={currentUserRole}
+          isAdmin={isAdmin}
           addAuditLog={addAuditLog}
           showBanner={showBanner}
           onNavigateToTab={(tab) => setActiveSubTab(tab as any)}
@@ -1199,11 +1204,28 @@ ${annexureCText}`;
                 </div>
 
                 <div>
-                  <label className="text-[10px] text-white/50 block mb-1">SARS Tax Compliance PIN</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-[10px] text-white/50">SARS Tax Compliance PIN (Masked Default)</label>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => setShowTaxPin((p) => !p)}
+                        className="text-[10px] font-mono text-cyan-300 hover:text-cyan-200 flex items-center gap-1 cursor-pointer"
+                      >
+                        {showTaxPin ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                        <span>{showTaxPin ? 'Hide PIN' : 'Reveal PIN'}</span>
+                      </button>
+                    )}
+                  </div>
                   <input
-                    type="text"
-                    value={taxPinRequest.taxPin}
-                    onChange={(e) => setTaxPinRequest({ ...taxPinRequest, taxPin: e.target.value })}
+                    type={isAdmin && showTaxPin ? 'text' : 'password'}
+                    readOnly={!isAdmin}
+                    value={isAdmin && showTaxPin ? taxPinRequest.taxPin : '••••••••••'}
+                    onChange={(e) => {
+                      if (isAdmin && showTaxPin) {
+                        setTaxPinRequest({ ...taxPinRequest, taxPin: e.target.value });
+                      }
+                    }}
                     className="w-full bg-slate-950 border border-emerald-500/40 rounded-lg px-2.5 py-1.5 font-mono text-emerald-300 font-bold"
                   />
                 </div>

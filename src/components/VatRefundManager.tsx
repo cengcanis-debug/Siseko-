@@ -48,6 +48,7 @@ import { maskVatNumber, maskCipcNumber, maskSarsTaxNumber, maskBank, maskName, r
 interface VatRefundManagerProps {
   profile: UserTaxProfile;
   currentUserRole: RoleType;
+  isAdmin?: boolean;
   netVatPosition?: number; // From active VAT201 (negative = refund)
   activeTaxPeriod?: string;
   vatRegistrationNumber?: string;
@@ -59,6 +60,7 @@ interface VatRefundManagerProps {
 export const VatRefundManager: React.FC<VatRefundManagerProps> = ({
   profile,
   currentUserRole,
+  isAdmin = false,
   netVatPosition = -88400, // Default to a simulated refund if not set
   activeTaxPeriod = '2026/02 - Category B (Bimonthly: Jan-Feb)',
   vatRegistrationNumber = profile.vatNumber || 'VAT-TOK-4910',
@@ -294,6 +296,10 @@ export const VatRefundManager: React.FC<VatRefundManagerProps> = ({
 
   // 1-Click Document Downloader: SARS Formal Section 44/45 Release Demand Letter (Draft)
   const handleDownloadDemandLetter = () => {
+    if (!isAdmin) {
+      showBanner?.('Admin login required to export refund demand letters.');
+      return;
+    }
     const ref = generateSubmissionRef('SIM-VAT-DEMAND');
     const content = [
       ...(isSandbox ? [SANDBOX_SIMULATION_BADGE, SANDBOX_DRAFT_DISCLAIMER, ''] : []),
@@ -348,6 +354,10 @@ export const VatRefundManager: React.FC<VatRefundManagerProps> = ({
 
   // 1-Click Download of Top Invoices Substantiation Schedule (CSV)
   const handleDownloadInvoicesSchedule = () => {
+    if (!isAdmin) {
+      showBanner?.('Admin login required to export invoices audit CSV.');
+      return;
+    }
     const ref = generateSubmissionRef('SIM-VAT-AUDIT-SCHED');
     const headers = [
       ...(isSandbox ? [`# ${SANDBOX_SIMULATION_BADGE}`, `# ${SANDBOX_DRAFT_DISCLAIMER}`] : []),
@@ -444,23 +454,27 @@ export const VatRefundManager: React.FC<VatRefundManagerProps> = ({
             </button>
           )}
 
-          <button
-            onClick={handleDownloadDemandLetter}
-            className="px-3.5 py-2 bg-teal-500/20 hover:bg-teal-500/30 text-teal-300 border border-teal-500/40 font-bold rounded-xl text-xs transition-all flex items-center gap-1.5 cursor-pointer shadow-md"
-            id="download-demand-letter-btn"
-          >
-            <FileText className="w-3.5 h-3.5" />
-            <span>Demand Letter (Sec 44/45)</span>
-          </button>
+          {isAdmin && (
+            <>
+              <button
+                onClick={handleDownloadDemandLetter}
+                className="px-3.5 py-2 bg-teal-500/20 hover:bg-teal-500/30 text-teal-300 border border-teal-500/40 font-bold rounded-xl text-xs transition-all flex items-center gap-1.5 cursor-pointer shadow-md"
+                id="download-demand-letter-btn"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>Demand Letter (Sec 44/45)</span>
+              </button>
 
-          <button
-            onClick={handleDownloadInvoicesSchedule}
-            className="px-3.5 py-2 bg-gradient-to-r from-teal-500 to-emerald-500 hover:from-teal-400 hover:to-emerald-400 text-slate-950 font-extrabold rounded-xl text-xs transition-all flex items-center gap-1.5 shadow-lg shadow-teal-500/20 cursor-pointer"
-            id="download-invoices-sched-btn"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Export Invoices Audit CSV</span>
-          </button>
+              <button
+                onClick={handleDownloadInvoicesSchedule}
+                className="px-3.5 py-2 bg-gradient-to-r from-teal-500 to-emerald-500 hover:from-teal-400 hover:to-emerald-400 text-slate-950 font-extrabold rounded-xl text-xs transition-all flex items-center gap-1.5 shadow-lg shadow-teal-500/20 cursor-pointer"
+                id="download-invoices-sched-btn"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Export Invoices Audit CSV</span>
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -876,13 +890,15 @@ export const VatRefundManager: React.FC<VatRefundManagerProps> = ({
                           Confirm Payout
                         </button>
                       )}
-                      <button
-                        onClick={handleDownloadDemandLetter}
-                        title="Download Dossier"
-                        className="p-1 bg-white/10 hover:bg-white/20 text-white rounded-lg text-[10px] cursor-pointer"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                      </button>
+                      {isAdmin && (
+                        <button
+                          onClick={handleDownloadDemandLetter}
+                          title="Download Dossier"
+                          className="p-1 bg-white/10 hover:bg-white/20 text-white rounded-lg text-[10px] cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>

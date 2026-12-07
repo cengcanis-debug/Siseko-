@@ -30,6 +30,7 @@ interface TaxVisualsProps {
   invoices: InvoiceRecord[];
   profile: UserTaxProfile;
   snapshot: TaxCycleSnapshot;
+  isAdmin?: boolean;
 }
 
 const COLORS = ['#10b981', '#3b82f6', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6', '#f43f5e'];
@@ -284,7 +285,7 @@ function CustomDonutChart({ data, colors }: CustomDonutChartProps) {
   );
 }
 
-export default function TaxVisuals({ transactions, invoices, profile, snapshot }: TaxVisualsProps) {
+export default function TaxVisuals({ transactions, invoices, profile, snapshot, isAdmin = false }: TaxVisualsProps) {
   
   // 1. DYNAMIC CATEGORY-WISE SPENDING CALCULATION
   const categoryData = useMemo(() => {
@@ -398,6 +399,7 @@ export default function TaxVisuals({ transactions, invoices, profile, snapshot }
   const [showPdfReport, setShowPdfReport] = useState<boolean>(false);
 
   const handleDownloadStatementSummary = () => {
+    if (!isAdmin) return;
     const isSandbox = isSandboxEnvironment();
     const timestamp = new Date().toISOString();
     const submissionRef = generateSubmissionRef('SARS-STATEMENT');
@@ -462,15 +464,17 @@ export default function TaxVisuals({ transactions, invoices, profile, snapshot }
             <span className="text-[10px] font-mono text-emerald-300 uppercase font-bold tracking-wider">Secure Native Engine</span>
           </div>
 
-          <button
-            onClick={() => setShowPdfReport(true)}
-            className="px-3.5 py-1.5 bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-md"
-            id="view-full-tax-pdf-report-btn"
-            title="Open printable/exportable full tax statement and visual report"
-          >
-            <FileText className="w-3.5 h-3.5" />
-            <span>Generate Full Tax Report (PDF)</span>
-          </button>
+          {isAdmin && (
+            <button
+              onClick={() => setShowPdfReport(true)}
+              className="px-3.5 py-1.5 bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-md"
+              id="view-full-tax-pdf-report-btn"
+              title="Open printable/exportable full tax statement and visual report"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>Generate Full Tax Report (PDF)</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -631,7 +635,7 @@ export default function TaxVisuals({ transactions, invoices, profile, snapshot }
       </div>
 
       {/* FULL TAX STATEMENT & VISUAL REPORT MODAL */}
-      {showPdfReport && (
+      {showPdfReport && isAdmin && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-md animate-fadeIn" id="tax-pdf-report-modal">
           <div className="bg-[#090f1d] border border-cyan-500/30 rounded-3xl w-full max-w-5xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
             
