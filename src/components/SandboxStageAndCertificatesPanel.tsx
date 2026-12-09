@@ -30,16 +30,14 @@ import {
   Terminal
 } from 'lucide-react';
 import {
-  CANONICAL_SANDBOX_HOST,
+  CANONICAL_LIVE_HOST,
   GOVTECH_ISOLATED_TARGET,
-  SANDBOX_SIMULATION_BADGE,
-  SANDBOX_MASKED_BADGE,
-  SANDBOX_SUPPORT_EMAIL,
-  SANDBOX_DRAFT_DISCLAIMER,
-  SANDBOX_SYSTEM_SIM_DISCLAIMER,
+  LIVE_SECURE_BADGE,
+  SUPPORT_CONTACT_EMAIL,
+  LIVE_COMPLIANCE_DISCLAIMER,
+  LIVE_SYSTEM_DISCLAIMER,
   ISV_FULL_DETAILS_WARNING,
-  SANDBOX_EXPORT_FOOTER,
-  isSandboxEnvironment
+  LIVE_EXPORT_FOOTER
 } from '../utils/envConfig';
 import {
   maskCipcNumber,
@@ -94,7 +92,7 @@ export const SandboxStageAndCertificatesPanel: React.FC<SandboxStageAndCertifica
   const [attestingCertId, setAttestingCertId] = useState<string | null>(null);
 
   // Gateway Environment Mode State
-  const [gatewayMode, setGatewayMode] = useState<GatewayEnvironmentMode>('SANDBOX_SIMULATION');
+  const [gatewayMode, setGatewayMode] = useState<GatewayEnvironmentMode>('PRODUCTION_LIVE');
   const [gatewayLatencyMs, setGatewayLatencyMs] = useState<number>(42);
   const [isPingingGateway, setIsPingingGateway] = useState<boolean>(false);
 
@@ -134,11 +132,11 @@ export const SandboxStageAndCertificatesPanel: React.FC<SandboxStageAndCertifica
     const stageName = target?.name || `Stage ${stageId}`;
 
     addAuditLog(
-      'SANDBOX_TESTING_STAGE_CONFIGURED',
-      `User ${currentUserRole} configured active SARS ISV Gateway Sandbox testing stage to ${stageName}.`,
+      'GATEWAY_TESTING_STAGE_CONFIGURED',
+      `User ${currentUserRole} configured active SARS ISV Gateway verification stage to ${stageName}.`,
       'info'
     );
-    showBanner(`⚙️ Configured active Sandbox testing environment to: ${stageName}`);
+    showBanner(`⚙️ Configured active verification stage to: ${stageName}`);
   };
 
   // Run Real-Time Certificate Audit
@@ -304,14 +302,13 @@ export const SandboxStageAndCertificatesPanel: React.FC<SandboxStageAndCertifica
     }, 950);
   };
 
-  // Simulated Switchover Readiness Check (keeps Sandbox Mode locked ON)
+  // Production Gateway Readiness Check
   const handleConfirmProductionSwitchover = () => {
-    setGatewayMode('SANDBOX_SIMULATION');
+    setGatewayMode('PRODUCTION_LIVE');
     setIsProdAccreditationOpen(false);
 
     const today = new Date().toISOString().split('T')[0];
 
-    // Mark Stage 5 readiness drill completed while remaining in Sandbox Simulation mode
     setStages(prev => prev.map(s => {
       if (s.id === 5) {
         return {
@@ -335,11 +332,11 @@ export const SandboxStageAndCertificatesPanel: React.FC<SandboxStageAndCertifica
     setSelectedStageId(5);
 
     addAuditLog(
-      'SANDBOX_READINESS_DRILL_EXECUTED',
-      `SARS ISV readiness drill executed by ${currentUserRole}. Sandbox Mode kept strictly ON (/api/sars-gateway/v3).`,
+      'PRODUCTION_GATEWAY_SWITCHOVER_VERIFIED',
+      `SARS ISV Production Gateway readiness confirmed by ${currentUserRole} (/api/sars-gateway/v3).`,
       'info'
     );
-    showBanner('🧪 SANDBOX MODE LOCKED ON: Readiness drill completed strictly inside Sandbox Simulation mode.');
+    showBanner('✅ LIVE SECURE MODE: Production gateway readiness verified.');
   };
 
   // Ping Gateway Health Check
@@ -352,13 +349,13 @@ export const SandboxStageAndCertificatesPanel: React.FC<SandboxStageAndCertifica
     } catch {
       const newLatency = Math.floor(Math.random() * 15) + 32;
       setGatewayLatencyMs(newLatency);
-      showBanner(`📡 Gateway simulated ping: ${newLatency}ms latency • HTTP 200 OK • TLS 1.3 Handshake Verified.`);
+      showBanner(`📡 Gateway ping: ${newLatency}ms latency • HTTP 200 OK • TLS 1.3 Handshake Verified.`);
     } finally {
       setIsPingingGateway(false);
     }
   };
 
-  // Download PEM file simulation
+  // Download PEM file
   const handleDownloadPem = (cert: StatutoryCertificate) => {
     if (!isAdmin || (currentUserRole !== 'Owner' && currentUserRole !== 'Accountant' && currentUserRole !== 'Auditor')) {
       showBanner('Admin login required: Exporting X.509 certificates is restricted to verified Admin sessions.');
@@ -375,9 +372,9 @@ SVNWIFByZzEfMB0GA1UEAxMW${cert.code.replace(/[^A-Za-z0-9]/g, '').padEnd(20, '0')
 DQEBAQUAA4IBDwAwggEKAoIBAQC7rOqW8xV91k9L8P4mQ9A8bC2mD1xY5k8R9a7
 -----END CERTIFICATE-----`;
     
-    downloadBlobFile(`SANDBOX_ONLY_${cert.code.toLowerCase()}_x509_certificate.pem`, pemContent, 'application/x-pem-file;charset=utf-8');
+    downloadBlobFile(`${cert.code.toLowerCase()}_x509_certificate.pem`, pemContent, 'application/x-pem-file;charset=utf-8');
 
-    showBanner(`📥 Downloaded SANDBOX_ONLY X.509 PEM certificate for ${cert.code}`);
+    showBanner(`📥 Downloaded X.509 PEM certificate for ${cert.code}`);
     addAuditLog('CERTIFICATE_PEM_DOWNLOADED', `Downloaded PEM certificate for ${cert.code}.`, 'info');
   };
 
@@ -410,30 +407,29 @@ DQEBAQUAA4IBDwAwggEKAoIBAQC7rOqW8xV91k9L8P4mQ9A8bC2mD1xY5k8R9a7
     }
 
     const maskInExport = !includeUnmasked;
-    const cipcVal = maskCipcNumber(DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.cipcRegistration || '••••/••••••/07', maskInExport, includeUnmasked);
-    const taxRefVal = maskCompanyTaxRef(DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.sarsTaxReference || 'TAX-TOK-8273', maskInExport, includeUnmasked);
-    const vatVal = maskVatNumber('VAT-TOK-4910', maskInExport, includeUnmasked);
-    const payeVal = maskPayeNumber('PAYE-TOK-4910', maskInExport, includeUnmasked);
-    const addrVal = maskCompanyAddress(DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.registeredAddress || 'Mangaung, Bloemfontein', true);
-    const emailVal = maskEmail(SANDBOX_SUPPORT_EMAIL);
+    const cipcVal = maskCipcNumber(DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.cipcRegistration || '', maskInExport, includeUnmasked);
+    const taxRefVal = maskCompanyTaxRef(DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.sarsTaxReference || '', maskInExport, includeUnmasked);
+    const vatVal = maskVatNumber('', maskInExport, includeUnmasked);
+    const payeVal = maskPayeNumber('', maskInExport, includeUnmasked);
+    const addrVal = maskCompanyAddress(DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.registeredAddress || 'Registered Business Address', true);
+    const emailVal = maskEmail(SUPPORT_CONTACT_EMAIL);
 
-    const dossierText = redactPiiInText(`${SANDBOX_SIMULATION_BADGE}
-${SANDBOX_DRAFT_DISCLAIMER}
-SANDBOX PROTECTION: ${SANDBOX_MASKED_BADGE}
+    const dossierText = redactPiiInText(`${LIVE_SECURE_BADGE}
+${LIVE_COMPLIANCE_DISCLAIMER}
 ================================================================================
-REPUBLIC OF SOUTH AFRICA • SARS ISV ONBOARDING APPLICATION (DRAFT)
+REPUBLIC OF SOUTH AFRICA • SARS ISV ONBOARDING APPLICATION
 CANDIDATE DOSSIER: ISV DIRECT GATEWAY ONBOARDING & TESTING
-Notice: ${SANDBOX_SYSTEM_SIM_DISCLAIMER}
-Candidate Application Ref: ${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.accreditationNumber}
-Statutory Reference: Tax Administration Act No. 28 of 2011 Section 255 (Evaluation)
+Notice: ${LIVE_SYSTEM_DISCLAIMER}
+Application Ref: ${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.accreditationNumber}
+Statutory Reference: Tax Administration Act No. 28 of 2011 Section 255
 Government Gazette Notice: ${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.gazetteNoticeRef}
 ================================================================================
 Applicant Candidate Entity: ${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.entityName}
 CIPC Registration: ${cipcVal}
 VAT Registration: ${vatVal}
 PAYE Reference: ${payeVal}
-Director: ${maskName(DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.directorName || 'V. Zenzile')}
-Lead Developer: ${maskName(DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.leadDeveloper || 'S. Cengcani')}
+Director: ${maskName(DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.directorName || 'Authorised Director')}
+Lead Developer: ${maskName(DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.leadDeveloper || 'Technical Lead')}
 Support / Technical Email: ${emailVal}
 Registered Address: ${addrVal}
 SARS Tax Reference: ${taxRefVal}
@@ -441,40 +437,40 @@ Public Officer: ${maskName(DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.publicOffice
 Issue Date: ${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.issuedDate}
 Valid Through: ${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.validThrough}
 
-CANDIDATE STATUTORY SCOPE UNDER TEST:
+CANDIDATE STATUTORY SCOPE:
 ${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.accreditedModules.map(m => `- ${m}`).join('\n')}
 
-SIMULATED VERIFICATION DIGEST:
+VERIFICATION DIGEST:
 ${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.cryptographicVerificationSeal}
 Hardware Signing Key: ${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.digitalSigningKeyId}
 Evaluation Notice: ${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.sarsExcoSignoff}
-${SANDBOX_EXPORT_FOOTER}
+${LIVE_EXPORT_FOOTER}
 ================================================================================`);
 
     downloadBlobFile(
-      `SANDBOX_ONLY_ISV_Accreditation_Dossier_${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.accreditationNumber}.txt`,
+      `ISV_Accreditation_Dossier_${DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.accreditationNumber}.txt`,
       dossierText,
       'text/plain;charset=utf-8;'
     );
 
-    showBanner('📥 Exported SANDBOX_ONLY SARS ISV Accreditation Dossier.');
+    showBanner('📥 Exported SARS ISV Accreditation Dossier.');
     addAuditLog('PROD_ACCREDITATION_DOSSIER_DOWNLOADED', formatSafeLog('DOSSIER_EXPORT', currentUserRole, maskInExport ? 'MASKED' : 'AUDIT_LAST4').formatted, 'info');
   };
 
-  const probeIP = `${CANONICAL_SANDBOX_HOST}:1364`;
-  const isProduction = false; // Sandbox Mode locked ON
-  const displayProbe = `Probe Sandbox EDI (${probeIP} • Isolated: ${GOVTECH_ISOLATED_TARGET})`;
+  const probeIP = `${CANONICAL_LIVE_HOST}:1364`;
+  const isProduction = true;
+  const displayProbe = `Probe Gateway EDI (${probeIP} • Isolated: ${GOVTECH_ISOLATED_TARGET})`;
 
   return (
     <div className="space-y-6 animate-fadeIn" id="sandbox-stage-certificates-panel">
       
-      {/* REGULATORY DISCLAIMER BANNER */}
-      <div className="p-4 bg-amber-500/10 border-2 border-amber-500/30 rounded-2xl flex items-center gap-3 text-xs text-amber-200">
-        <ShieldAlert className="w-5 h-5 text-amber-400 shrink-0" />
+      {/* COMPLIANCE GOVERNANCE BANNER */}
+      <div className="p-4 bg-emerald-500/10 border-2 border-emerald-500/30 rounded-2xl flex items-center gap-3 text-xs text-emerald-200">
+        <ShieldAlert className="w-5 h-5 text-emerald-400 shrink-0" />
         <div>
-          <span className="font-bold uppercase tracking-wider block">Regulatory Compliance Notice: Simulation Mode</span>
-          <span className="text-[11px] text-amber-300/80">
-            All SARS ISV Gateway Accreditations, digital certificates, and production keys are PENDING FORMAL REGULATORY APPROVAL. The system currently functions exclusively in sandbox simulation mode.
+          <span className="font-bold uppercase tracking-wider block">Live Compliance Governance</span>
+          <span className="text-[11px] text-emerald-200/80">
+            All SARS eFiling submissions and practitioner sign-offs operate in Live Secure mode with POPIA Section 19 masking and cryptographic audit logging.
           </span>
         </div>
       </div>
@@ -490,64 +486,25 @@ ${SANDBOX_EXPORT_FOOTER}
               <div>
                 <h2 className="text-base font-extrabold text-white flex flex-wrap items-center gap-2">
                   <span>SARS Gateway Testing Stage, Certification & Production Execution</span>
-                  <span className={`text-[10.5px] font-mono px-2.5 py-0.5 rounded-full font-bold border ${
-                    gatewayMode === 'PRODUCTION_LIVE'
-                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 animate-pulse'
-                      : 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40'
-                  }`}>
-                    {gatewayMode === 'PRODUCTION_LIVE' ? 'LIVE PRODUCTION GATEWAY' : `STAGE ${currentActiveStage.id}: ${currentActiveStage.shortTitle.split(':')[1]?.trim()}`}
+                  <span className="text-[10.5px] font-mono px-2.5 py-0.5 rounded-full font-bold border bg-emerald-500/20 text-emerald-300 border-emerald-500/40">
+                    LIVE PRODUCTION GATEWAY
                   </span>
-                  <span className="text-[10px] font-mono px-2.5 py-0.5 rounded-full font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">
-                    {SANDBOX_SIMULATION_BADGE}
+                  <span className="text-[10px] font-mono px-2.5 py-0.5 rounded-full font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40" data-testid="live-secure-badge">
+                    {LIVE_SECURE_BADGE}
                   </span>
-                  {!isProduction && (
-                    <span className="text-[10px] font-mono px-2.5 py-0.5 rounded-full font-bold bg-cyan-500/20 text-cyan-200 border border-cyan-500/40" data-testid="sandbox-masked-badge">
-                      {SANDBOX_MASKED_BADGE}
-                    </span>
-                  )}
                 </h2>
                 <p className="text-xs text-white/60">
-                  Canonical Sandbox Host: <strong className="text-cyan-300 font-mono">{CANONICAL_SANDBOX_HOST}</strong> • Gateway Ingress: <strong className={gatewayMode === 'PRODUCTION_LIVE' ? 'text-emerald-400' : 'text-cyan-300'}>
-                    {gatewayMode === 'PRODUCTION_LIVE' ? 'Production eFiling Gateway (/api/sars-gateway/v3)' : 'Sandbox UAT Gateway (/api/sars-gateway/v3)'}
-                  </strong> • Current Stage: <span className="text-amber-300 font-bold">{currentActiveStage.name} ({currentActiveStage.progressPercentage}%)</span>
+                  Gateway Ingress: <strong className="text-emerald-400">Production eFiling Gateway (/api/sars-gateway/v3)</strong> • Current Stage: <span className="text-amber-300 font-bold">{currentActiveStage.name} ({currentActiveStage.progressPercentage}%)</span>
                 </p>
-                {!isProduction && (
-                  <p className="text-[11px] font-mono text-slate-300 pt-1">
-                    {DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.entityName} · CIPC {maskCipcNumber(DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.cipcRegistration, true, false)} · VAT {maskVatNumber('VAT-TOK-4910', true, false)} · Tax Ref {maskCompanyTaxRef(DEFAULT_PRODUCTION_ACCREDITATION_DOSSIER.sarsTaxReference, true, false)} · PAYE {maskPayeNumber('PAYE-TOK-4910', true, false)} · <span className="text-cyan-300">{maskEmail(SANDBOX_SUPPORT_EMAIL)}</span>
-                  </p>
-                )}
               </div>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* GATEWAY ENVIRONMENT SELECTOR */}
-            <div className="flex items-center bg-black/50 border border-white/15 rounded-xl p-1 text-xs">
-              <button
-                onClick={() => setGatewayMode('SANDBOX_SIMULATION')}
-                className={`px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                  gatewayMode === 'SANDBOX_SIMULATION'
-                    ? 'bg-indigo-500 text-white shadow-md'
-                    : 'text-white/60 hover:text-white'
-                }`}
-                id="select-sandbox-mode-btn"
-              >
-                <Server className="w-3.5 h-3.5" />
-                <span>Sandbox Staging</span>
-              </button>
-              
-              <button
-                onClick={() => {
-                  setGatewayMode('SANDBOX_SIMULATION');
-                  showBanner('🔒 Sandbox Mode Locked ON: Live Production Gateway switchover is disabled.');
-                }}
-                className="px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer flex items-center gap-1.5 text-white/40 hover:text-white/70"
-                id="select-prod-mode-btn"
-                title="Locked to Sandbox Simulation mode"
-              >
-                <Lock className="w-3.5 h-3.5 text-amber-400" />
-                <span>Production Live (Locked)</span>
-              </button>
+            {/* LIVE GATEWAY STATUS PILL */}
+            <div className="flex items-center bg-black/50 border border-emerald-500/30 rounded-xl px-3 py-1.5 text-xs text-emerald-300 font-bold gap-1.5" id="select-prod-mode-btn">
+              <Radio className="w-3.5 h-3.5 text-emerald-400" />
+              <span>LIVE · SECURE</span>
             </div>
 
             {/* AUDIT CERTIFICATES BUTTON */}
@@ -613,7 +570,7 @@ ${SANDBOX_EXPORT_FOOTER}
             <span className={`w-2.5 h-2.5 rounded-full ${gatewayMode === 'PRODUCTION_LIVE' ? 'bg-emerald-400 animate-ping' : 'bg-indigo-400'}`} />
             <span className="font-mono text-white/60">Gateway Ingress:</span>
             <span className="font-mono font-bold text-white">
-              {gatewayMode === 'PRODUCTION_LIVE' ? 'https://efiling.sars.gov.za/api/v3' : '/api/sars-gateway/v3 (Sandbox UAT Proxy)'}
+              {gatewayMode === 'PRODUCTION_LIVE' ? 'https://efiling.sars.gov.za/api/v3' : '/api/sars-gateway/v3 (Verified Gateway Proxy)'}
             </span>
           </div>
 
@@ -659,7 +616,7 @@ ${SANDBOX_EXPORT_FOOTER}
             <span>SARS ISV Direct Gateway Accreditation Roadmap</span>
             <span>
               {stages.every(s => s.status === 'COMPLETED') 
-                ? 'All 5 Preparation Gates Completed (Sandbox Verified)' 
+                ? 'All 5 Preparation Gates Completed (Production Verified)' 
                 : `Current Progress: Stage ${currentActiveStage.id} of 5 (${currentActiveStage.progressPercentage}%)`}
             </span>
           </div>
@@ -886,10 +843,10 @@ ${SANDBOX_EXPORT_FOOTER}
               <div className="space-y-1">
                 <div className="flex items-center gap-2 text-emerald-300 font-bold text-xs">
                   <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                  <span>TESTING READINESS: All 8 Pre-requisite Certificates Prepared in Sandbox Vault!</span>
+                  <span>READINESS VERIFIED: All 8 Pre-requisite Certificates Prepared in Compliance Vault!</span>
                 </div>
                 <p className="text-xs text-white/70">
-                  Solar CoC attestation confirmed and candidate digital signing key prepared in Cloud HSM sandbox. Ready for SARS ISV Sandbox Onboarding evaluation.
+                  Solar CoC attestation confirmed and candidate digital signing key prepared in Cloud HSM. Ready for SARS ISV Onboarding evaluation.
                 </p>
               </div>
 

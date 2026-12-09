@@ -153,7 +153,7 @@ export const SarsIt3dIngestionModal: React.FC<SarsIt3dIngestionModalProps> = ({
     } else if (type === 'compactSandbox') {
       handlePayloadChange(SAMPLE_COMPACT_SANDBOX_IT3D_PAYLOAD);
       setFilenameText('IT3d.PBO-TOK-3456.20260516.120000.txt');
-      showBanner(`🛡️ Loaded Compact BRSv4.0 SANDBOX stream (H|IT3D + POPIA Masked DEI + T|00000002|00000001|${String(500000).padStart(10, '0')}).`);
+      showBanner(`🛡️ Loaded Compact BRSv4.0 stream (H|IT3D + POPIA Masked DEI + T|00000002|00000001|${String(500000).padStart(10, '0')}).`);
     } else if (type === 'dr1Alias') {
       handlePayloadChange(SAMPLE_DR1_EXTENDED_IT3D_PAYLOAD);
       setFilenameText('IT3d.PBO-TOK-3456.20260516.120000.txt');
@@ -166,8 +166,7 @@ export const SarsIt3dIngestionModal: React.FC<SarsIt3dIngestionModalProps> = ({
   };
 
   const handleDownloadFlatFile = () => {
-    const rawName = filenameText.trim() || SAMPLE_IT3D_FILENAME;
-    const targetFilename = rawName.startsWith('SANDBOX_ONLY_') ? rawName : `SANDBOX_ONLY_${rawName}`;
+    const targetFilename = (filenameText || '').trim() || `IT3d_Export_${new Date().toISOString().slice(0, 10)}.txt`;
     downloadBlobFile(targetFilename, redactPiiInText(payloadText), 'text/plain;charset=utf-8;');
     const safeLog = formatSafeLog('SARS_IT3D_FILE_EXPORTED', targetFilename, targetFilename);
     addAuditLog(
@@ -263,15 +262,15 @@ export const SarsIt3dIngestionModal: React.FC<SarsIt3dIngestionModalProps> = ({
       const maskedTaxRef = maskSarsTaxNumber(parsed.donor?.taxNumber, false);
 
       onIngestDonation({
-        pboName: parsed.reportingEntity?.pboName || 'Ilitha Foundation',
-        pboNumber: parsed.reportingEntity?.pboNumber || 'PBO-TOK-3456',
+        pboName: parsed.reportingEntity?.pboName || 'Registered PBO',
+        pboNumber: parsed.reportingEntity?.pboNumber || 'PBO-PENDING',
         certificateNumber: parsed.receipt?.certificateReference || '18A-2026-001',
-        date: parsed.receipt?.donationDate || '2026-04-15',
-        amount: parsed.receipt?.amount || 5000,
+        date: parsed.receipt?.donationDate || new Date().toISOString().split('T')[0],
+        amount: parsed.receipt?.amount || 0,
         donorName: maskedDonorName,
         donorId: maskedDonorId,
         donorTaxRef: maskedTaxRef,
-        submittingEntity: parsed.submittingEntity?.entityName || 'Ilitha Fintech Pty Ltd'
+        submittingEntity: parsed.submittingEntity?.entityName || 'Submitting Entity'
       });
 
       const safeLog = formatSafeLog('SARS_IT3D_FLAT_FILE_INGESTED', maskedDonorId, `${maskedDonorName} | ${maskedDonorId}`);

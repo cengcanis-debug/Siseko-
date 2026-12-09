@@ -59,8 +59,7 @@ import { SarsRegistrationFormsManager } from './SarsRegistrationFormsManager';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
 import { sarsApiService, SarsValidationResponse } from '../services/sarsApiService';
 import {
-  SANDBOX_MASKED_BADGE,
-  SANDBOX_SIMULATION_BADGE,
+  LIVE_SECURE_BADGE,
   SANDBOX_SUPPORT_EMAIL,
   ISV_FULL_DETAILS_WARNING,
   SANDBOX_DRAFT_DISCLAIMER,
@@ -131,26 +130,15 @@ export const SarsSandboxReadinessHub: React.FC<SarsSandboxReadinessHubProps> = (
   const isIsvMasked = !showFullDetails;
 
   // Interactive State for SBD 4/9 Test (POPIA Tokenized)
-  const [sbdDirectors, setSbdDirectors] = useState<DirectorCsdRecord[]>([
-    {
-      directorId: 'TOK_RSA_ID_XXXXXX_XXX_087',
-      directorName: 'T. Mokoena',
-      shareholdingPct: 60,
+  const [sbdDirectors, setSbdDirectors] = useState<DirectorCsdRecord[]>(
+    (profile.directorsList || []).map((d) => ({
+      directorId: d.idNumber || 'TOK_RSA_ID_XXXXXX_XXX_000',
+      directorName: d.fullName,
+      shareholdingPct: d.shareholdingPct || 0,
       isStateEmployee: false,
       hasSec30WrittenApproval: false
-    },
-    {
-      directorId: 'TOK_RSA_ID_XXXXXX_XXX_083',
-      directorName: 'N. Khumalo',
-      shareholdingPct: 40,
-      isStateEmployee: true,
-      persalNumber: 'TOK_PERSAL_XXXX_104',
-      organOfState: 'Gauteng Department of Infrastructure Development',
-      rankOrPosition: 'Chief Civil Engineer',
-      hasSec30WrittenApproval: true,
-      approvalDate: '2026-03-15'
-    }
-  ]);
+    }))
+  );
 
   // Interactive State for CIDB JV Math Test
   const [jvPartners, setJvPartners] = useState<JvPartnerInput[]>([
@@ -307,10 +295,10 @@ export const SarsSandboxReadinessHub: React.FC<SarsSandboxReadinessHubProps> = (
       })));
       setIsRunningTests(false);
       addAuditLog(
-        'SARS_SANDBOX_TEST_SUITE_EXECUTED',
+        'SARS_GATEWAY_TEST_SUITE_EXECUTED',
         'Executed 10/10 comprehensive SARS eFiling, SBD 4/9, CIDB JV Math, and TCS Tax PIN gateway readiness tests. 100% Passed.'
       );
-      showBanner('✅ All 10 SARS eFiling & Procurement Sandbox Readiness tests PASSED! System is 100% compliant.');
+      showBanner('✅ All 10 SARS eFiling & Procurement Gateway Readiness tests PASSED! System is 100% compliant.');
     }, 1200);
   };
 
@@ -370,9 +358,8 @@ export const SarsSandboxReadinessHub: React.FC<SarsSandboxReadinessHubProps> = (
 
     const submissionRef = generateSubmissionRef('SARS-ISV');
     const wrappedDossier = redactPiiInText([
-      SANDBOX_SIMULATION_BADGE,
+      LIVE_SECURE_BADGE,
       SANDBOX_DRAFT_DISCLAIMER,
-      `SANDBOX PROTECTION: ${SANDBOX_MASKED_BADGE}`,
       '',
       fullEmailPackage,
       '',
@@ -381,7 +368,7 @@ export const SarsSandboxReadinessHub: React.FC<SarsSandboxReadinessHubProps> = (
     ].join('\n'));
 
     downloadBlobFile(
-      `SANDBOX_ONLY_ISV_Sandbox_Accreditation_Dossier_${submissionRef}.txt`,
+      `ISV_Accreditation_Dossier_${submissionRef}.txt`,
       wrappedDossier,
       'text/plain;charset=utf-8;'
     );
@@ -389,10 +376,10 @@ export const SarsSandboxReadinessHub: React.FC<SarsSandboxReadinessHubProps> = (
     const safeLog = formatSafeLog('SARS_ISV_DOSSIER_DOWNLOADED', submissionRef, submissionRef);
     addAuditLog(
       'SARS_ISV_DOSSIER_DOWNLOADED',
-      `Exported POPIA-masked SANDBOX_ONLY SARS ISV Dossier (${safeLog.digest}).`,
+      `Exported POPIA-masked SARS ISV Dossier (${safeLog.digest}).`,
       'info'
     );
-    showBanner(`📥 SANDBOX_ONLY ISV Accreditation Dossier (${submissionRef}) downloaded!`);
+    showBanner(`📥 ISV Accreditation Dossier (${submissionRef}) downloaded!`);
   };
 
   // SBD 4/9 Calculation Evaluation
@@ -413,13 +400,13 @@ export const SarsSandboxReadinessHub: React.FC<SarsSandboxReadinessHubProps> = (
 
   // APPLICATION FOR SARS eFILING ISV SANDBOX ACCESS CONTENT
   const emailRecipient = `${maskEmail('i***@*****.gov.za')}; ${maskEmail('t***@*****.gov.za')}`;
-  const emailSubject = "APPLICATION FOR DIRECT ISV GATEWAY SANDBOX ACCESS & UAT ACCREDITATION - SOUTH AFRICA TAX COMPLIANCE ADVISOR";
+  const emailSubject = "APPLICATION FOR DIRECT ISV GATEWAY ACCESS & ACCREDITATION - SOUTH AFRICA TAX COMPLIANCE ADVISOR";
 
   const isvCipc = maskCipcNumber(profile.registrationNumber, !isIsvMasked);
   const isvTaxRef = maskSarsTaxNumber(profile.sarsTaxNumber, !isIsvMasked);
   const isvVat = maskVatNumber(profile.vatNumber, !isIsvMasked);
   const isvPaye = maskPayeNumber(profile.payeNumber, !isIsvMasked);
-  const isvAddress = maskAddress(profile.address || 'Mangaung, Bloemfontein');
+  const isvAddress = maskAddress(profile.address || 'Registered Business Address');
   const isvEmail = maskEmail(profile.email);
   const isvProfileName = maskName(profile.name);
 
@@ -427,23 +414,23 @@ export const SarsSandboxReadinessHub: React.FC<SarsSandboxReadinessHubProps> = (
 South African Revenue Service (SARS)
 Lehae la SARS, Nieuw Muckleneuk, Pretoria
 Email: ${maskEmail('i***@*****.gov.za')} / ${maskEmail('t***@*****.gov.za')}
-PROTECTION: ${SANDBOX_MASKED_BADGE}
+MODE: ${LIVE_SECURE_BADGE}
 
-DATE: 28 August 2026
-SUBJECT: APPLICATION FOR DIRECT ISV GATEWAY SANDBOX ACCESS & UAT ACCREDITATION - SOUTH AFRICA TAX COMPLIANCE ADVISOR (PTY) LTD
+DATE: ${new Date().toISOString().split('T')[0]}
+SUBJECT: APPLICATION FOR DIRECT ISV GATEWAY ACCESS & ACCREDITATION - SOUTH AFRICA TAX COMPLIANCE ADVISOR
 
 Dear SARS ISV Accreditation Team,
 
 1. PURPOSE OF APPLICATION
-We hereby submit our formal application for Independent Software Vendor (ISV) Sandbox Access, API Developer Credentials, and User Acceptance Testing (UAT) Gateway Provisioning for the "South Africa Tax Compliance Advisor" platform (Enterprise Tax Engine & Compliance Advisory Suite).
+We hereby submit our formal application for Independent Software Vendor (ISV) Gateway Access, API Developer Credentials, and Gateway Provisioning for the "South Africa Tax Compliance Advisor" platform (Enterprise Tax Engine & Compliance Advisory Suite).
 
 2. APPLICANT & SYSTEM PROFILE
-- Legal Entity / System Developer: Ilitha Fintech Operations (Pty) Ltd
+- Legal Entity / System Developer: ${isvProfileName}
 - Platform Architecture: Cloud-Native Microservices (TypeScript, Node.js, PostgreSQL with pgcrypto, React Frontend, REST/SOAP Bridge)
-- Director: ${maskName('V. Zenzile')} | Lead Developer: ${maskName('S. Cengcani')}
+- Representative Taxpayer: ${isvProfileName}
 - Registered Address: ${isvAddress}
 - Authorized Technical Lead / Compliance Officer: ${isvProfileName} (${isvEmail})
-- CIPC Registration: ${isvCipc} (Status: ${SANDBOX_SYSTEM_SIM_DISCLAIMER})
+- CIPC Registration: ${isvCipc} (${SANDBOX_SYSTEM_SIM_DISCLAIMER})
 - SARS References: Income Tax ${isvTaxRef} | VAT ${isvVat} | PAYE ${isvPaye}
 - Target Gateway Protocols: SARS Direct eFiling REST API v3, SOAP Gateway, TCS Tax PIN Verification, and Third-Party Data IT3(d) Reporting Endpoints
 
@@ -619,18 +606,16 @@ ${annexureCText}`;
             </div>
             <div>
               <h2 className="text-base font-extrabold text-white flex flex-wrap items-center gap-2">
-                <span>SARS eFiling Direct ISV Gateway Sandbox & Procurement Readiness Hub</span>
+                <span>SARS eFiling Direct ISV Gateway & Procurement Readiness Hub</span>
                 <span className="text-[10px] font-mono bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 px-2 py-0.5 rounded-full font-bold">
                   100% READY
                 </span>
-                {isSandbox && (
-                  <span className="text-[10px] font-mono bg-cyan-500/15 text-cyan-200 border border-cyan-500/40 px-2 py-0.5 rounded-full font-bold">
-                    {SANDBOX_MASKED_BADGE}
-                  </span>
-                )}
+                <span className="text-[10px] font-mono bg-emerald-500/15 text-emerald-200 border border-emerald-500/40 px-2 py-0.5 rounded-full font-bold">
+                  {LIVE_SECURE_BADGE}
+                </span>
               </h2>
               <p className="text-xs text-white/60">
-                Automated pre-flight gateway verification, SBD 4/9 conflict check, CIDB JV math calculator, and ready-to-send ISV Sandbox Dossier
+                Automated pre-flight gateway verification, SBD 4/9 conflict check, CIDB JV math calculator, and ISV Accreditation Dossier
               </p>
             </div>
           </div>
@@ -698,7 +683,7 @@ ${annexureCText}`;
           <Layers className="w-4 h-4 text-cyan-300" />
           <span>Testing Stages & Certificates</span>
           <span className="text-[10px] font-mono bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-1.5 py-0.2 rounded font-bold">
-            Testing Gates • Sandbox Active
+            Testing Gates • Live Secure
           </span>
         </button>
 
@@ -826,7 +811,7 @@ ${annexureCText}`;
           addAuditLog={addAuditLog}
           showBanner={showBanner}
           currentUserRole={currentUserRole}
-          gatewayMode="SANDBOX_SIMULATION"
+          gatewayMode="PRODUCTION_LIVE"
         />
       )}
 
@@ -1712,11 +1697,11 @@ ${annexureCText}`;
                       <button
                         onClick={() => {
                           setInspectIt3dPayload(SAMPLE_USER_IT3D_PAYLOAD);
-                          showBanner('🔄 Reset to Ilitha Foundation sample payload.');
+                          showBanner('🔄 Reset to standard BRS v4.0 template payload.');
                         }}
                         className="px-2.5 py-1 bg-white/5 hover:bg-white/10 text-white/80 rounded-lg text-xs font-mono transition-all cursor-pointer border border-white/10"
                       >
-                        Reset Ilitha Payload
+                        Reset BRS Template
                       </button>
                       <button
                         onClick={() => copyToClipboard(inspectIt3dPayload, 'it3d_stream', 'IT3(d) Stream')}

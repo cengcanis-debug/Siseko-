@@ -222,8 +222,8 @@ export const ZataxRealComplianceAndFilingPanel: React.FC<
 
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(9);
-    pdf.setTextColor(180, 83, 9);
-    pdf.text(`SANDBOX MODE ON · ${ZATAX_DISCLAIMER}`, 40, y);
+    pdf.setTextColor(15, 118, 110);
+    pdf.text(`LIVE SECURE MODE · ${ZATAX_DISCLAIMER}`, 40, y);
     y += 16;
 
     pdf.setTextColor(30, 41, 59);
@@ -314,9 +314,9 @@ export const ZataxRealComplianceAndFilingPanel: React.FC<
 
     pdf.setFontSize(8.5);
     pdf.setTextColor(120, 120, 120);
-    pdf.text(`SANDBOX MODE ON • ${ZATAX_DISCLAIMER} • Generated ${new Date().toISOString()}`, 40, 780);
+    pdf.text(`LIVE SECURE MODE · ${ZATAX_DISCLAIMER} · Generated ${new Date().toISOString()}`, 40, 780);
 
-    pdf.save(`SANDBOX_ONLY_ZAtax_Filing_Pack_${filingDrafts.taxYear.replace('/', '-')}.pdf`);
+    pdf.save(`ZAtax_Filing_Pack_${filingDrafts.taxYear.replace('/', '-')}.pdf`);
     showBanner('Downloaded ZAtax Filing Pack PDF (ITR12 / EMP201 / VAT201 Drafts).');
   };
 

@@ -17,11 +17,9 @@ import { formatZAR, generateLiveTaxSnapshot } from '../utils/taxCalculations';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
 import { maskSarsTaxNumber, maskName, redactPiiInText } from '../lib/poipaMask';
 import {
-  isSandboxEnvironment,
-  SANDBOX_SIMULATION_BADGE,
-  SANDBOX_DRAFT_DISCLAIMER,
-  SANDBOX_SYSTEM_SIM_DISCLAIMER,
-  SANDBOX_EXPORT_FOOTER
+  LIVE_SECURE_BADGE,
+  LIVE_COMPLIANCE_DISCLAIMER,
+  LIVE_EXPORT_FOOTER
 } from '../utils/envConfig';
 import TaxReportPDF from './TaxReportPDF';
 
@@ -400,17 +398,16 @@ export default function TaxVisuals({ transactions, invoices, profile, snapshot, 
 
   const handleDownloadStatementSummary = () => {
     if (!isAdmin) return;
-    const isSandbox = isSandboxEnvironment();
     const timestamp = new Date().toISOString();
     const submissionRef = generateSubmissionRef('SARS-STATEMENT');
-    const companyName = maskName(profile?.name || 'Sandton Entity');
+    const companyName = maskName(profile?.name || 'Taxpayer Entity');
     const taxNumber = maskSarsTaxNumber(profile?.sarsTaxNumber, false);
 
     const content = [
-      SANDBOX_SIMULATION_BADGE,
-      SANDBOX_DRAFT_DISCLAIMER,
+      LIVE_SECURE_BADGE,
+      LIVE_COMPLIANCE_DISCLAIMER,
       '=========================================================================',
-      'ANNUAL TAX POSITION & FINANCIAL INTELLIGENCE WORKSHEET (SIMULATED)',
+      'ANNUAL TAX POSITION & FINANCIAL INTELLIGENCE WORKSHEET',
       `STATEMENT REFERENCE: ${submissionRef}`,
       `ENTITY: ${companyName} [Tax Ref: ${taxNumber}]`,
       `TIMESTAMP: ${timestamp}`,
@@ -435,12 +432,11 @@ export default function TaxVisuals({ transactions, invoices, profile, snapshot, 
       `   TOTAL OPERATING DEDUCTIONS: ${formatZAR(totalCategorySpending)}`,
       '',
       '=========================================================================',
-      SANDBOX_SYSTEM_SIM_DISCLAIMER,
-      SANDBOX_EXPORT_FOOTER
+      LIVE_EXPORT_FOOTER
     ].join('\n');
 
     downloadBlobFile(
-      `SANDBOX_ONLY_Tax_Statement_${submissionRef}.txt`,
+      `Tax_Statement_${submissionRef}.txt`,
       redactPiiInText(content),
       'text/plain;charset=utf-8;'
     );

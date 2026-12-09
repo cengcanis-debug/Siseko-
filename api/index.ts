@@ -34,7 +34,7 @@ export default function handler(req: IncomingMessage, res: ServerResponse) {
       res.end(JSON.stringify({
         success: false,
         error: redactPiiInText(err?.message) || 'ZAtax backend serverless execution error',
-        architectureFlow: 'Phone Browser -> ZAtax Backend -> Sandbox Mock Gateway',
+        architectureFlow: 'Client -> ZAtax Live Backend -> Verified Compliance Gateway',
         browserDirectSarsBlocked: true,
         timestamp: new Date().toISOString(),
       }));

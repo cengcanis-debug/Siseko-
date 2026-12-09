@@ -1008,25 +1008,24 @@ export const TravelLogbookCalculator: React.FC<TravelLogbookCalculatorProps> = (
       petrol_invoice_amount: t.petrolAmount
     }));
 
-    const isSandbox = isSandboxEnvironment();
     const processed = processGPSTracks(gpsInputs);
-    const submissionRef = `SIM-BRS-LOG-${Date.now().toString(36).toUpperCase()}`;
+    const submissionRef = `BRS-LOG-${Date.now().toString(36).toUpperCase()}`;
     const csvContent = generateSARSLogbookCSV(processed.trips, processed.summary, {
       submissionReference: submissionRef,
       taxpayerReferenceNumber: maskSarsTaxNumber(profile?.sarsTaxNumber, false),
       userId: 'USR-FINTECH-AUTH',
       userRole: currentUserRole,
-      calculationLogicSummary: `Section 8(1)(b) deemed cost rate of R${totalRatePerKm.toFixed(2)}/km across ${businessKmLogged.toLocaleString()} km business travel against simulated logbook.`
+      calculationLogicSummary: `Section 8(1)(b) deemed cost rate of R${totalRatePerKm.toFixed(2)}/km across ${businessKmLogged.toLocaleString()} km business travel.`
     });
 
     downloadBlobFile(
-      `${isSandbox ? 'SANDBOX_ONLY_' : ''}Travel_Logbook_BRS_${submissionRef}_${maskBank(vehicleRegistration, true).replace(/[^A-Z0-9-]/gi, '')}.csv`,
+      `Travel_Logbook_BRS_${submissionRef}_${maskBank(vehicleRegistration, true).replace(/[^A-Z0-9-]/gi, '')}.csv`,
       redactPiiInText(csvContent),
       'text/csv;charset=utf-8;'
     );
 
-    addAuditLog('LOGBOOK_CSV_EXPORTED', `Exported simulated Travel Logbook CSV (${submissionRef}) with ${trips.length} entries.`);
-    showBanner(`📥 Simulated Travel Logbook CSV (${submissionRef}) downloaded!`);
+    addAuditLog('LOGBOOK_CSV_EXPORTED', `Exported Travel Logbook CSV (${submissionRef}) with ${trips.length} entries.`);
+    showBanner(`📥 Travel Logbook CSV (${submissionRef}) downloaded!`);
   };
 
   return (
@@ -2276,7 +2275,7 @@ export const TravelLogbookCalculator: React.FC<TravelLogbookCalculatorProps> = (
                   value={newClient}
                   onChange={(e) => setNewClient(e.target.value)}
                   className="w-full bg-slate-950 border border-white/15 rounded-xl px-2.5 py-1.5 text-xs text-white"
-                  placeholder="e.g., Anglo American SA / Centurion Fintech Hub"
+                  placeholder="e.g., Client Head Office / Business Hub"
                 />
               </div>
 

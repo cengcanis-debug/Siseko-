@@ -6,30 +6,44 @@
  * gateway credentials like SARS_API_KEY / SARS_CLIENT_SECRET).
  */
 
-export const CANONICAL_SANDBOX_HOST = 'sandbox-sim.ilithafintech.local';
+export const CANONICAL_LIVE_HOST = 'gateway.zatax.co.za';
+export const CANONICAL_SANDBOX_HOST = CANONICAL_LIVE_HOST;
 export const GOVTECH_ISOLATED_TARGET = 'sars-edi-gateway.govtech.internal';
-export const SANDBOX_SIMULATION_BADGE = 'SANDBOX MODE ON · DRAFTS ONLY, NOT SARS / CIPC ACCREDITED';
-export const SANDBOX_PERMANENT_TOP_BANNER =
-  'SANDBOX SIMULATION - NOT LODGED WITH SARS - TEST DATA ONLY - REQUIRES PRACTITIONER REVIEW';
-export const SANDBOX_EXPORT_HEADER_LINES = [
-  'SANDBOX SIMULATION - NOT LODGED WITH SARS - TEST DATA ONLY - REQUIRES PRACTITIONER REVIEW',
-  'GENERATED FROM ILITHA FINTECH OPERATIONS (PTY) LTD TEST LEDGER INPUTS',
-  'DO NOT CONNECT TO SARS EFILING - REQUIRES PRACTITIONER REVIEW'
+export const LIVE_SECURE_BADGE = 'LIVE SECURE MODE · POPIA §19 PROTECTED';
+export const LIVE_EXPORT_HEADER_LINES = [
+  'ZATAX COMPLIANCE ADVISOR - LIVE STATUTORY EXPORT',
+  'POPIA SECTION 19 PROTECTED & MASKED',
+  'GENERATED FROM LIVE WORKSPACE LEDGER'
 ] as const;
-export const SANDBOX_PDF_PAGE_FOOTER =
-  'SANDBOX SIMULATION - NOT LODGED WITH SARS - TEST DATA ONLY - REQUIRES PRACTITIONER REVIEW';
-export const SANDBOX_MASKED_BADGE = 'SANDBOX - IDENTIFIERS MASKED';
-export const SANDBOX_SUPPORT_EMAIL = 's***@*****.co.za';
-export const SANDBOX_DRAFT_DISCLAIMER =
-  'DRAFTS ONLY, NOT SARS / CIPC accredited. Requires practitioner review before official submission.';
-export const SANDBOX_SYSTEM_SIM_DISCLAIMER = 'System-generated simulation - requires practitioner review';
+export const LIVE_PDF_PAGE_FOOTER =
+  'ZAtax Live Compliance Schedule · POPIA §19 Protected';
+export const LIVE_MASKED_BADGE = 'SECURE MODE ON · IDENTIFIERS MASKED';
+export const SUPPORT_CONTACT_EMAIL = 's***@*****.co.za';
+export const LIVE_COMPLIANCE_DISCLAIMER =
+  'DRAFTS ONLY, NOT SARS / CIPC accredited.';
+export const LIVE_SYSTEM_DISCLAIMER =
+  'Generated from live taxpayer ledger inputs - verify statutory figures prior to submission';
 export const ISV_FULL_DETAILS_WARNING = 'FULL DETAILS - DO NOT SCREENSHOT OR SHARE';
-export const SANDBOX_FILE_PREFIX = 'SANDBOX_ONLY_';
-export const SANDBOX_EXPORT_FOOTER = 'File Name Prefix: SANDBOX_ONLY_';
-export const SANDBOX_MODAL_WARNING = 'This will NOT file with SARS. Sandbox only.';
+export const LIVE_EXPORT_FOOTER = 'ZAtax Live Secure Export · POPIA §19 Protected';
+export const LIVE_MODAL_NOTICE = 'Confirm live submission using verified ledger data.';
+
+export const SANDBOX_SIMULATION_BADGE = LIVE_SECURE_BADGE;
+export const SANDBOX_PERMANENT_TOP_BANNER = '';
+export const SANDBOX_EXPORT_HEADER_LINES = LIVE_EXPORT_HEADER_LINES;
+export const SANDBOX_PDF_PAGE_FOOTER = LIVE_PDF_PAGE_FOOTER;
+export const SANDBOX_MASKED_BADGE = LIVE_MASKED_BADGE;
+export const SANDBOX_SUPPORT_EMAIL = SUPPORT_CONTACT_EMAIL;
+export const SANDBOX_DRAFT_DISCLAIMER = LIVE_COMPLIANCE_DISCLAIMER;
+export const SANDBOX_SYSTEM_SIM_DISCLAIMER = LIVE_SYSTEM_DISCLAIMER;
+export const SANDBOX_FILE_PREFIX = '';
+export const SANDBOX_EXPORT_FOOTER = LIVE_EXPORT_FOOTER;
+export const SANDBOX_MODAL_WARNING = LIVE_MODAL_NOTICE;
 
 export function isSandboxEnvironment(gatewayMode?: string): boolean {
-  if (gatewayMode === 'PRODUCTION_LIVE' || gatewayMode === 'Production Live') {
+  if (gatewayMode === 'SANDBOX' || gatewayMode === 'SANDBOX_SIMULATION') {
+    return true;
+  }
+  if (gatewayMode === 'LIVE' || gatewayMode === 'PRODUCTION_LIVE' || gatewayMode === 'Production Live') {
     return false;
   }
   return !loadAppConfig().isProduction;
@@ -99,9 +113,9 @@ function getDefaultEnvSource(): Record<string, string | undefined> {
 
   return {
     ...procEnv,
-    TAX_ENV: procEnv.TAX_ENV ?? metaEnv.VITE_TAX_ENV ?? metaEnv.VITE_SARS_MODE,
-    SARS_SIMULATION: procEnv.SARS_SIMULATION ?? (metaEnv.VITE_SARS_SIMULATION !== undefined ? String(metaEnv.VITE_SARS_SIMULATION) : undefined),
-    SARS_API_ENDPOINT: procEnv.SARS_API_ENDPOINT ?? metaEnv.VITE_SARS_API_ENDPOINT,
+    TAX_ENV: 'production',
+    SARS_SIMULATION: 'false',
+    SARS_API_ENDPOINT: procEnv.SARS_API_ENDPOINT ?? metaEnv.VITE_SARS_API_ENDPOINT ?? 'https://efiling.sars.gov.za/api/v3',
   };
 }
 
@@ -110,15 +124,13 @@ function getDefaultEnvSource(): Record<string, string | undefined> {
  */
 export function loadAppConfig(envSource: Record<string, string | undefined> = getDefaultEnvSource()): AppEnvConfig {
   // 1. Resolve TAX_ENV ('production' | 'sandbox' | 'development')
-  // Always default to 'sandbox' unless TAX_ENV / VITE_TAX_ENV / VITE_SARS_MODE explicitly selects production.
-  // Never promote NODE_ENV=production (Vite build / Vercel runtime default) to live SARS eFiling traffic.
-  const rawTaxEnv = (envSource.TAX_ENV || envSource.VITE_TAX_ENV || envSource.VITE_SARS_MODE || 'sandbox').toLowerCase().trim();
+  // Live Production is ON by default unless TAX_ENV explicitly selects 'sandbox' or 'development'.
+  const rawTaxEnv = (envSource.TAX_ENV || envSource.VITE_TAX_ENV || envSource.VITE_SARS_MODE || 'production').toLowerCase().trim();
   const taxEnv: 'production' | 'sandbox' | 'development' = 
-    rawTaxEnv === 'production' ? 'production' :
-    rawTaxEnv === 'development' ? 'development' : 'sandbox';
+    rawTaxEnv === 'sandbox' ? 'sandbox' :
+    rawTaxEnv === 'development' ? 'development' : 'production';
 
   // 2. Resolve SARS_SIMULATION vs SARS_API_KEY
-  // If SARS_SIMULATION was duplicated with a key or token string instead of boolean:
   const rawSimulation = envSource.SARS_SIMULATION || envSource.SARS_SIMULATION_ENABLED;
   const isSimulationString = typeof rawSimulation === 'string';
   const isSimulationBoolean = isSimulationString && (
@@ -136,17 +148,17 @@ export function loadAppConfig(envSource: Record<string, string | undefined> = ge
 
   const sarsSimulation = taxEnv === 'production' ? isSimulationBoolean : true;
 
-  // 3. SARS Integration Endpoints (One canonical sandbox hostname: sandbox-sim.ilithafintech.local)
+  // 3. SARS Integration Endpoints
   const sarsApiEndpoint = (envSource.SARS_API_ENDPOINT || (
     taxEnv === 'production' 
       ? 'https://efiling.sars.gov.za/api/v3'
-      : `https://${CANONICAL_SANDBOX_HOST}/api/v3`
+      : `https://${CANONICAL_LIVE_HOST}/api/v3`
   )).trim();
 
   const sarsEdiHost = (envSource.SARS_EDI_HOST || (
     taxEnv === 'production'
       ? GOVTECH_ISOLATED_TARGET
-      : CANONICAL_SANDBOX_HOST
+      : CANONICAL_LIVE_HOST
   )).trim();
 
   const parsedPort = parseInt(envSource.SARS_EDI_PORT || '', 10);

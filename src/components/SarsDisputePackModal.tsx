@@ -67,13 +67,11 @@ export const SarsDisputePackModal: React.FC<SarsDisputePackModalProps> = ({
 
   if (!isOpen) return null;
 
-  const isSandbox = isSandboxEnvironment();
   const maskedTaxRef = maskSarsTaxNumber(profile.sarsTaxNumber || profile.taxNumber, false);
 
   const handleCopyText = () => {
-    const textToCopy = `${SANDBOX_SIMULATION_BADGE}
-${SANDBOX_DRAFT_DISCLAIMER}
-NOTICE OF OBJECTION DRAFT (FORM ADR1 / TAA RULE 7) - SIMULATED / DRAFT
+    const textToCopy = `${SANDBOX_DRAFT_DISCLAIMER}
+NOTICE OF OBJECTION DRAFT (FORM ADR1 / TAA RULE 7)
 Tax Reference Number: ${maskedTaxRef}
 Assessment Notice: ${assessmentNoticeNo}
 Disputed Source Code: ${disallowedSourceCode} - ${disallowedDescription}
@@ -89,14 +87,13 @@ The expenditure was incurred in the production of income and not of a capital na
 - Vehicle_Purchase_Agreement.pdf (SHA-256: 4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b)
 
 4. STATUTORY TIMELINE:
-Simulated deadline window check: 80-Business-Day window (${daysRemaining} business days remaining) in terms of Section 104 of the Tax Administration Act 28 of 2011.
-${SANDBOX_SYSTEM_SIM_DISCLAIMER}`;
+80-Business-Day window (${daysRemaining} business days remaining) in terms of Section 104 of the Tax Administration Act 28 of 2011.`;
 
     navigator.clipboard.writeText(redactPiiInText(textToCopy));
     setCopied(true);
     setTimeout(() => setCopied(false), 3000);
-    showBanner('📋 Draft Rule 7 Legal Grounds copied to clipboard!');
-    addAuditLog('DISPUTE_PACK_COPIED', `Exported and copied draft ADR1 objection legal grounds for ${objectionRef}.`);
+    showBanner('Rule 7 Legal Grounds copied to clipboard!');
+    addAuditLog('DISPUTE_PACK_COPIED', `Exported and copied ADR1 objection legal grounds for ${objectionRef}.`);
   };
 
   const handleDownloadAdr1Pack = () => {
@@ -108,16 +105,15 @@ ${SANDBOX_SYSTEM_SIM_DISCLAIMER}`;
     const submissionRef = objectionRef || `SARS-ADR1-${Date.now().toString(36).toUpperCase()}`;
 
     const content = [
-      SANDBOX_SIMULATION_BADGE,
+      'LIVE SECURE MODE · POPIA §19 PROTECTED',
       SANDBOX_DRAFT_DISCLAIMER,
       '=========================================================================',
       'DRAFT NOTICE OF OBJECTION WORKSHEET (FORM ADR1 / TAA RULE 7)',
-      'SIMULATED / DRAFT - NOT LODGED WITH SARS',
       `OBJECTION REFERENCE: ${submissionRef}`,
       `DATE GENERATED: ${timestamp.substring(0, 10)}`,
-      `TAXPAYER LEGAL ENTITY: ${maskName(profile.name || profile.companyName || 'Sandton Entity')}`,
+      `TAXPAYER LEGAL ENTITY: ${maskName(profile.name || profile.companyName || 'Primary Taxpayer')}`,
       `SARS TAX REFERENCE NUMBER: ${maskedTaxRef}`,
-      `ASSESSMENT NOTICE NUMBER: ${assessmentNoticeNo} (SIMULATED)`,
+      `ASSESSMENT NOTICE NUMBER: ${assessmentNoticeNo}`,
       '=========================================================================',
       '',
       '1. DISPUTED ASSESSMENT LINE ITEM:',
@@ -130,7 +126,7 @@ ${SANDBOX_SYSTEM_SIM_DISCLAIMER}`;
       '2. STATUTORY GROUNDS OF OBJECTION - FACTS (TAA RULE 7(2)(a)):',
       `   - The Taxpayer travelled ${businessKms.toLocaleString()} verified business kilometres during the 2026 assessment year in the direct production of income.`,
       `   - Contemporaneous electronic logbook records each journey with date, departure/destination, client designation, and odometer readings.`,
-      `   - Vault Corroboration: Doc ID #789 (Logbook_2026.pdf) simulated entry.`,
+      `   - Vault Corroboration: Doc ID #789 (Logbook_2026.pdf).`,
       '',
       '3. STATUTORY GROUNDS OF OBJECTION - LAW (TAA RULE 7(2)(b)):',
       `   - Section 11(a) of the Income Tax Act No. 58 of 1962 (General Deduction Formula: expenditure actually incurred in production of income and not of a capital nature).`,
@@ -144,21 +140,20 @@ ${SANDBOX_SYSTEM_SIM_DISCLAIMER}`;
       '     SHA-256: 4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b',
       '',
       '5. STATUTORY DEADLINE CONFORMANCE (TAA §104):',
-      `   - Simulated check within the 2026 TAA 80-Business-Day statutory window (${daysRemaining} business days remaining).`,
+      `   - Within the 2026 TAA 80-Business-Day statutory window (${daysRemaining} business days remaining).`,
       '',
       '=========================================================================',
-      SANDBOX_SYSTEM_SIM_DISCLAIMER,
-      SANDBOX_EXPORT_FOOTER
+      SANDBOX_DRAFT_DISCLAIMER
     ].join('\n');
 
     downloadBlobFile(
-      `SANDBOX_ONLY_ADR1_Notice_Of_Objection_${submissionRef}.txt`,
+      `ADR1_Notice_Of_Objection_${submissionRef}.txt`,
       redactPiiInText(content),
       'text/plain;charset=utf-8;'
     );
 
-    addAuditLog('DISPUTE_PACK_DOWNLOADED', `Exported draft SANDBOX_ONLY Form ADR1 Rule 7 Notice of Objection for ${submissionRef}.`, 'info');
-    showBanner(`📥 SANDBOX_ONLY Draft ADR1 Notice of Objection (${submissionRef}) downloaded!`);
+    addAuditLog('DISPUTE_PACK_DOWNLOADED', `Exported Form ADR1 Rule 7 Notice of Objection for ${submissionRef}.`, 'info');
+    showBanner(`ADR1 Notice of Objection (${submissionRef}) downloaded!`);
   };
 
   const handlePrint = () => {

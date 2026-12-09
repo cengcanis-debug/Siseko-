@@ -348,24 +348,24 @@ TAXPAYER / LENDER PROFILE: ${maskName(activeProfileName)}
       return;
     }
 
-    const isSandbox = isSandboxEnvironment();
     const csvContent = redactPiiInText([
-      ...(isSandbox ? [`# ${SANDBOX_SIMULATION_BADGE}`, `# ${SANDBOX_DRAFT_DISCLAIMER}`] : []),
+      `# ${SANDBOX_SIMULATION_BADGE}`,
+      `# ${SANDBOX_DRAFT_DISCLAIMER}`,
       'RecordID,BeneficiaryName,TaxReferenceNumber,BeneficiaryType,IncomeCategory,VestedAmountZAR,TaxableAmountZAR,WithholdingTaxZAR,StatutoryConduitSection',
       ...it3tRecords.map(r => 
         `"${r.id}","${maskName(r.beneficiaryName)}","${maskSarsTaxNumber(r.beneficiaryIdOrRef, false)}","${r.beneficiaryType}","${r.incomeCategory}",${r.vestedAmountZAR},${r.taxableAmountZAR},${r.withholdingTaxZAR},"${r.conduitSectionApplied}"`
       ),
-      ...(isSandbox ? ['', `# ${SANDBOX_EXPORT_FOOTER}`] : [])
+      `# ${SANDBOX_EXPORT_FOOTER}`
     ].join('\n'));
 
-    const it3tRef = generateSubmissionRef('SIM-IT3T');
+    const it3tRef = generateSubmissionRef('IT3T');
     downloadBlobFile(
-      `${isSandbox ? 'SANDBOX_ONLY_' : ''}IT3t_Trust_Return_${it3tRef}.csv`,
+      `IT3t_Trust_Return_${it3tRef}.csv`,
       csvContent,
       'text/csv;charset=utf-8;'
     );
-    addAuditLog('IT3T_CSV_EXPORTED', `Exported simulated SARS IT3(t) submission bundle containing ${it3tRecords.length} beneficiary distribution records.`);
-    showBanner('📥 Downloaded Simulated IT3(t) Electronic Return CSV!');
+    addAuditLog('IT3T_CSV_EXPORTED', `Exported SARS IT3(t) submission bundle containing ${it3tRecords.length} beneficiary distribution records.`);
+    showBanner('📥 Downloaded IT3(t) Electronic Return CSV!');
   };
 
   const handleExportS7cSchedule = () => {
@@ -374,15 +374,15 @@ TAXPAYER / LENDER PROFILE: ${maskName(activeProfileName)}
       return;
     }
 
-    const isSandbox = isSandboxEnvironment();
     const timestamp = new Date().toISOString();
-    const submissionRef = generateSubmissionRef('SIM-S7C');
+    const submissionRef = generateSubmissionRef('S7C');
 
     const headers = [
-      ...(isSandbox ? [`# ${SANDBOX_SIMULATION_BADGE}`, `# ${SANDBOX_DRAFT_DISCLAIMER}`] : []),
+      `# ${SANDBOX_SIMULATION_BADGE}`,
+      `# ${SANDBOX_DRAFT_DISCLAIMER}`,
       '# =====================================================================',
       '# REPUBLIC OF SOUTH AFRICA - INCOME TAX ACT 58 OF 1962',
-      '# SECTION 7C TRUST LOANS DEEMED DONATION & IT144 SCHEDULE (SIMULATED / DRAFT)',
+      '# SECTION 7C TRUST LOANS DEEMED DONATION & IT144 SCHEDULE',
       `# SUBMISSION REFERENCE: ${submissionRef}`,
       `# TAXPAYER ENTITY: ${maskName(activeProfileName)}`,
       `# EXPORT TIMESTAMP: ${timestamp}`,
@@ -412,15 +412,15 @@ TAXPAYER / LENDER PROFILE: ${maskName(activeProfileName)}
       `"${l.exclusionReason}"`
     ].join(','));
 
-    const csvContent = redactPiiInText([...headers, ...rows, ...(isSandbox ? ['', `# ${SANDBOX_EXPORT_FOOTER}`] : [])].join('\n'));
+    const csvContent = redactPiiInText([...headers, ...rows, '', `# ${SANDBOX_EXPORT_FOOTER}`].join('\n'));
     downloadBlobFile(
-      `${isSandbox ? 'SANDBOX_ONLY_' : ''}Section7C_Trust_Loans_${submissionRef}.csv`,
+      `Section7C_Trust_Loans_${submissionRef}.csv`,
       csvContent,
       'text/csv;charset=utf-8;'
     );
 
-    addAuditLog('SECTION_7C_SCHEDULE_EXPORTED', `Exported simulated Section 7C Trust Loan Schedule (${submissionRef}) containing ${calculatedLoans.length} accounts. Net tax due: ${formatZAR(totalDonationsTaxDue)}.`);
-    showBanner(`📥 Simulated Section 7C Schedule (${submissionRef}) downloaded!`);
+    addAuditLog('SECTION_7C_SCHEDULE_EXPORTED', `Exported Section 7C Trust Loan Schedule (${submissionRef}) containing ${calculatedLoans.length} accounts. Net tax due: ${formatZAR(totalDonationsTaxDue)}.`);
+    showBanner(`📥 Section 7C Schedule (${submissionRef}) downloaded!`);
   };
 
   // IT3(t) Aggregates
@@ -552,7 +552,7 @@ TAXPAYER / LENDER PROFILE: ${maskName(activeProfileName)}
       <div className="bg-slate-950/40 p-5 rounded-2xl border border-white/5 space-y-4">
         <h4 className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
           <RefreshCw className="w-4 h-4 text-indigo-400 animate-spin-slow" />
-          Interactive Section 7C Compliance Sandbox & Simulation
+          Interactive Section 7C Live Compliance & Rate Scenario Calculator
         </h4>
         <p className="text-[11.5px] text-white/50 leading-relaxed">
           Repo rates in South Africa adjust periodically. Drag the slider to simulate monetary policy changes or evaluate how restructuring loan interest rates mitigates Donations Tax liability.

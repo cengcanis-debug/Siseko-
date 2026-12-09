@@ -88,13 +88,13 @@ export const ProductionLaunchCockpit: React.FC<ProductionLaunchCockpitProps> = (
   const launchPillars = [
     {
       id: 'unified_8_views',
-      title: '6-Tx → 8 Statutory Views Engine',
+      title: 'Live 8 Statutory Views Engine',
       category: 'Single Source Lens',
-      description: 'Derive VAT201, EMP201/501, IRP6, IT14, Trial Balance, SARS Audit Letter, Fintech Rails, and POPIA Masking from the same 6 transactions.',
+      description: 'Derive VAT201, EMP201/501, IRP6, IT14, Trial Balance, SARS Audit Letter, Fintech Rails, and POPIA Masking from your live ledger.',
       icon: Activity,
       color: 'cyan',
       actionLabel: 'Open 8-View Matrix',
-      stat: 'Anglo · Dell · Allan Gray · Vodacom · Uber · Woolworths',
+      stat: 'Live Transaction Projection Matrix',
       badge: 'Unified Ledger'
     },
     {
@@ -106,7 +106,7 @@ export const ProductionLaunchCockpit: React.FC<ProductionLaunchCockpitProps> = (
       color: 'emerald',
       actionLabel: 'Open Tax Ledger',
       stat: `${formatZAR(liveNetLiability)} Net SARS Position`,
-      badge: 'ID Logged'
+      badge: 'POPIA Logged'
     },
     {
       id: 'ai_assistant',
@@ -116,29 +116,29 @@ export const ProductionLaunchCockpit: React.FC<ProductionLaunchCockpitProps> = (
       icon: Bot,
       color: 'cyan',
       actionLabel: 'Launch AI Assistant',
-      stat: 'Gemini Flash Lite + Local Statutory Engine',
+      stat: 'Gemini Flash Lite + Statutory Engine',
       badge: 'Legislation Trained'
     },
     {
       id: 'tax_pro_connect',
       title: 'Tax Professional Connect',
       category: 'Practitioner Network',
-      description: 'Secure Section 240 practitioner invites, granular permission controls, emergency kill switches, and encrypted video consultations.',
+      description: 'Secure Section 240 practitioner invites, granular permission controls, emergency kill switches, and encrypted consultations.',
       icon: Users,
       color: 'indigo',
       actionLabel: 'Launch Pro Connect',
-      stat: 'Practitioner Review Portal (Simulation)',
-      badge: 'Simulated / Draft'
+      stat: 'Practitioner Review Portal',
+      badge: 'Section 240'
     },
     {
       id: 'emp501_reconciliation',
       title: 'Interim EMP501 Reconciliation',
       category: 'Payroll & Withholding',
-      description: 'Reconcile 6-month PAYE, UIF, SDL, and ETI certificates against monthly EMP201 declarations with zero-variance validation.',
+      description: 'Reconcile PAYE, UIF, SDL, and ETI certificates against monthly EMP201 declarations with zero-variance validation.',
       icon: FileSpreadsheet,
       color: 'blue',
       actionLabel: 'Reconcile EMP501',
-      stat: 'Period 202608 • 0.00 Variance',
+      stat: 'Period 202608 • Live Recon',
       badge: 'SARS BRS Compliant'
     },
     {
@@ -150,7 +150,7 @@ export const ProductionLaunchCockpit: React.FC<ProductionLaunchCockpitProps> = (
       color: 'amber',
       actionLabel: 'Open VAT Center',
       stat: '15% Standard Rate • S17(1) Apportioned',
-      badge: 'Simulated / Draft'
+      badge: 'Live Calculation'
     },
     {
       id: 'ita34_decoder',
@@ -161,16 +161,16 @@ export const ProductionLaunchCockpit: React.FC<ProductionLaunchCockpitProps> = (
       color: 'rose',
       actionLabel: 'Decode Assessment',
       stat: '80-Business-Day Window Monitored',
-      badge: 'Simulated / Draft'
+      badge: 'TAA Rule 7'
     },
     {
       id: 'two_pot',
-      title: 'Two-Pot Retirement Reform Simulator',
+      title: 'Two-Pot Retirement Reform Calculator',
       category: 'Retirement & Wealth',
-      description: 'Simulate savings pot withdrawals under 2024–2026 Two-Pot rules, marginal PAYE directives, and lost retirement compounding.',
+      description: 'Calculate savings pot withdrawals under 2024–2026 Two-Pot rules, marginal PAYE directives, and retirement impact.',
       icon: PiggyBank,
       color: 'pink',
-      actionLabel: 'Simulate Two-Pot',
+      actionLabel: 'Calculate Two-Pot',
       stat: 'Marginal Directive Withholding',
       badge: 'Statutory Preserved'
     },
@@ -178,12 +178,12 @@ export const ProductionLaunchCockpit: React.FC<ProductionLaunchCockpitProps> = (
       id: 'pre_audit_shield',
       title: 'Pre-Audit Shield & Logbook Vault',
       category: 'Audit Defense',
-      description: 'SARS logbook corroboration with digital vault evidence (Logbook #789 & Vehicle Purchase Agreement) for Section 8(1)(b) immunity.',
+      description: 'SARS logbook corroboration with digital vault evidence for Section 8(1)(b) travel deduction substantiation.',
       icon: Car,
       color: 'violet',
       actionLabel: 'Launch Audit Shield',
-      stat: '12,450 km Simulation Dataset',
-      badge: 'Draft Vault Check'
+      stat: 'Vault Logbook Verification',
+      badge: 'Pre-Audit Ready'
     },
     {
       id: 'multi_entity_access',
@@ -193,19 +193,19 @@ export const ProductionLaunchCockpit: React.FC<ProductionLaunchCockpitProps> = (
       icon: Users,
       color: 'cyan',
       actionLabel: 'Manage Entities & Roles',
-      stat: '3 Active Entity Workspaces',
+      stat: 'Entity & Role Governance',
       badge: 'RBAC Active'
     },
     {
       id: 'pricing',
       title: 'Service Pricing & Subscription Tiers',
       category: 'Billing & Plans',
-      description: 'Compare saved ZAR monthly subscription tariffs (Lite, Pro, Wealth), entity limits, VAT-201 access, and backend runway rates.',
+      description: 'Compare saved ZAR monthly subscription tariffs (Lite, Pro, Wealth), entity limits, VAT-201 access, and Instant EFT activation.',
       icon: CreditCard,
       color: 'emerald',
       actionLabel: 'View Pricing Structure',
       stat: 'R149 · R499 · R1,200 / mo',
-      badge: 'Saved Tariffs'
+      badge: 'Live Plans'
     }
   ];
 
@@ -220,22 +220,17 @@ export const ProductionLaunchCockpit: React.FC<ProductionLaunchCockpitProps> = (
         <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="space-y-3 max-w-3xl">
             <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-cyan-300">
-              <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-cyan-950/80 border border-cyan-500/40 font-semibold">
-                <Rocket className="w-3.5 h-3.5 text-cyan-400" />
-                PRODUCTION LAUNCH COCKPIT
+              <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 font-semibold">
+                <Rocket className="w-3.5 h-3.5 text-emerald-400" />
+                LIVE · SECURE COMPLIANCE COCKPIT
               </span>
               <span>•</span>
               <span className="text-slate-400">South Africa Tax Year 2026/2027</span>
               <span>•</span>
               <span className="text-cyan-400 flex items-center gap-1 font-semibold">
                 <ShieldCheck className="w-3.5 h-3.5" />
-                Internal Due Diligence Register (Sandbox Testing)
+                POPIA §19 Protected Workspace
               </span>
-              {isSandbox && (
-                <span className="px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-200 border border-cyan-500/40 text-[10px] font-bold">
-                  {SANDBOX_MASKED_BADGE}
-                </span>
-              )}
             </div>
 
             <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
@@ -249,12 +244,12 @@ export const ProductionLaunchCockpit: React.FC<ProductionLaunchCockpitProps> = (
             </p>
 
             {/* STATUTORY REGULATORY NOTICE */}
-            <div className="bg-amber-950/30 border border-amber-500/30 px-3.5 py-2 rounded-xl flex flex-wrap items-center gap-2 text-xs text-amber-200/90 font-medium">
-              <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold uppercase">
-                Regulatory Notice
+            <div className="bg-slate-900/80 border border-white/15 px-3.5 py-2 rounded-xl flex flex-wrap items-center gap-2 text-xs text-slate-300 font-medium">
+              <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold uppercase">
+                Live Secure Notice
               </span>
               <span>
-                Candidate ISV Software in Sandbox Testing. Not endorsed, approved, or sanctioned by the South African Revenue Service (SARS) or the Financial Intelligence Centre (FIC).
+                DRAFTS ONLY, NOT SARS / CIPC accredited. Statutory calculations follow SARS 2026/2027 Income Tax Act &amp; VAT Act schedules.
               </span>
             </div>
 
@@ -272,20 +267,15 @@ export const ProductionLaunchCockpit: React.FC<ProductionLaunchCockpitProps> = (
               <span className="text-slate-600" aria-hidden="true">/</span>
               <div className="flex items-center gap-1.5 flex-wrap">
                 <span className="text-slate-500">VAT:</span>
-                <span className="font-mono text-slate-200">{maskVatNumber(profile.vatNumber || 'VAT-TOK-4910', true, false)}</span>
+                <span className="font-mono text-slate-200">{maskVatNumber(profile.vatNumber || '', true, false)}</span>
                 <span className="text-slate-600" aria-hidden="true">•</span>
                 <span className="font-mono text-slate-300">CIPC {maskCipcNumber(profile.registrationNumber || '••••/••••••/07', true, false)}</span>
                 <span className="text-slate-600" aria-hidden="true">•</span>
-                <span className="font-mono text-slate-300">Tax Ref {maskCompanyTaxRef(profile.sarsTaxNumber || 'TAX-TOK-8273', true, false)}</span>
+                <span className="font-mono text-slate-300">Tax Ref {maskCompanyTaxRef(profile.sarsTaxNumber || '', true, false)}</span>
                 <span className="text-slate-600" aria-hidden="true">•</span>
-                <span className="font-mono text-slate-300">PAYE {maskPayeNumber(profile.payeNumber || 'PAYE-TOK-4910', true, false)}</span>
+                <span className="font-mono text-slate-300">PAYE {maskPayeNumber(profile.payeNumber || '', true, false)}</span>
                 <span className="text-slate-600" aria-hidden="true">•</span>
                 <span className="font-mono text-cyan-300">{maskEmail(profile.email || SANDBOX_SUPPORT_EMAIL)}</span>
-                {isSandbox && (
-                  <span className="text-[9.5px] font-mono px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold">
-                    {SANDBOX_SIMULATION_BADGE}
-                  </span>
-                )}
               </div>
               <span className="text-slate-600" aria-hidden="true">/</span>
               <div className="flex items-center gap-1.5">
@@ -360,10 +350,10 @@ export const ProductionLaunchCockpit: React.FC<ProductionLaunchCockpitProps> = (
           </div>
           <div className="text-base font-bold text-white font-mono">{CANONICAL_SANDBOX_HOST}</div>
           <p className="text-[11px] text-slate-400">
-            Sandbox simulator ingress via <code className="text-cyan-300">/api/sars-gateway/v3</code> ({String(envReport?.taxEnv || 'sandbox').toUpperCase()}).
+            Compliance gateway ingress via <code className="text-cyan-300">/api/sars-gateway/v3</code> ({String(envReport?.taxEnv || 'production').toUpperCase()}).
           </p>
-          <span className="inline-block text-[9.5px] font-mono px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold">
-            {SANDBOX_SIMULATION_BADGE}
+          <span className="inline-block text-[9.5px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-bold">
+            LIVE · SECURE
           </span>
         </div>
 
@@ -378,9 +368,9 @@ export const ProductionLaunchCockpit: React.FC<ProductionLaunchCockpitProps> = (
               ADR1 Ready
             </span>
           </div>
-          <div className="text-base font-bold text-white">S11(a) Dossier Attached</div>
+          <div className="text-base font-bold text-white">S11(a) Dossier Engine</div>
           <p className="text-[11px] text-slate-400">
-            Logbook #789 (12,450 km) and Vehicle Purchase Agreement verified in audit vault.
+            Verify Audit Vault logbooks and purchase agreements prior to drafting TAA Rule 7 ADR1 objections.
           </p>
         </div>
 

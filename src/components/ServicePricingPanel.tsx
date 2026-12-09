@@ -16,7 +16,7 @@ import {
   SAVED_SERVICE_PLANS,
   SubscriptionTierId,
 } from '../data/servicePricing';
-import { SANDBOX_SIMULATION_BADGE } from '../utils/envConfig';
+import { LIVE_SECURE_BADGE } from '../utils/envConfig';
 
 interface ServicePricingPanelProps {
   currentTier: SubscriptionTierId;
@@ -136,7 +136,7 @@ export const ServicePricingPanel: React.FC<ServicePricingPanelProps> = ({
             <span aria-hidden="true">·</span>
             <span>2026/2027 Compliance Year</span>
             <span aria-hidden="true">·</span>
-            <span className="font-mono text-amber-300 font-semibold">{SANDBOX_SIMULATION_BADGE}</span>
+            <span className="font-mono text-emerald-300 font-semibold">{LIVE_SECURE_BADGE}</span>
           </div>
           <h2 className="text-2xl font-bold text-white tracking-tight text-balance">
             Saved Service Price List &amp; Capitec Instant EFT (****5013)

@@ -209,11 +209,11 @@ export const Phase17SubscriptionAndTravelAuditor: React.FC<Phase17Props> = ({
       if (!res.ok) throw new Error('Download failed');
       const blob = await res.blob();
       downloadBlobFile(
-        `${isSandbox ? 'SANDBOX_ONLY_' : ''}SARS_BRS_Audit_Dossier_${Date.now()}.csv`,
+        `SARS_BRS_Audit_Dossier_${Date.now()}.csv`,
         blob,
         'text/csv;charset=utf-8;'
       );
-      showBanner('📥 Downloaded simulated SARS BRS Audit Dossier (Draft).');
+      showBanner('📥 Downloaded SARS BRS Audit Dossier.');
     } catch (e: any) {
       showBanner(`Download error: ${e.message}`);
     } finally {

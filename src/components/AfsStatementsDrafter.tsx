@@ -14,8 +14,7 @@ import { UserTaxProfile, TaxCycleSnapshot, RoleType } from '../types';
 import { downloadBlobFile } from '../utils/systemBridge';
 import { maskSarsTaxNumber, maskName, redactPiiInText } from '../lib/poipaMask';
 import {
-  isSandboxEnvironment,
-  SANDBOX_SIMULATION_BADGE,
+  LIVE_SECURE_BADGE,
   SANDBOX_DRAFT_DISCLAIMER,
   SANDBOX_SYSTEM_SIM_DISCLAIMER,
   SANDBOX_EXPORT_FOOTER
@@ -85,18 +84,19 @@ export const AfsStatementsDrafter: React.FC<AfsStatementsDrafterProps> = ({
       return;
     }
 
-    const isSandbox = isSandboxEnvironment();
     const timestamp = new Date().toISOString();
-    const submissionRef = `SIM-AFS-DRAFT-${Date.now().toString(36).toUpperCase()}`;
-    const companyName = maskName(profile.name || 'Sandton Entity');
+    const submissionRef = `AFS-PACK-${Date.now().toString(36).toUpperCase()}`;
+    const companyName = maskName(profile.name || 'Taxpayer Entity');
     const taxNumber = maskSarsTaxNumber(profile.sarsTaxNumber || repTaxNumber, false);
     const netProfit = (liveSnapshot.grossIncome || 0) - (liveSnapshot.operatingExpenses || 0);
 
     const content = [
-      ...(isSandbox ? [SANDBOX_SIMULATION_BADGE, SANDBOX_DRAFT_DISCLAIMER, ''] : []),
+      LIVE_SECURE_BADGE,
+      SANDBOX_DRAFT_DISCLAIMER,
+      '',
       '=========================================================================',
       'REPUBLIC OF SOUTH AFRICA - COMPANIES ACT 71 OF 2008 & TAA 28 OF 2011',
-      'ANNUAL FINANCIAL STATEMENTS & TAX COMPUTATION (SIMULATED / DRAFT)',
+      'ANNUAL FINANCIAL STATEMENTS & TAX COMPUTATION',
       `SUBMISSION REFERENCE: ${submissionRef}`,
       `REPORTING FRAMEWORK: ${accountingFramework}`,
       `ENTITY NAME: ${companyName}`,
@@ -104,25 +104,25 @@ export const AfsStatementsDrafter: React.FC<AfsStatementsDrafterProps> = ({
       `FINANCIAL YEAR END: 2026/2027 ASSESSMENT CYCLE`,
       '=========================================================================',
       '',
-      '1. STATEMENT OF COMPREHENSIVE INCOME (PROFIT & LOSS - DRAFT):',
+      '1. STATEMENT OF COMPREHENSIVE INCOME (PROFIT & LOSS):',
       `   Turnover (Revenue from Contracts with Customers): ${formatZAR(liveSnapshot.grossIncome || 0)}`,
       `   Cost of Sales & Operating Expenses: ${formatZAR(liveSnapshot.operatingExpenses || 0)}`,
       `   Net Operating Profit Before Tax: ${formatZAR(netProfit)}`,
       `   Estimated Corporate Income Tax (27%): ${formatZAR(liveSnapshot.netTaxLiabilityOrRefund || 0)}`,
       `   Retained Profit for Reinvestment: ${formatZAR(netProfit - (liveSnapshot.netTaxLiabilityOrRefund || 0))}`,
       '',
-      '2. TAX COMPUTATION & STATUTORY RECONCILIATION (SIMULATED / DRAFT):',
+      '2. TAX COMPUTATION & STATUTORY RECONCILIATION:',
       `   Gross Income per Section 1: ${formatZAR(liveSnapshot.grossIncome || 0)}`,
       `   Section 11(a) Deductions Incurred in Production of Income: ${formatZAR(liveSnapshot.operatingExpenses || 0)}`,
       `   Net Taxable Income Assessed: ${formatZAR(liveSnapshot.netTaxableIncome || 0)}`,
       `   Provisional Tax Balance: ${formatZAR(liveSnapshot.netTaxLiabilityOrRefund || 0)}`,
       '',
-      '3. DRAFT DECLARATION & REPRESENTATIVE REVIEW:',
+      '3. DECLARATION & REPRESENTATIVE REVIEW:',
       `   Representative Taxpayer: ${maskName(signedRecord ? signedRecord.signerName : repName)}`,
       `   Capacity / Designation: ${signedRecord ? signedRecord.designation : repTitle}`,
-      `   Sign-Off Status: ${signedRecord ? 'SIMULATED DRAFT REVIEWED' : 'DRAFT IN REVIEW'}`,
+      `   Sign-Off Status: ${signedRecord ? 'SIGNED OFF' : 'PENDING REVIEW'}`,
       `   Digital Timestamp: ${signedRecord ? signedRecord.timestamp : timestamp}`,
-      `   Simulation Hash: ${signedRecord ? signedRecord.hash : 'PENDING PRACTITIONER REVIEW'}`,
+      `   Verification Hash: ${signedRecord ? signedRecord.hash : 'PENDING SIGN-OFF'}`,
       '',
       '=========================================================================',
       SANDBOX_SYSTEM_SIM_DISCLAIMER,
@@ -131,17 +131,17 @@ export const AfsStatementsDrafter: React.FC<AfsStatementsDrafterProps> = ({
     const redactedContent = redactPiiInText(content);
 
     downloadBlobFile(
-      `${isSandbox ? 'SANDBOX_ONLY_' : ''}AFS_Tax_Pack_${companyName.replace(/[^a-zA-Z0-9]/g, '_')}_${submissionRef}.txt`,
+      `AFS_Tax_Pack_${companyName.replace(/[^a-zA-Z0-9]/g, '_')}_${submissionRef}.txt`,
       redactedContent,
       'text/plain;charset=utf-8;'
     );
 
     addAuditLog(
       'AFS_STATUTORY_PACK_DOWNLOADED',
-      `Exported simulated Annual Financial Statements draft pack (${submissionRef}) for ${companyName}.`,
+      `Exported Annual Financial Statements pack (${submissionRef}) for ${companyName}.`,
       'info'
     );
-    showBanner(`📥 Simulated AFS & Tax Draft Pack (${submissionRef}) downloaded!`);
+    showBanner(`📥 AFS & Tax Pack (${submissionRef}) downloaded!`);
   };
 
   return (

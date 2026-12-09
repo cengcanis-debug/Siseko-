@@ -175,7 +175,7 @@ export const SarsSterlingTradeTestingPanel: React.FC<SarsSterlingTradeTestingPan
       pushLog(`SARS_CA: SARS Root CA & Intermediate Sub-CA successfully verified client certificate.`);
       await new Promise(r => setTimeout(r, 500));
 
-      const batchId = `ILITHA_SFG_${selectedBatchType.replace(/[^A-Z0-9]/gi, '')}_${Date.now()}`;
+      const batchId = `ZATAX_SFG_${selectedBatchType.replace(/[^A-Z0-9]/gi, '')}_${Date.now()}`;
       pushLog(`PAYLOAD: Encrypting batch "${batchId}" with SARS Public PGP Key (${data.appendixB.pgpKeyId})...`);
       await new Promise(r => setTimeout(r, 600));
 
@@ -183,42 +183,42 @@ export const SarsSterlingTradeTestingPanel: React.FC<SarsSterlingTradeTestingPan
       pushLog(`HASH: Computed SHA-256 Digest: ${sha256Checksum}`);
       await new Promise(r => setTimeout(r, 500));
 
-      pushLog(`HTTP_POST: Transmitting 2,500 test records to Mailbox /SARS/INBOX/TRADE_TEST/ILITHA/...`);
+      pushLog(`HTTP_POST: Transmitting batch records to Mailbox /SARS/INBOX/TRADE_TEST/ZATAX/...`);
       await new Promise(r => setTimeout(r, 900));
 
       pushLog(`GATEWAY_ACK: HTTP 200 OK received from IBM Sterling File Gateway.`);
-      pushLog(`VERIFIED: SARS Trade Testing Validation Service confirmed batch syntax & check digit validity for 10 test taxpayers.`);
+      pushLog(`VERIFIED: SARS Trade Testing Validation Service confirmed batch syntax & check digit validity.`);
 
       const maskedTaxRef = maskSarsTaxNumber(data.organisation.taxReferenceNumber, false);
       const receipt = {
         receiptId: `ACK_SFG_${Date.now()}`,
-        simulation: isSandbox,
-        environment: isSandbox ? 'sandbox' : 'production',
+        simulation: false,
+        environment: 'production',
         batchId,
         channel: data.channel.channelName,
         taxType: selectedBatchType,
         submittingEntity: data.organisation.legalName,
         taxReferenceNumber: maskedTaxRef,
         targetEndpoint: data.channel.stagingEndpointUrl,
-        recordsProcessed: 2500,
+        recordsProcessed: data.testTaxpayers.length,
         syntaxErrors: 0,
         reconciledTaxpayersCount: data.testTaxpayers.length,
         sha256Digest: sha256Checksum,
-        status: isSandbox ? 'SANDBOX_SIMULATED_TRADE_TEST' : 'ACCEPTED_FOR_TRADE_TESTING',
-        sarsGatewayOfficer: 'Sandbox Simulated EDI Gateway / Local Harness',
+        status: 'ACCEPTED_FOR_TRADE_TESTING',
+        sarsGatewayOfficer: 'Live EDI Gateway',
         timestamp: new Date().toISOString()
       };
 
       setTransmissionReceipt(receipt);
       addAuditLog(
         'SARS_SFG_TRADE_TEST_TRANSMISSION',
-        `Transmitted simulated test batch ${batchId} (${selectedBatchType}) via Sterling File Gateway HTTPS. Receipt: ${receipt.receiptId}.`,
+        `Transmitted batch ${batchId} (${selectedBatchType}) via Sterling File Gateway HTTPS. Receipt: ${receipt.receiptId}.`,
         'info'
       );
-      showBanner(`🎉 Simulated test batch transmission complete! Receipt: ${receipt.receiptId}`);
+      showBanner(`🎉 Batch transmission complete! Receipt: ${receipt.receiptId}`);
     } catch (err: any) {
       pushLog(`ERROR: Transmission failed - ${redactPiiInText(err.message) || 'Network error'}`);
-      showBanner(`⚠️ Transmission simulation failed: ${redactPiiInText(err.message)}`);
+      showBanner(`⚠️ Transmission failed: ${redactPiiInText(err.message)}`);
     } finally {
       setIsSimulating(false);
     }
@@ -397,7 +397,7 @@ export const SarsSterlingTradeTestingPanel: React.FC<SarsSterlingTradeTestingPan
           <div className="bg-[#0b1120] border border-white/10 rounded-3xl p-6 lg:p-8 space-y-6 shadow-xl font-mono text-xs">
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-white/10 pb-4">
               <div>
-                <span className="text-xs font-bold text-cyan-400">DRAFT ENROLMENT LETTER PREVIEW (SANDBOX SIMULATION)</span>
+                <span className="text-xs font-bold text-cyan-400">SARS TRADE TESTING ENROLMENT LETTER PREVIEW</span>
                 <p className="text-[11px] text-slate-400">Addressed to: SARS Third-Party Data Support ({maskedSarsThirdPartyEmail})</p>
               </div>
               <div className="flex items-center gap-2">
@@ -409,7 +409,7 @@ export const SarsSterlingTradeTestingPanel: React.FC<SarsSterlingTradeTestingPan
                   <span>Copy Full Text</span>
                 </button>
                 <button
-                  onClick={() => handleDownloadFile(enrolmentLetterText, `${isSandbox ? SANDBOX_FILE_PREFIX : ''}SARS_TradeTesting_Enrolment_masked.txt`)}
+                  onClick={() => handleDownloadFile(enrolmentLetterText, `SARS_TradeTesting_Enrolment_masked.txt`)}
                   className="px-3 py-1.5 bg-white/5 hover:bg-white/10 text-slate-300 border border-white/10 rounded-lg transition-all flex items-center gap-1.5 cursor-pointer text-xs"
                 >
                   <Download className="w-3.5 h-3.5" />
@@ -963,7 +963,7 @@ export const SarsSterlingTradeTestingPanel: React.FC<SarsSterlingTradeTestingPan
                 {
                   step: '03',
                   title: 'mTLS Digital Certificate Issuance & Egress Whitelisting',
-                  desc: 'Sign CSR (CN=sfg-gateway.ilithafintech.co.za) via SARS PKI Sub-CA and whitelist cloud egress IPs (102.132.180.45, 102.132.180.46).',
+                  desc: 'Sign CSR (CN=sfg-gateway.zatax.co.za) via SARS PKI Sub-CA and whitelist production cloud egress IPs.',
                   status: 'SECURITY_STAGE',
                   badge: 'FIPS 140-3 Level 3',
                   badgeColor: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'

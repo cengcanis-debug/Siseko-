@@ -33,7 +33,7 @@ import {
   redactSandboxTextIdentifiers,
   sanitizeSandboxEmail,
 } from './popiaMasking';
-import { SANDBOX_SUPPORT_EMAIL } from './envConfig';
+import { SUPPORT_CONTACT_EMAIL } from './envConfig';
 
 export type EightViewKey =
   | 'vat'
@@ -107,15 +107,6 @@ export interface UnifiedEightViewsModel {
   perTransactionMatrix: TransactionEightViewRow[];
 }
 
-const CORE_MATCHERS = [
-  { key: 'anglo', shortLabel: 'Anglo', match: (tx: TaxTransaction) => tx.id === 'tx-101' || /anglo/i.test(tx.description) },
-  { key: 'dell', shortLabel: 'Dell', match: (tx: TaxTransaction) => tx.id === 'tx-102' || /dell/i.test(tx.description) },
-  { key: 'allan_gray', shortLabel: 'Allan Gray', match: (tx: TaxTransaction) => tx.id === 'tx-103' || /allan\s*gray/i.test(tx.description) },
-  { key: 'vodacom', shortLabel: 'Vodacom', match: (tx: TaxTransaction) => tx.id === 'tx-104' || /vodacom/i.test(tx.description) },
-  { key: 'uber', shortLabel: 'Uber', match: (tx: TaxTransaction) => tx.id === 'tx-105' || /uber/i.test(tx.description) },
-  { key: 'woolworths', shortLabel: 'Woolworths', match: (tx: TaxTransaction) => tx.id === 'tx-106' || /woolworths/i.test(tx.description) },
-];
-
 export function selectCoreSixTransactions(
   transactions: TaxTransaction[],
   fallbackPool: TaxTransaction[] = []
@@ -124,21 +115,11 @@ export function selectCoreSixTransactions(
   const selected: TaxTransaction[] = [];
   const usedIds = new Set<string>();
 
-  for (const matcher of CORE_MATCHERS) {
-    const found = combined.find((tx) => !usedIds.has(tx.id) && matcher.match(tx));
-    if (found) {
-      selected.push(found);
-      usedIds.add(found.id);
-    }
-  }
-
-  if (selected.length < 6) {
-    for (const tx of transactions) {
-      if (selected.length >= 6) break;
-      if (!usedIds.has(tx.id)) {
-        selected.push(tx);
-        usedIds.add(tx.id);
-      }
+  for (const tx of combined) {
+    if (selected.length >= 6) break;
+    if (!usedIds.has(tx.id)) {
+      selected.push(tx);
+      usedIds.add(tx.id);
     }
   }
 
@@ -146,10 +127,7 @@ export function selectCoreSixTransactions(
 }
 
 export function getShortVendorLabel(tx: TaxTransaction): string {
-  for (const m of CORE_MATCHERS) {
-    if (m.match(tx)) return m.shortLabel;
-  }
-  return tx.description.split(/[-–—]/)[0].trim().slice(0, 20) || tx.id;
+  return (tx.description || '').split(/[-–—]/)[0].trim().slice(0, 24) || tx.id;
 }
 
 function round2(val: number): number {
@@ -164,7 +142,7 @@ export function buildUnifiedEightViewsModel(
   transactions: TaxTransaction[],
   profile: UserTaxProfile,
   rules: TaxRulesConfig = DEFAULT_TAX_RULES,
-  isSandbox: boolean = true
+  isSandbox: boolean = false
 ): UnifiedEightViewsModel {
   const coreTransactions = transactions;
 
@@ -244,7 +222,7 @@ export function buildUnifiedEightViewsModel(
       postEntry(bankCode, bankName, 'Asset', 0, tx.amount, tx.id);
       capitalAndRetirementAllowances = round2(capitalAndRetirementAllowances + netExVat);
     } else if (tx.type === 'investment') {
-      postEntry('1600', 'Retirement Annuity Plan (Allan Gray §11F)', 'Asset', tx.amount, 0, tx.id);
+      postEntry('1600', 'Retirement Annuity Plan (§11F)', 'Asset', tx.amount, 0, tx.id);
       postEntry(bankCode, bankName, 'Asset', 0, tx.amount, tx.id);
       capitalAndRetirementAllowances = round2(capitalAndRetirementAllowances + tx.amount);
     } else {
@@ -315,13 +293,13 @@ export function buildUnifiedEightViewsModel(
     {
       label: 'Company VAT Registration',
       category: 'VAT201 / Taxpayer Profile',
-      maskedValue: `VAT ${maskVatNumber(profile.vatNumber || 'VAT-TOK-4910', isSandbox)}`,
+      maskedValue: `VAT ${maskVatNumber(profile.vatNumber || '', isSandbox)}`,
       rule: 'Fully masked under POPIA §19 (last 4 audit-only)',
     },
     {
       label: 'Income Tax Reference',
       category: 'IRP6 / IT14 / ITA34',
-      maskedValue: maskCompanyTaxRef(profile.sarsTaxNumber || 'TAX-TOK-8273', isSandbox),
+      maskedValue: maskCompanyTaxRef(profile.sarsTaxNumber || '', isSandbox),
       rule: 'Fully masked under POPIA §19',
     },
     {
@@ -333,25 +311,25 @@ export function buildUnifiedEightViewsModel(
     {
       label: 'PAYE / SDL / UIF Numbers',
       category: 'EMP201 / EMP501',
-      maskedValue: `PAYE ${maskPayeNumber(profile.payeNumber || 'PAYE-TOK-4910', isSandbox)} · SDL ${maskSdlNumber(initialEmp501InterimDeclaration.sdlReferenceNumber, isSandbox)} · UIF ${maskUifNumber(initialEmp501InterimDeclaration.uifReferenceNumber, isSandbox)}`,
+      maskedValue: `PAYE ${maskPayeNumber(profile.payeNumber || '', isSandbox)} · SDL ${maskSdlNumber(initialEmp501InterimDeclaration.sdlReferenceNumber || '', isSandbox)} · UIF ${maskUifNumber(initialEmp501InterimDeclaration.uifReferenceNumber || '', isSandbox)}`,
       rule: 'Fully masked under POPIA §19',
     },
     {
       label: 'Director / Taxpayer SA ID',
       category: 'POPIA §19 Identity',
       maskedValue: maskSAId(profile.idNumber),
-      rule: 'TOK_RSA_ID_XXXXXX_XXX_081 format only',
+      rule: 'TOK_RSA_ID format only',
     },
     {
       label: 'Employee IRP5 Identity',
       category: 'EMP501 Exports',
-      maskedValue: `${maskEmployeeExportName(sampleEmployee?.employeeName || 'N. Dlamini', isSandbox)} (${maskEmployeeIdNumber(sampleEmployee?.employeeIdNumber || 'TOK_RSA_ID_XXXXXX_XXX_081', isSandbox)})`,
+      maskedValue: `${maskEmployeeExportName(sampleEmployee?.employeeName || 'Primary Employee', isSandbox)} (${maskEmployeeIdNumber(sampleEmployee?.employeeIdNumber || '', isSandbox)})`,
       rule: 'Initial + Surname · TOK_RSA_ID format',
     },
     {
       label: 'Bank & Contact Channels',
       category: 'Fintech Rails / Support',
-      maskedValue: `${maskSandboxBankAccount('BANK-TOK-2841', isSandbox)} · ${sanitizeSandboxEmail(profile.email)}`,
+      maskedValue: `${maskSandboxBankAccount('BANK-TOK', isSandbox)} · ${sanitizeSandboxEmail(profile.email)}`,
       rule: 'Bank fully masked · Masked email format',
     },
     {
@@ -378,7 +356,7 @@ export function buildUnifiedEightViewsModel(
     let fintechView = `Settled via ${tx.bankAccountSource} feed`;
     const popiaView = redactSandboxTextIdentifiers(`${shortLabel}: Bank ${maskSandboxBankAccount('BANK-TOK', isSandbox)}`);
 
-    if (/anglo/i.test(tx.description)) {
+    if (tx.type === 'income') {
       vatView = `Output VAT R ${vatAmt.toFixed(2)} (Box 1/4 Standard 15%)`;
       payrollView = 'Revenue funding payroll pool (no PAYE withheld on B2B fee)';
       provisionalView = `+R ${netExVat.toFixed(2)} Gross Income (IRP6 Period 1/2 basis)`;
@@ -386,7 +364,7 @@ export function buildUnifiedEightViewsModel(
       bookkeepingView = `Dr Capitec ****5013 R ${tx.amount.toFixed(2)} / Cr Revenue R ${netExVat.toFixed(2)} & Output VAT R ${vatAmt.toFixed(2)}`;
       auditView = 'Tax invoice issued under VAT Act §20(4) (>R5,000)';
       fintechView = 'Instant EFT settlement via Capitec Bank (****5013)';
-    } else if (/dell/i.test(tx.description)) {
+    } else if (tx.type === 'asset') {
       vatView = `Capital Input VAT R ${vatAmt.toFixed(2)} Claimable (Box 14)`;
       payrollView = 'Tool-of-trade asset allocation (not a Seventh Schedule fringe benefit)';
       provisionalView = `-R ${netExVat.toFixed(2)} Capital Allowance (§11(e)/§12B)`;
@@ -394,15 +372,23 @@ export function buildUnifiedEightViewsModel(
       bookkeepingView = `Dr Asset R ${netExVat.toFixed(2)} & Input VAT R ${vatAmt.toFixed(2)} / Cr Capitec ****5013 R ${tx.amount.toFixed(2)}`;
       auditView = 'Serial-numbered invoice & Fixed Asset Register proof';
       fintechView = 'EFT hardware procurement tracked in Asset Subledger';
-    } else if (/allan\s*gray/i.test(tx.description)) {
+    } else if (tx.type === 'investment') {
       vatView = 'Exempt Financial Service (VAT Act §12(a) — R 0.00)';
       payrollView = 'IRP5 Code 4006 / Employer-employee RA §11F payroll deduction benchmark';
       provisionalView = `-R ${tx.amount.toFixed(2)} §11F Retirement Deduction (27.5% cap check)`;
       companyTaxView = 'IT14 Employer fund / §11F retirement contribution reconciliation';
       bookkeepingView = `Dr Retirement Contribution R ${tx.amount.toFixed(2)} / Cr Capitec ****5013 R ${tx.amount.toFixed(2)}`;
-      auditView = 'IT3(f) / Allan Gray §11F Contribution Certificate required';
-      fintechView = 'Automated wealth-platform EFT rail (Capitec ****5013 → Allan Gray)';
-    } else if (/vodacom/i.test(tx.description)) {
+      auditView = 'IT3(f) / §11F Contribution Certificate required';
+      fintechView = 'Automated wealth-platform EFT rail (Capitec ****5013)';
+    } else if (!tx.isDeductible) {
+      vatView = `Input VAT DENIED (R 0.00 of R ${vatAmt.toFixed(2)} — VAT Act §17(2)(a))`;
+      payrollView = 'Flagged: Seventh Schedule ¶2(c) taxable meal benefit if staff-related';
+      provisionalView = 'R 0.00 Excluded from IRP6 deductions (§23(c) / flagged mixed-use)';
+      companyTaxView = `IT14 Permanent Tax Add-Back (+R ${tx.amount.toFixed(2)} under §23(c))`;
+      bookkeepingView = `Dr Non-Deductible Entertainment R ${tx.amount.toFixed(2)} / Cr Capitec ****5013 R ${tx.amount.toFixed(2)}`;
+      auditView = 'Pre-Audit Shield Flagged (prevents SARS understatement penalty §222)';
+      fintechView = 'Merchant anomaly trigger in mixed-use classifier';
+    } else if (tx.category.toLowerCase().includes('telecom')) {
       const claimableVat = round2(vatAmt * apportion);
       const deductibleCost = round2((tx.amount - claimableVat) * apportion);
       vatView = `Input VAT R ${claimableVat.toFixed(2)} (80% of R ${vatAmt.toFixed(2)} — Box 15)`;
@@ -412,22 +398,24 @@ export function buildUnifiedEightViewsModel(
       bookkeepingView = `Dr Telecoms 80%/20% & Input VAT R ${claimableVat.toFixed(2)} / Cr Capitec ****5013 R ${tx.amount.toFixed(2)}`;
       auditView = 'Requires Interpretation Note 47 floorplan / usage log substantiation';
       fintechView = 'Recurring telco EFT rail supporting cloud & API uptime';
-    } else if (/uber/i.test(tx.description)) {
-      vatView = 'Exempt Public Passenger Transport (VAT Act §12(g) — R 0.00)';
+    } else if (tx.category.toLowerCase().includes('travel')) {
+      vatView = 'Exempt Public Passenger Transport / Business Travel (VAT Act §12(g) — R 0.00)';
       payrollView = 'Reimbursive client travel vs §8(1)(b) travel allowance (Code 3701/3702)';
       provisionalView = `-R ${tx.amount.toFixed(2)} §11(a) Local Business Travel`;
       companyTaxView = `IT14 100% Deductible Travel Expense §11(a) (-R ${tx.amount.toFixed(2)})`;
       bookkeepingView = `Dr Travel Expense R ${tx.amount.toFixed(2)} / Cr Capitec ****5013 R ${tx.amount.toFixed(2)}`;
-      auditView = 'Corroborate with Vault Logbook #789 & ADR1 Source Code 4015 proof';
+      auditView = 'Corroborate with Vault Logbook & ADR1 Source Code 4015 proof';
       fintechView = 'Digital mobility platform API e-receipt ingestion';
-    } else if (/woolworths/i.test(tx.description)) {
-      vatView = `Input VAT DENIED (R 0.00 of R ${vatAmt.toFixed(2)} — VAT Act §17(2)(a))`;
-      payrollView = 'Flagged: Seventh Schedule ¶2(c) taxable meal benefit if staff-related';
-      provisionalView = 'R 0.00 Excluded from IRP6 deductions (§23(c) / flagged mixed-use)';
-      companyTaxView = `IT14 Permanent Tax Add-Back (+R ${tx.amount.toFixed(2)} under §23(c))`;
-      bookkeepingView = `Dr Non-Deductible Entertainment R ${tx.amount.toFixed(2)} / Cr Capitec ****5013 R ${tx.amount.toFixed(2)}`;
-      auditView = 'Pre-Audit Shield Flagged (prevents SARS understatement penalty §222)';
-      fintechView = 'Merchant MCC 5411 / Café anomaly trigger in mixed-use classifier';
+    } else {
+      const claimableVat = round2(vatAmt * apportion);
+      const deductibleCost = round2((tx.amount - claimableVat) * apportion);
+      vatView = `Input VAT R ${claimableVat.toFixed(2)} Claimable (Box 15)`;
+      payrollView = 'General operating expense (no direct EMP201 payroll withholding impact)';
+      provisionalView = `-R ${deductibleCost.toFixed(2)} §11(a) Operating Deduction`;
+      companyTaxView = `IT14 §11(a) Operating Expense (-R ${deductibleCost.toFixed(2)})`;
+      bookkeepingView = `Dr Operating Expense R ${deductibleCost.toFixed(2)} & Input VAT R ${claimableVat.toFixed(2)} / Cr Capitec ****5013 R ${tx.amount.toFixed(2)}`;
+      auditView = 'Standard tax invoice retention (5 years TAA §29)';
+      fintechView = `Settled via ${tx.bankAccountSource} feed`;
     }
 
     return {

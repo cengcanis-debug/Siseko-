@@ -37,7 +37,7 @@ export class ApiUserRepository implements IUserRepository {
     });
     if (!response.ok) {
       const errBody = await response.json().catch(() => null);
-      throw new Error(errBody?.error || 'Failed to fetch user from sandbox API');
+      throw new Error(errBody?.error || 'Failed to fetch user from API');
     }
     const json = await response.json();
     return normalizeUserPayload(json);
@@ -58,7 +58,7 @@ export class ApiUserRepository implements IUserRepository {
     });
     if (!response.ok) {
       const errBody = await response.json().catch(() => null);
-      throw new Error(errBody?.error || 'Failed to update user in sandbox API');
+      throw new Error(errBody?.error || 'Failed to update user in API');
     }
     const json = await response.json();
     return normalizeUserPayload(json);

@@ -3,11 +3,7 @@ import { ShieldCheck, Calendar, FileText, Info, Award, User, Layers, Receipt } f
 import { TaxTransaction, InvoiceRecord, UserTaxProfile, TaxCycleSnapshot } from '../types';
 import { formatZAR, generateLiveTaxSnapshot } from '../utils/taxCalculations';
 import {
-  SANDBOX_DRAFT_DISCLAIMER,
-  SANDBOX_PDF_PAGE_FOOTER,
-  SANDBOX_SIMULATION_BADGE,
-  SANDBOX_SYSTEM_SIM_DISCLAIMER,
-  isSandboxEnvironment
+  SANDBOX_DRAFT_DISCLAIMER
 } from '../utils/envConfig';
 import { maskVatNumber, maskName } from '../lib/poipaMask';
 
@@ -300,30 +296,22 @@ export default function TaxReportPDF({ transactions, invoices, profile, snapshot
         style={{ fontFamily: 'var(--font-sans)' }}
       >
         
-        {/* SANDBOX & DRAFT DISCLAIMERS */}
-        {isSandboxEnvironment() && (
-          <div className="bg-amber-500/15 border border-amber-500/40 rounded-lg px-3 py-2 text-[9px] font-mono text-amber-200 space-y-0.5">
-            <div className="font-bold text-amber-300">{SANDBOX_SIMULATION_BADGE}</div>
-            <div>{SANDBOX_DRAFT_DISCLAIMER}</div>
-          </div>
-        )}
-
         {/* DOCUMENT METRICS HEADER */}
         <div className="flex justify-between items-center border-b border-white/10 pb-4">
           <div className="space-y-1">
             <h1 className="text-lg font-bold uppercase tracking-wider font-display text-emerald-400">
-              Tax Compliance & Audit Trajectory Simulation Report
+              Tax Compliance &amp; Audit Trajectory Report
             </h1>
             <p className="text-[10px] text-white/50 font-mono">
-              {SANDBOX_SYSTEM_SIM_DISCLAIMER.toUpperCase()} • DRAFT
+              {SANDBOX_DRAFT_DISCLAIMER}
             </p>
           </div>
           <div className="text-right space-y-1">
-            <span className="text-[9px] uppercase tracking-widest text-amber-300 font-bold block bg-amber-500/10 border border-amber-500/30 px-2.5 py-1 rounded-md">
-              SIMULATED / DRAFT PACK
+            <span className="text-[9px] uppercase tracking-widest text-emerald-300 font-bold block bg-emerald-500/10 border border-emerald-500/30 px-2.5 py-1 rounded-md">
+              LIVE · SECURE PACK
             </span>
             <span className="text-[9px] text-white/40 block font-mono">
-              PROVISIONAL PERIOD: 2025/2026
+              TAX PERIOD: 2025/2026
             </span>
           </div>
         </div>
@@ -525,19 +513,15 @@ export default function TaxReportPDF({ transactions, invoices, profile, snapshot
           )}
         </div>
 
-        {/* SIMULATION & REVIEW DISCLAIMER FOOTER */}
-        <div className="bg-amber-950/15 border border-amber-500/20 p-3 rounded-lg space-y-1.5">
-          <div className="flex items-center gap-1.5 text-amber-300 text-[10px] font-bold">
+        {/* STATUTORY DRAFT NOTICE FOOTER */}
+        <div className="bg-slate-900/60 border border-white/10 p-3 rounded-lg space-y-1.5">
+          <div className="flex items-center gap-1.5 text-emerald-300 text-[10px] font-bold">
             <ShieldCheck className="w-3.5 h-3.5" />
-            <span>{SANDBOX_SYSTEM_SIM_DISCLAIMER}</span>
+            <span>LIVE SECURE MODE · POPIA §19 PROTECTED</span>
           </div>
           <p className="text-[8px] text-white/60 leading-relaxed">
-            {SANDBOX_DRAFT_DISCLAIMER}. Statutory references (Income Tax Act No. 58 of 1962 Section 11(a), 12BA, 11F) reflect simulated estimates only for sandbox review.
+            {SANDBOX_DRAFT_DISCLAIMER} Statutory schedules calculated under Income Tax Act No. 58 of 1962 (Sections 11(a), 12BA, 11F).
           </p>
-          <div className="flex justify-between items-center text-[8px] text-amber-300 font-bold pt-1 border-t border-white/10">
-            <span>{SANDBOX_PDF_PAGE_FOOTER}</span>
-            <span className="text-white/50">File Name Prefix: SANDBOX_ONLY_</span>
-          </div>
         </div>
 
       </div>

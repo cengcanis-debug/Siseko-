@@ -17,7 +17,7 @@ import {
 import { EntityProfile } from '../types';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
 import { maskSarsTaxNumber, maskName, redactPiiInText } from '../lib/poipaMask';
-import { isSandboxEnvironment, SANDBOX_SIMULATION_BADGE, SANDBOX_DRAFT_DISCLAIMER, SANDBOX_SYSTEM_SIM_DISCLAIMER, SANDBOX_EXPORT_FOOTER } from '../utils/envConfig';
+import { LIVE_SECURE_BADGE, LIVE_COMPLIANCE_DISCLAIMER, LIVE_EXPORT_FOOTER } from '../utils/envConfig';
 
 interface TwoPotRetirementSimulatorProps {
   profile: EntityProfile;
@@ -74,15 +74,15 @@ export const TwoPotRetirementSimulator: React.FC<TwoPotRetirementSimulatorProps>
   const handleDownloadTwoPotReport = () => {
     const timestamp = new Date().toISOString();
     const submissionRef = generateSubmissionRef('SARS-TWOPOT');
-    const isSandbox = isSandboxEnvironment();
-    const taxpayerName = maskName(profile.profile?.name || 'Sandton Entity');
+    const taxpayerName = maskName(profile.profile?.name || 'Taxpayer Entity');
     const taxNumber = maskSarsTaxNumber(profile.profile?.sarsTaxNumber, false);
 
     const content = [
-      ...(isSandbox ? [`# ${SANDBOX_SIMULATION_BADGE}`, `# ${SANDBOX_DRAFT_DISCLAIMER}`] : []),
+      `# ${LIVE_SECURE_BADGE}`,
+      `# ${LIVE_COMPLIANCE_DISCLAIMER}`,
       '# =====================================================================',
       '# REPUBLIC OF SOUTH AFRICA - REVENUE LAWS AMENDMENT ACT',
-      '# TWO-POT RETIREMENT SYSTEM TAX SIMULATION REPORT (DRAFT)',
+      '# TWO-POT RETIREMENT SYSTEM TAX ASSESSMENT REPORT',
       `# REFERENCE: ${submissionRef}`,
       `# TAXPAYER: ${taxpayerName} [Tax Ref: ${taxNumber}]`,
       `# DATE: ${timestamp}`,
@@ -94,10 +94,10 @@ export const TwoPotRetirementSimulator: React.FC<TwoPotRetirementSimulatorProps>
       `- Savings Pot (1/3 Active Savings + Initial Seeding): ${formatZAR(savingsPotValue)} (Accessible pre-retirement once per tax year, min R2,000)`,
       `- Retirement Pot (2/3 Active Savings): ${formatZAR(retirementPotValue)} (Strictly locked until age 55+)`,
       '',
-      '2. SIMULATED PRE-RETIREMENT WITHDRAWAL IMPACT:',
+      '2. PRE-RETIREMENT WITHDRAWAL IMPACT:',
       `- Requested Gross Withdrawal: ${formatZAR(clampedWithdrawal)}`,
       `- Taxpayer Marginal Tax Bracket: ${taxpayerMarginalRate}%`,
-      `- Estimated Electronic Tax Directive Withholding (Simulated): ${formatZAR(sarsMarginalTaxDeduction)}`,
+      `- Estimated Tax Directive Withholding: ${formatZAR(sarsMarginalTaxDeduction)}`,
       `- Net Cash Available in Pocket: ${formatZAR(netCashInPocket)}`,
       '',
       '3. LONG-TERM COMPOUND OPPORTUNITY COST:',
@@ -105,17 +105,16 @@ export const TwoPotRetirementSimulator: React.FC<TwoPotRetirementSimulatorProps>
       `- Forfeited Tax-Free Compounding Wealth: ${formatZAR(lostRetirementWealth)}`,
       '',
       '=====================================================================',
-      SANDBOX_SYSTEM_SIM_DISCLAIMER,
-      SANDBOX_EXPORT_FOOTER
+      LIVE_EXPORT_FOOTER
     ].join('\n');
 
     downloadBlobFile(
-      `${isSandbox ? 'SANDBOX_ONLY_' : ''}TwoPot_Simulation_${submissionRef}.txt`,
+      `TwoPot_Report_${submissionRef}.txt`,
       redactPiiInText(content),
       'text/plain;charset=utf-8;'
     );
 
-    addAuditLog('TWO_POT_REPORT_DOWNLOADED', `Exported Two-Pot Retirement Simulation Report (${submissionRef}) for ${taxpayerName}.`);
+    addAuditLog('TWO_POT_REPORT_DOWNLOADED', `Exported Two-Pot Retirement Tax Report (${submissionRef}) for ${taxpayerName}.`);
     showBanner(`📥 Two-Pot Tax Simulation Report (${submissionRef}) downloaded!`);
   };
 

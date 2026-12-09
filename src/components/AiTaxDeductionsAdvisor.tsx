@@ -370,26 +370,27 @@ export const AiTaxDeductionsAdvisor: React.FC<AiTaxDeductionsAdvisorProps> = ({
     if (!analysisResult) return;
     const submissionRef = generateSubmissionRef('SARS-DED-ADVISOR');
 
-    const isSandbox = isSandboxEnvironment();
     const headers = [
-      ...(isSandbox ? [SANDBOX_SIMULATION_BADGE, SANDBOX_DRAFT_DISCLAIMER, ''] : []),
+      SANDBOX_SIMULATION_BADGE,
+      SANDBOX_DRAFT_DISCLAIMER,
+      '',
       '================================================================================',
       'REPUBLIC OF SOUTH AFRICA • INCOME TAX ACT NO. 58 OF 1962',
-      'AI-ASSISTED TAX DEDUCTIONS, ALLOWANCES & CREDITS SIMULATION DOSSIER (DRAFT)',
+      'AI-ASSISTED TAX DEDUCTIONS, ALLOWANCES & CREDITS DOSSIER',
       `REPORT REFERENCE:       ${submissionRef}`,
       `TAXPAYER ENTITY:        ${maskName(profile.name)} [Tax Ref: ${maskSarsTaxNumber(profile.sarsTaxNumber, false)}]`,
       `STATUTORY RATE:         ${((profile.taxBracketRate || 0.27) * 100).toFixed(0)}%`,
       `EVALUATION DATE:        ${new Date().toISOString()}`,
       `TOTAL POTENTIAL SAVING: ${formatZAR(analysisResult.totalIdentifiedSavingsZAR)}`,
       `AUDIT RISK ASSESSMENT:  ${analysisResult.auditRiskAssessment}`,
-      `STATUS:                 SIMULATED / DRAFT - ${SANDBOX_SYSTEM_SIM_DISCLAIMER}`,
+      `STATUS:                 ${SANDBOX_SYSTEM_SIM_DISCLAIMER}`,
       '================================================================================',
       '',
-      'EXECUTIVE SUMMARY (SIMULATED / DRAFT):',
+      'EXECUTIVE SUMMARY:',
       analysisResult.summary,
       '',
       '--------------------------------------------------------------------------------',
-      'SIMULATED DEDUCTION OPPORTUNITIES & SARS LEGAL REFERENCES (NOT FILED):',
+      'DEDUCTION OPPORTUNITIES & SARS LEGAL REFERENCES:',
       '--------------------------------------------------------------------------------'
     ];
 
@@ -412,13 +413,13 @@ export const AiTaxDeductionsAdvisor: React.FC<AiTaxDeductionsAdvisorProps> = ({
 
     const content = redactPiiInText([...headers, ...body, SANDBOX_SYSTEM_SIM_DISCLAIMER, SANDBOX_EXPORT_FOOTER].join('\n'));
     downloadBlobFile(
-      `${isSandbox ? 'SANDBOX_ONLY_' : ''}AI_Tax_Deductions_Draft_${submissionRef}.txt`,
+      `AI_Tax_Deductions_Dossier_${submissionRef}.txt`,
       content,
       'text/plain;charset=utf-8;'
     );
 
-    addAuditLog('AI_DEDUCTIONS_DOSSIER_DOWNLOADED', `Exported simulated AI Tax Deductions Draft Dossier (${submissionRef}).`);
-    showBanner(`📥 Simulated AI Tax Deductions Dossier (${submissionRef}) downloaded!`);
+    addAuditLog('AI_DEDUCTIONS_DOSSIER_DOWNLOADED', `Exported AI Tax Deductions Dossier (${submissionRef}).`);
+    showBanner(`📥 AI Tax Deductions Dossier (${submissionRef}) downloaded!`);
   };
 
   const filteredSuggestions = analysisResult?.suggestions.filter(s => {

@@ -21,8 +21,8 @@ export interface SarsIt3dFileHeader {
   taxYear: string; // e.g. '2026'
   periodStartDate: string; // e.g. '2026-03-01'
   periodEndDate: string; // e.g. '2026-08-31'
-  reportingCode?: string; // e.g. 'ILITHA-FOUNDATION'
-  environment?: string; // e.g. 'SANDBOX'
+  reportingCode?: string; // e.g. 'ZATAX-PBO'
+  environment?: string; // e.g. 'LIVE'
 }
 
 export interface SarsIt3dSubmittingEntity {
@@ -32,7 +32,7 @@ export interface SarsIt3dSubmittingEntity {
   periodStartDate: string;
   periodEndDate: string;
   entityType: string; // e.g. 'COMPANY'
-  entityName: string; // e.g. 'Ilitha Fintech Pty Ltd'
+  entityName: string; // e.g. 'ZAtax PBO Entity'
   contactFirstName: string;
   contactSurname: string;
   contactEmail: string;
@@ -42,7 +42,7 @@ export interface SarsIt3dReportingEntity {
   recordType: 'H';
   recordId: 'REI';
   pboNumber: string; // e.g. 'PBO-TOK-3456'
-  pboName: string; // e.g. 'Ilitha Foundation'
+  pboName: string; // e.g. 'ZAtax PBO Foundation'
 }
 
 export interface SarsIt3dDonorEntity {
@@ -52,7 +52,7 @@ export interface SarsIt3dDonorEntity {
   idType?: 'ID' | 'PASSPORT' | 'REG' | 'TAXREF' | string;
   idOrPassport: string; // TOK_RSA_ID_XXXXXX_XXX_081 format
   taxNumber: string; // Masked SARS tax reference
-  fullName: string; // Masked initial + surname (e.g. N. Khumalo)
+  fullName: string; // Masked initial + surname (e.g. T. Sithole)
   address: string; // Suburb + town only
   email: string; // n***@*****.co.za format
   phone: string; // +27 ** *** **89 format
@@ -362,8 +362,8 @@ export async function validate_it3d_file(
 }
 
 function isCompactDeiFields(parts: string[]): boolean {
-  // Unprefixed: DEI|INDIVIDUAL|ID|****2914|TEST DONOR|20260415|500000|CASH|18A-2026-001T|ILITHA-FOUNDATION
-  // Prefixed:   H|DEI|INDIVIDUAL|ID|****2914|TEST DONOR|20260415|500000|CASH|18A-2026-001T|ILITHA-FOUNDATION
+  // Unprefixed: DEI|INDIVIDUAL|ID|****2914|T. DONOR|20260415|500000|CASH|18A-2026-001T|ZATAX-PBO
+  // Prefixed:   H|DEI|INDIVIDUAL|ID|****2914|T. DONOR|20260415|500000|CASH|18A-2026-001T|ZATAX-PBO
   if (parts[0] === 'DEI') return true;
   if (
     parts[0] === 'H' &&
@@ -688,7 +688,7 @@ export function parseSarsIt3dFlatFile(rawContent: string): SarsIt3dParsedSubmiss
     const centsRaw = parts[offset + 6] || '0';
     const donationNature = ((parts[offset + 7] || 'CASH').toUpperCase() as any);
     const certRef = parts[offset + 8] || '';
-    const entityCode = parts[offset + 9] || header?.reportingCode || 'ILITHA-FOUNDATION';
+    const entityCode = parts[offset + 9] || header?.reportingCode || 'ZATAX-PBO';
 
     const masked = isPopiaMaskedId(idNum);
     const idVal = validateSouthAfricanId(idNum);
@@ -739,7 +739,7 @@ export function parseSarsIt3dFlatFile(rawContent: string): SarsIt3dParsedSubmiss
       reportingEntity = {
         recordType: 'H',
         recordId: 'REI',
-        pboNumber: entityCode.toUpperCase().includes('ILITHA') ? 'PBO-TOK-3456' : 'PBO-TOK-4567',
+        pboNumber: entityCode.toUpperCase().includes('ZATAX') ? 'PBO-TOK-3456' : 'PBO-TOK-4567',
         pboName: entityCode
       };
     }
@@ -778,14 +778,14 @@ export function parseSarsIt3dFlatFile(rawContent: string): SarsIt3dParsedSubmiss
           }
           break;
 
-        case 'IT3D': // Compact BRSv4.0 SANDBOX Header: H|IT3D|2026|ILITHA-FOUNDATION|BRSv4.0|SANDBOX
+        case 'IT3D': // Compact BRSv4.0 Header: H|IT3D|2026|ZATAX-PBO|BRSv4.0|LIVE
           if (parts.length < 4) {
             errors.push(`Line ${index + 1}: IT3D header requires at least 4 fields (H|IT3D|TaxYear|Entity|BRSVersion|Env).`);
           } else {
             const taxYr = parts[2] || '2026';
-            const repEntity = parts[3] || 'ILITHA-FOUNDATION';
+            const repEntity = parts[3] || 'ZATAX-PBO';
             const brsVer = parts[4] || 'BRSv4.0';
-            const envTag = parts[5] || 'SANDBOX';
+            const envTag = parts[5] || 'LIVE';
             header = {
               recordType: 'H',
               recordId: 'IT3D',
@@ -800,7 +800,7 @@ export function parseSarsIt3dFlatFile(rawContent: string): SarsIt3dParsedSubmiss
               reportingEntity = {
                 recordType: 'H',
                 recordId: 'REI',
-                pboNumber: repEntity.toUpperCase().includes('ILITHA') ? 'PBO-TOK-3456' : 'PBO-TOK-4567',
+                pboNumber: repEntity.toUpperCase().includes('ZATAX') ? 'PBO-TOK-3456' : 'PBO-TOK-4567',
                 pboName: repEntity
               };
             }
@@ -981,31 +981,31 @@ export function parseSarsIt3dFlatFile(rawContent: string): SarsIt3dParsedSubmiss
 }
 
 export const SAMPLE_USER_IT3D_PAYLOAD = `H|FH|4.0|2026|2026-03-01|2026-08-31
-H|SE|2026|2026-03-01|2026-08-31|COMPANY|Ilitha Fintech Pty Ltd|J.|Doe|a***@*****.co.za|+27 ** *** **67
-H|REI|PBO-TOK-3456|Ilitha Foundation
-H|DEI|INDIVIDUAL|TOK_RSA_ID_XXXXXX_XXX_087|TAX-TOK-7890|J. Doe|Mangaung, Bloemfontein|j***@*****.com|+27 ** *** **67
+H|SE|2026|2026-03-01|2026-08-31|COMPANY|ZAtax PBO Entity|J.|Doe|a***@*****.co.za|+27 ** *** **67
+H|REI|PBO-TOK-3456|ZAtax PBO Foundation
+H|DEI|INDIVIDUAL|TOK_RSA_ID_XXXXXX_XXX_087|TAX-TOK-7890|J. Doe|Sandton, Johannesburg|j***@*****.com|+27 ** *** **67
 H|DRI|REC-2026-001|2026-04-15|5000|CASH|18A-2026-001
 T|00000006`;
 
 export const SAMPLE_PYTHON_COMPLIANT_IT3D_PAYLOAD = `H|FH|4.0|2026|2026-03-01|2026-08-31
-H|SE|2026|2026-03-01|2026-08-31|COMPANY|Ilitha Fintech Pty Ltd|J. Doe|a***@*****.co.za|+27 ** *** **67
-H|REI|PBO-TOK-3456|Ilitha Foundation
-H|DEI|INDIVIDUAL|TOK_RSA_ID_XXXXXX_XXX_087|TAX-TOK-7890|J. Doe|Mangaung, Bloemfontein|j***@*****.com|+27 ** *** **67
+H|SE|2026|2026-03-01|2026-08-31|COMPANY|ZAtax PBO Entity|J. Doe|a***@*****.co.za|+27 ** *** **67
+H|REI|PBO-TOK-3456|ZAtax PBO Foundation
+H|DEI|INDIVIDUAL|TOK_RSA_ID_XXXXXX_XXX_087|TAX-TOK-7890|J. Doe|Sandton, Johannesburg|j***@*****.com|+27 ** *** **67
 H|DRI|REC-2026-001|2026-04-15|5000|CASH|18A-2026-001
 T|00000006`;
 
 /**
- * Compact POPIA-Masked SANDBOX BRSv4.0 IT3(d) Stream
+ * Compact POPIA-Masked BRSv4.0 IT3(d) Stream
  */
-export const SAMPLE_COMPACT_SANDBOX_IT3D_PAYLOAD = `H|IT3D|2026|ILITHA-FOUNDATION|BRSv4.0|SANDBOX
-DEI|INDIVIDUAL|ID|****2914|T. DONOR|20260415|500000|CASH|18A-2026-001T|ILITHA-FOUNDATION
+export const SAMPLE_COMPACT_SANDBOX_IT3D_PAYLOAD = `H|IT3D|2026|ZATAX-PBO|BRSv4.0|LIVE
+DEI|INDIVIDUAL|ID|****2914|T. DONOR|20260415|500000|CASH|18A-2026-001T|ZATAX-PBO
 T|00000002|00000001|${String(500000).padStart(10, '0')}`;
 
 /**
  * Combined H|IT3D + Compact Masked DEI + H|DR1 Alias Stream
  */
-export const SAMPLE_DR1_EXTENDED_IT3D_PAYLOAD = `H|IT3D|2026|ILITHA-FOUNDATION|BRSv4.0|SANDBOX
-DEI|INDIVIDUAL|ID|****2914|T. DONOR|20260415|500000|CASH|18A-2026-001T|ILITHA-FOUNDATION
+export const SAMPLE_DR1_EXTENDED_IT3D_PAYLOAD = `H|IT3D|2026|ZATAX-PBO|BRSv4.0|LIVE
+DEI|INDIVIDUAL|ID|****2914|T. DONOR|20260415|500000|CASH|18A-2026-001T|ZATAX-PBO
 H|DR1|REC-2026-001|2026-04-15|5000|CASH|18A-2026-001T|00000006
 T|00000003|00000001|${String(500000).padStart(10, '0')}`;
 
@@ -1024,7 +1024,7 @@ H|DEI|INDIVIDUAL|TOK_RSA_ID_XXXXXX_XXX_088|TAX-TOK-9012|L. Moloi|City Bowl, Cape
 H|DRI|REC-2026-004|2026-05-10|7500|CASH|18A-2026-004
 H|DEI|INDIVIDUAL|TOK_RSA_ID_XXXXXX_XXX_085|TAX-TOK-0123|D. Van Der Merwe|Arcadia, Pretoria|d***@*****.com|+27 ** *** **90
 H|DRI|REC-2026-005|2026-05-12|12000|CASH|18A-2026-005
-H|DEI|INDIVIDUAL|TOK_RSA_ID_XXXXXX_XXX_085|TAX-TOK-1234|N. Khumalo|Rosebank, Johannesburg|n***@*****.com|+27 ** *** **01
+H|DEI|INDIVIDUAL|TOK_RSA_ID_XXXXXX_XXX_085|TAX-TOK-1234|T. Mokoena|Rosebank, Johannesburg|t***@*****.com|+27 ** *** **01
 H|DRI|REC-2026-006|2026-05-15|3000|CASH|18A-2026-006
 T|00000015`;
 

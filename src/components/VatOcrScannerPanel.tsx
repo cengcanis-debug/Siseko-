@@ -766,7 +766,7 @@ export const VatOcrScannerPanel: React.FC<VatOcrScannerPanelProps> = ({
     });
 
     downloadBlobFile(
-      `${isSandbox ? 'SANDBOX_ONLY_' : ''}Classified_Invoices_${ref}.csv`,
+      `Classified_Invoices_${ref}.csv`,
       redactPiiInText([...headers, ...rows].join('\n')),
       'text/csv;charset=utf-8;'
     );

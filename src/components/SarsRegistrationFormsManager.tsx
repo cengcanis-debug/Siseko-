@@ -45,14 +45,11 @@ import {
   verifyUnmaskedAccess
 } from '../lib/poipaMask';
 import {
-  SANDBOX_MASKED_BADGE,
-  SANDBOX_SIMULATION_BADGE,
-  SANDBOX_SUPPORT_EMAIL,
+  LIVE_COMPLIANCE_DISCLAIMER,
+  LIVE_EXPORT_FOOTER,
+  LIVE_SECURE_BADGE,
   ISV_FULL_DETAILS_WARNING,
-  SANDBOX_DRAFT_DISCLAIMER,
-  SANDBOX_SYSTEM_SIM_DISCLAIMER,
-  SANDBOX_EXPORT_FOOTER,
-  isSandboxEnvironment
+  SUPPORT_CONTACT_EMAIL
 } from '../utils/envConfig';
 
 export interface SarsRegistrationFormData {
@@ -113,23 +110,23 @@ export interface SarsRegistrationFormData {
 }
 
 export const DEFAULT_SARS_REGISTRATION_DATA: SarsRegistrationFormData = {
-  legalEntityName: 'Ilitha Fintech Operations (Pty) Ltd',
+  legalEntityName: 'Taxpayer Legal Entity',
   tradingName: 'ZAtax Compliance Advisor & RegTech Gateway',
   cipcRegistrationNumber: '••••/••••••/07',
-  sarsTaxReferenceNumber: 'TAX-TOK-8273',
-  vatRegistrationNumber: 'VAT-TOK-4910',
-  payeNumber: 'PAYE-TOK-4910',
-  physicalAddress: 'Mangaung, Bloemfontein',
+  sarsTaxReferenceNumber: '',
+  vatRegistrationNumber: '',
+  payeNumber: '',
+  physicalAddress: 'South Africa',
   postalCode: '****',
   businessSector: 'Financial Technology, Software Development & RegTech Publishing',
   
-  publicOfficerName: 'V. Zenzile',
+  publicOfficerName: 'Public Officer',
   publicOfficerDesignation: 'Director & Public Officer (TAA §246)',
-  publicOfficerTaxRef: 'TAX-TOK-8273',
-  informationOfficerName: 'V. Zenzile',
-  informationRegulatorRef: 'IR-POPIA-ZA-2026-98124',
-  technicalLeadName: 'S. Cengcani',
-  technicalLeadEmail: 'c***@*****.com',
+  publicOfficerTaxRef: '',
+  informationOfficerName: 'Information Officer',
+  informationRegulatorRef: 'IR-POPIA-PENDING',
+  technicalLeadName: 'Lead Integration Architect',
+  technicalLeadEmail: 's***@*****.com',
   
   softwareName: 'South Africa Tax Compliance Advisor',
   softwareVersion: 'v2026.4.2-STG',
@@ -178,7 +175,16 @@ export const SarsRegistrationFormsManager: React.FC<SarsRegistrationFormsManager
   showBanner = (_msg?: string) => {},
   addAuditLog = (_action?: string, _details?: string, _severity?: 'info' | 'warn' | 'crit') => {}
 }) => {
-  const [formData, setFormData] = useState<SarsRegistrationFormData>(DEFAULT_SARS_REGISTRATION_DATA);
+  const [formData, setFormData] = useState<SarsRegistrationFormData>(() => ({
+    ...DEFAULT_SARS_REGISTRATION_DATA,
+    legalEntityName: profile?.name || DEFAULT_SARS_REGISTRATION_DATA.legalEntityName,
+    cipcRegistrationNumber: profile?.registrationNumber || DEFAULT_SARS_REGISTRATION_DATA.cipcRegistrationNumber,
+    sarsTaxReferenceNumber: profile?.sarsTaxNumber || '',
+    vatRegistrationNumber: profile?.vatNumber || '',
+    payeNumber: profile?.payeNumber || '',
+    physicalAddress: profile?.address || DEFAULT_SARS_REGISTRATION_DATA.physicalAddress,
+    technicalLeadEmail: profile?.email || DEFAULT_SARS_REGISTRATION_DATA.technicalLeadEmail,
+  }));
   const [activeFormTab, setActiveFormTab] = useState<'form_isv_reg' | 'form_pki_csr' | 'form_popia_io' | 'covering_letter' | 'compliance_checklist'>('form_isv_reg');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [showFullDetails, setShowFullDetails] = useState<boolean>(false);
@@ -198,7 +204,7 @@ export const SarsRegistrationFormsManager: React.FC<SarsRegistrationFormsManager
   const displayVat = maskVatNumber(formData.vatRegistrationNumber, isMasked, isAuditUnlocked);
   const displayPaye = maskPayeNumber(formData.payeNumber, isMasked, isAuditUnlocked);
   const displayAddress = maskAddress(formData.physicalAddress);
-  const displayEmail = maskEmail(formData.technicalLeadEmail || SANDBOX_SUPPORT_EMAIL);
+  const displayEmail = maskEmail(formData.technicalLeadEmail || SUPPORT_CONTACT_EMAIL);
   const displayPublicOfficer = maskName(formData.publicOfficerName, {
     lockedDetailAuthorized: isAuditUnlocked,
     authContext: { isAuthenticated: true, legalPaywallAccepted, reason: auditReason }
@@ -237,12 +243,10 @@ export const SarsRegistrationFormsManager: React.FC<SarsRegistrationFormsManager
 
   // Generate Formal Covering Letter
   const coveringLetterText = useMemo(() => {
-    return redactPiiInText(`${SANDBOX_SIMULATION_BADGE}
-${SANDBOX_DRAFT_DISCLAIMER}
-PROTECTION STATUS: ${SANDBOX_MASKED_BADGE} (POPIA Section 19 Enforced)
+    return redactPiiInText(`${LIVE_SECURE_BADGE}
+${LIVE_COMPLIANCE_DISCLAIMER}
 
-DRAFT APPLICATION FOR DIRECT ISV GATEWAY SANDBOX ACCESS & UAT PROVISIONING
-Notice: ${SANDBOX_SYSTEM_SIM_DISCLAIMER}
+APPLICATION FOR DIRECT ISV GATEWAY ACCESS & PRODUCTION PROVISIONING
 
 To: South African Revenue Service (SARS)
 Attention: Digital Service Provider & ISV Accreditation Unit
@@ -324,12 +328,10 @@ Authorized Key Custodian:
       return;
     }
     const csvContent = redactPiiInText([
-      `# ${SANDBOX_SIMULATION_BADGE}`,
-      `# ${SANDBOX_DRAFT_DISCLAIMER}`,
-      `# ${SANDBOX_MASKED_BADGE}`,
+      `# ${LIVE_SECURE_BADGE}`,
+      `# ${LIVE_COMPLIANCE_DISCLAIMER}`,
       '# =====================================================================',
-      '# SARS ISV DIRECT GATEWAY SANDBOX REGISTRATION DOSSIER (FORM ISV-REG-01)',
-      `# PROTECTION: ${SANDBOX_MASKED_BADGE}`,
+      '# SARS ISV DIRECT GATEWAY REGISTRATION DOSSIER (FORM ISV-REG-01)',
       `# SUBMISSION REF: ${generateSubmissionRef('ISV-REG')}`,
       `# DATE: ${formData.submissionDate}`,
       '# =====================================================================',
@@ -349,12 +351,11 @@ Authorized Key Custodian:
       `Cybersecurity,Data Residency Zone,"${formData.dataResidencyZone}",POPIA Section 72`,
       `Cybersecurity,Ingress Encryption,"${formData.tlsVersion}",SARS-ISV-SEC-01`,
       `Cybersecurity,Storage Encryption,"${formData.encryptionAlgorithm}",FIPS 140-3 Level 3`,
-      `# ${SANDBOX_SYSTEM_SIM_DISCLAIMER}`,
-      `# ${SANDBOX_EXPORT_FOOTER}`
+      `# ${LIVE_EXPORT_FOOTER}`
     ].join('\n'));
 
-    downloadBlobFile(`SANDBOX_ONLY_ISV_Registration_Form_ISV_REG_01_${Date.now()}.csv`, csvContent, 'text/csv;charset=utf-8;');
-    showBanner(`📥 Downloaded SANDBOX_ONLY ISV Registration Dossier (CSV - POPIA Masked)`);
+    downloadBlobFile(`ISV_Registration_Form_ISV_REG_01_${Date.now()}.csv`, csvContent, 'text/csv;charset=utf-8;');
+    showBanner(`📥 Downloaded ISV Registration Dossier (CSV - POPIA Masked)`);
     addAuditLog('REGISTRATION_DOSSIER_DOWNLOADED', formatSafeLog('ISV_CSV_EXPORT', currentUserRole, displayPublicOfficer).formatted, 'info');
   };
 
@@ -370,13 +371,13 @@ Authorized Key Custodian:
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-base font-bold text-white">SARS ISV Sandbox Registration & Onboarding Suite</h3>
+                <h3 className="text-base font-bold text-white">SARS ISV Registration & Onboarding Suite</h3>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-bold">
                   {isFormCompliant ? '100% Compliant' : 'Review Required'}
                 </span>
                 {isMasked && (
-                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-200 border border-cyan-500/40 font-bold" id="isv-forms-masked-badge">
-                    {SANDBOX_MASKED_BADGE}
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-200 border border-emerald-500/40 font-bold" id="isv-forms-masked-badge">
+                    {LIVE_SECURE_BADGE}
                   </span>
                 )}
               </div>
@@ -911,7 +912,7 @@ Authorized Key Custodian:
             <div className="flex items-center gap-2 border-b border-white/10 pb-3">
               <CheckCircle2 className="w-5 h-5 text-amber-400" />
               <h4 className="text-xs font-bold text-white uppercase tracking-wider">
-                SARS Gateway Sandbox Pre-Submission Audit Checklist (12/12 Criteria)
+                SARS Gateway Live Pre-Submission Audit Checklist (12/12 Criteria)
               </h4>
             </div>
 

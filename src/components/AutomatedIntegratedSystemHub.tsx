@@ -41,13 +41,10 @@ import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
 import { isRoleAuthorized, getRoleScopes } from '../utils/sessionSecurity';
 import { SarsDisputePackModal } from './SarsDisputePackModal';
 import {
-  SANDBOX_DRAFT_DISCLAIMER,
-  SANDBOX_EXPORT_FOOTER,
-  SANDBOX_MASKED_BADGE,
-  SANDBOX_SIMULATION_BADGE,
-  SANDBOX_SUPPORT_EMAIL,
-  SANDBOX_SYSTEM_SIM_DISCLAIMER,
-  isSandboxEnvironment
+  LIVE_COMPLIANCE_DISCLAIMER,
+  LIVE_EXPORT_FOOTER,
+  LIVE_SECURE_BADGE,
+  SUPPORT_CONTACT_EMAIL
 } from '../utils/envConfig';
 import {
   maskCipcNumber,
@@ -121,7 +118,6 @@ export const AutomatedIntegratedSystemHub: React.FC<AutomatedIntegratedSystemHub
   const [isDisputePackModalOpen, setIsDisputePackModalOpen] = useState<boolean>(false);
   const [vaultVerifiedStatus, setVaultVerifiedStatus] = useState<boolean>(true);
   const [deductionsCommitted, setDeductionsCommitted] = useState<boolean>(false);
-  const isSandbox = isSandboxEnvironment();
   const canonicalVatTotals = calculateVat201Totals(DEFAULT_VAT201_INPUTS);
 
   // Audit-Ready Vault Mock Source
@@ -391,27 +387,25 @@ export const AutomatedIntegratedSystemHub: React.FC<AutomatedIntegratedSystemHub
 
     const submissionRef = generateSubmissionRef('ZATAX-INTEGRATED-SYS');
     const content = redactPiiInText([
-      SANDBOX_SIMULATION_BADGE,
-      SANDBOX_DRAFT_DISCLAIMER,
+      LIVE_SECURE_BADGE,
+      LIVE_COMPLIANCE_DISCLAIMER,
       '=========================================================================',
-      'REPUBLIC OF SOUTH AFRICA - TAX COMPLIANCE INTEGRATED SIMULATION DOSSIER',
-      'SIMULATED / DRAFT PACK - REQUIRES PRACTITIONER REVIEW BEFORE USE',
+      'REPUBLIC OF SOUTH AFRICA - TAX COMPLIANCE INTEGRATED DOSSIER',
       '=========================================================================',
       `Generated At: ${new Date().toISOString()}`,
-      ...(isSandbox ? [`Environment Protection: ${SANDBOX_MASKED_BADGE}`] : []),
       `Dossier Submission Ref: ${submissionRef}`,
       `Taxpayer Name: ${maskName(profile.name)}`,
       `Entity Type: ${profile.entityType}`,
-      `CIPC Registration: ${maskCipcNumber(profile.registrationNumber || 'CIPC-TOK-7498', false)}`,
-      `SARS Tax Reference: ${maskSarsTaxNumber(profile.sarsTaxNumber || 'TAX-TOK-8273', false)}`,
-      `VAT Registration: VAT ${maskVatNumber(profile.vatNumber || 'VAT-TOK-4910', false)} (Registered Vendor: ${profile.vatRegistered ? 'YES' : 'NO'})`,
-      `PAYE Reference: ${maskPayeNumber(profile.payeNumber || 'PAYE-TOK-4910', false)}`,
-      `Support Email: ${maskEmail(profile.email || SANDBOX_SUPPORT_EMAIL)}`,
+      `CIPC Registration: ${maskCipcNumber(profile.registrationNumber || '', false)}`,
+      `SARS Tax Reference: ${maskSarsTaxNumber(profile.sarsTaxNumber || '', false)}`,
+      `VAT Registration: VAT ${maskVatNumber(profile.vatNumber || '', false)} (Registered Vendor: ${profile.vatRegistered ? 'YES' : 'NO'})`,
+      `PAYE Reference: ${maskPayeNumber(profile.payeNumber || '', false)}`,
+      `Support Email: ${maskEmail(profile.email || SUPPORT_CONTACT_EMAIL)}`,
       `Authorized Operator Role: ${currentUserRole}`,
       `Tax Year of Assessment: 2026`,
       '',
       '=========================================================================',
-      'MODULE 1: ACCESS DEMARCATION & AUDIT INTEGRITY (SIMULATED)',
+      'MODULE 1: ACCESS DEMARCATION & AUDIT INTEGRITY',
       '=========================================================================',
       `- Role: ${currentUserRole}`,
       `- Transaction Modification: ${isRoleAuthorized(currentUserRole, 'canEditTransactions') ? 'AUTHORIZED' : 'RESTRICTED'}`,
@@ -420,32 +414,25 @@ export const AutomatedIntegratedSystemHub: React.FC<AutomatedIntegratedSystemHub
       `- Audit Logging: High-fidelity chronological stream active`,
       '',
       '=========================================================================',
-      'MODULE 2: ITA34 ASSESSMENT DECODER (SIMULATED / DRAFT)',
+      'MODULE 2: ITA34 ASSESSMENT DECODER',
       '=========================================================================',
-      '- Simulated Notice Analyzed: ITA34 #ITA34-2026-992147 (Simulated)',
-      '- Disallowed Source Code: 4015 (Business Travel expenses)',
-      '- Taxpayer Claimed: R 60,009.00',
-      '- SARS Assessed: R 0.00 (Simulated Writeback)',
-      '- Disallowance Variance: R 60,009.00',
-      '- Status: SIMULATED DISALLOWANCE - DRAFT RULE 7 REVIEW',
+      '- Source Code Monitored: 4015 (Business Travel expenses)',
+      '- Legal Basis: Section 8(1)(b) & Section 11(a)',
       '',
       '=========================================================================',
-      'MODULE 3: AUDIT-READY VAULT CROSS-CORROBORATION (SIMULATED)',
+      'MODULE 3: AUDIT-READY VAULT CROSS-CORROBORATION',
       '=========================================================================',
-      '- Travel Logbook: Verified in Vault Simulation (ID #789, 12,450 km mapped)',
-      '- Vehicle Purchase Agreement: On file in Vault Simulation (Toyota Hilux 2.8 GD-6, R650,000)',
-      '- Section 18A PBO Certificate: Simulated Check (PBO #PBO-TOK-2345, R25,000)',
+      '- Travel Logbook verification active',
+      '- Vehicle Purchase Agreement verification active',
+      '- Section 18A PBO Certificate verification active',
       '- VAT Tax Invoices: Section 20(4) format validation',
       '',
       '=========================================================================',
-      'MODULE 4: RULE 7 NOTICE OF OBJECTION (SIMULATED / DRAFT FORM ADR1)',
+      'MODULE 4: RULE 7 NOTICE OF OBJECTION (FORM ADR1)',
       '=========================================================================',
       '- Statutory Authority: Tax Administration Act 28 of 2011, Dispute Rule 7',
-      '- Factual Basis: Exact 12,450 km travel mapped to Logbook #789',
       '- Legal Grounds: Section 11(a) General Deduction Formula read with Section 8(1)(b)',
-      '- Draft Evidence Package: Logbook_2026.pdf and Purchase_Agreement.pdf',
-      '- Statutory Window: 80 business days under 2026 TAA (Elapsed: 26, Remaining: 54)',
-      '- Filing Status: Simulated / Draft — NOT FILED WITH SARS',
+      '- Statutory Window: 80 business days under 2026 TAA',
       '',
       '=========================================================================',
       'MODULE 5: STATUTORY VAT201 RETURN RECONCILIATION (SINGLE SOURCE OF TRUTH)',
@@ -456,52 +443,32 @@ export const AutomatedIntegratedSystemHub: React.FC<AutomatedIntegratedSystemHub
       `- Net VAT Position: ${formatZAR(canonicalVatTotals.netVatPayableOrRefund)} ${canonicalVatTotals.positionLabel} to SARS`,
       '',
       '=========================================================================',
-      'MODULE 6: AI STATUTORY DEDUCTIONS & CREDITS DISCOVERY (SIMULATED / DRAFT)',
+      'MODULE 6: AI STATUTORY DEDUCTIONS & CREDITS DISCOVERY',
       '=========================================================================',
-      '- Section 11(a) Cloud, Telecom & IT: R 24,300.00 simulated estimate',
-      '- Section 8(1)(b) Fuel & Travel: R 16,202.00 simulated estimate',
-      '- Section 11(e) Wear-and-Tear (33.3%): R 14,850.00 simulated estimate',
-      '- Section 18A PBO Donation: R 6,750.00 simulated estimate (Requires IT3(d) documentation)',
-      '- Section 11D Scientific R&D 150%: R 20,250.00 simulated estimate (Requires DSI pre-approval)',
-      '- Total Simulated Deduction Potential: R 82,352.00 (Unfiled Draft)',
+      '- Evaluates Section 11(a), Section 8(1)(b), Section 11(e), Section 18A & Section 11D against live ledger records.',
       '',
       '=========================================================================',
-      'MODULE 7: STATUTORY ENHANCEMENTS SUPER-SHIELD (SIMULATED / DRAFT)',
+      'MODULE 7: STATUTORY ENHANCEMENTS SUPER-SHIELD',
       '=========================================================================',
-      '- Section 12BA Renewable Energy (125%): R 562,500.00 simulated allowance',
-      '- Section 12H SETA Learnerships: R 320,000.00 simulated allowance (SETA-W&R-2026-8891)',
-      '- Section 13sex Residential Units: R 255,000.00 simulated write-off',
-      '- Section 11D Scientific R&D (150%): R 350,000.00 simulated deduction',
-      '- Section 24J Incurred Interest Accrual: R 262,500.00 simulated yield allowance',
-      '- Section 11(gC) Accelerated R&D Capex: R 425,000.00 simulated allowance',
-      '- Section 10B Foreign Dividend Exemption: R 120,000.00 simulated participation exemption',
-      '- Section 19 / Par 12A Debt Compromise: R 180,000.00 simulated base cost reduction',
-      '- Section 6quat Foreign Tax Rebate: R 27,000.00 simulated tax credit relief',
-      '- Combined Simulated Tax Shield: R 648,150.00 (Draft Simulation — Not Filed)',
+      '- Evaluates Section 12BA, 12H, 13sex, 11D, 24J, 11(gC), 10B, Par 12A & 6quat from verified inputs.',
       '',
       'MODULE 8: TAX PROFESSIONAL CONNECT WORKFLOW (§240 TAA)',
       '=========================================================================',
-      '- Practitioner Sign-Off Status: PENDING INDEPENDENT PRACTITIONER REVIEW',
-      '- Power of Attorney Workflow: Sandbox Draft POA Placeholder (Not Executed)',
-      `- Notice: ${SANDBOX_SYSTEM_SIM_DISCLAIMER}`,
+      `- Notice: ${LIVE_COMPLIANCE_DISCLAIMER}`,
       '',
       '=========================================================================',
-      'SIMULATION REVIEW NOTICE',
-      '=========================================================================',
-      `Prepared In Sandbox By: ${maskName(profile.name)} (${currentUserRole})`,
-      SANDBOX_SYSTEM_SIM_DISCLAIMER,
-      'STATUS: SIMULATED / DRAFT - NOT LODGED WITH SARS',
-      SANDBOX_EXPORT_FOOTER
+      `Prepared By: ${maskName(profile.name)} (${currentUserRole})`,
+      LIVE_EXPORT_FOOTER
     ].join('\n'));
 
     downloadBlobFile(
-      `SANDBOX_ONLY_ZATax_Automated_System_Dossier_${submissionRef}.txt`,
+      `ZATax_Automated_System_Dossier_${submissionRef}.txt`,
       content,
       'text/plain;charset=utf-8;'
     );
 
-    addAuditLog('MASTER_COMPLIANCE_DOSSIER_DOWNLOADED', `Downloaded integrated compliance simulation dossier (#${submissionRef}).`);
-    showBanner(`📥 Downloaded Sandbox Compliance Dossier (${submissionRef})!`);
+    addAuditLog('MASTER_COMPLIANCE_DOSSIER_DOWNLOADED', `Downloaded integrated compliance dossier (#${submissionRef}).`);
+    showBanner(`📥 Downloaded Compliance Dossier (${submissionRef})!`);
   };
 
   // Stage 1 Action: Interactive Role Simulation
@@ -595,11 +562,9 @@ export const AutomatedIntegratedSystemHub: React.FC<AutomatedIntegratedSystemHub
                 <span className="text-slate-500">•</span>
                 <span className="text-slate-300">Zero Overlaps & Repetitions</span>
               </div>
-              {isSandbox && (
-                <span className="px-2.5 py-1 rounded-full bg-cyan-500/15 border border-cyan-500/40 text-cyan-200 font-mono text-[10px] font-bold">
-                  {SANDBOX_MASKED_BADGE}
-                </span>
-              )}
+              <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-200 font-mono text-[10px] font-bold">
+                {LIVE_SECURE_BADGE}
+              </span>
             </div>
 
             <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
@@ -613,15 +578,15 @@ export const AutomatedIntegratedSystemHub: React.FC<AutomatedIntegratedSystemHub
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] font-mono text-slate-300 bg-black/35 border border-white/10 rounded-xl px-3 py-2">
               <span className="text-white font-semibold">{maskName(profile.name)}</span>
               <span className="text-slate-600">•</span>
-              <span>CIPC {maskCipcNumber(profile.registrationNumber || 'CIPC-TOK-7498', false)}</span>
+              <span>CIPC {maskCipcNumber(profile.registrationNumber || '', false)}</span>
               <span className="text-slate-600">•</span>
-              <span>VAT {maskVatNumber(profile.vatNumber || 'VAT-TOK-4910', false)}</span>
+              <span>VAT {maskVatNumber(profile.vatNumber || '', false)}</span>
               <span className="text-slate-600">•</span>
-              <span>Tax Ref {maskSarsTaxNumber(profile.sarsTaxNumber || 'TAX-TOK-8273', false)}</span>
+              <span>Tax Ref {maskSarsTaxNumber(profile.sarsTaxNumber || '', false)}</span>
               <span className="text-slate-600">•</span>
-              <span>PAYE {maskPayeNumber(profile.payeNumber || 'PAYE-TOK-4910', false)}</span>
+              <span>PAYE {maskPayeNumber(profile.payeNumber || '', false)}</span>
               <span className="text-slate-600">•</span>
-              <span className="text-cyan-300">{maskEmail(profile.email || SANDBOX_SUPPORT_EMAIL)}</span>
+              <span className="text-cyan-300">{maskEmail(profile.email || SUPPORT_CONTACT_EMAIL)}</span>
             </div>
 
             <div className="flex flex-wrap items-center gap-4 text-xs text-slate-400 pt-1">

@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { formatZAR } from '../utils/taxCalculations';
 import { downloadBlobFile } from '../utils/systemBridge';
-import { isSandboxEnvironment, SANDBOX_SIMULATION_BADGE, SANDBOX_SYSTEM_SIM_DISCLAIMER, SANDBOX_EXPORT_FOOTER } from '../utils/envConfig';
+import { LIVE_SECURE_BADGE, LIVE_COMPLIANCE_DISCLAIMER, LIVE_EXPORT_FOOTER } from '../utils/envConfig';
 
 export type OverdueTaxType = 
   | 'PROVISIONAL_TAX' 
@@ -198,10 +198,10 @@ export const PenaltyCalculator: React.FC<PenaltyCalculatorProps> = ({
 
   // Export CSV
   const handleExportCsv = () => {
-    const isSandbox = isSandboxEnvironment();
     const csvContent = [
-      ...(isSandbox ? [`# ${SANDBOX_SIMULATION_BADGE}`, `# ${SANDBOX_SYSTEM_SIM_DISCLAIMER}`] : []),
-      'SARS Prescribed Interest & Penalty Calculation Schedule (Simulated / Draft)',
+      `# ${LIVE_SECURE_BADGE}`,
+      `# ${LIVE_COMPLIANCE_DISCLAIMER}`,
+      'SARS Prescribed Interest & Penalty Calculation Schedule',
       `Taxpayer Reference:,"${taxTypeDetails.title}"`,
       `Statutory Authority:,"TAA Section 187-189 & PFMA"`,
       `Generated Date:,"${new Date().toISOString()}"`,
@@ -221,15 +221,16 @@ export const PenaltyCalculator: React.FC<PenaltyCalculatorProps> = ({
       `Total Statutory Penalties,${formatZAR(calculation.totalPenaltiesZAR)}`,
       `TOTAL PAYABLE TO SARS,${formatZAR(calculation.totalPayableZAR)}`,
       `Potential VDP Section 227 Savings,${formatZAR(calculation.potentialVdpSavingsZAR)}`,
-      ...(isSandbox ? ['', `# ${SANDBOX_EXPORT_FOOTER}`] : [])
+      '',
+      `# ${LIVE_EXPORT_FOOTER}`
     ].join('\n');
 
     downloadBlobFile(
-      `${isSandbox ? 'SANDBOX_ONLY_' : ''}Penalty_Interest_Schedule_${Date.now()}.csv`,
+      `Penalty_Interest_Schedule_${Date.now()}.csv`,
       csvContent,
       'text/csv;charset=utf-8;'
     );
-    showBanner('📥 Downloaded Simulated Penalty & Interest Calculation Schedule CSV');
+    showBanner('📥 Downloaded Penalty & Interest Calculation Schedule CSV');
   };
 
   // Copy breakdown to clipboard

@@ -162,14 +162,10 @@ import { IUserRepository } from './types/user';
 import { TeamMemberUserRepository, mapTeamStatusToUserStatus } from './services/userRepository';
 import { systemBus, downloadBlobFile, generateSubmissionRef } from './utils/systemBridge';
 import {
+  LIVE_SECURE_BADGE,
   SANDBOX_DRAFT_DISCLAIMER,
   SANDBOX_EXPORT_FOOTER,
-  SANDBOX_MASKED_BADGE,
-  SANDBOX_PDF_PAGE_FOOTER,
-  SANDBOX_PERMANENT_TOP_BANNER,
-  SANDBOX_SIMULATION_BADGE,
-  SANDBOX_SYSTEM_SIM_DISCLAIMER,
-  isSandboxEnvironment
+  SANDBOX_SYSTEM_SIM_DISCLAIMER
 } from './utils/envConfig';
 import { maskCipcNumber, maskSarsTaxNumber, maskVatNumber, maskName, maskEmail, redactPiiInText, sanitizeForStorage } from './lib/poipaMask';
 import { sarsUpdatesFeed } from './data/mockData';
@@ -214,7 +210,7 @@ type NavTab =
   | 'pbo_section18a'
   | 'afs_drafter'
   | 'phase17_auditor'
-  | 'sandbox_hub'
+  | 'gateway_hub'
   | 'sars_connect'
   | 'trade_testing'
   | 'devops_runway'
@@ -236,7 +232,7 @@ export default function App() {
   const [adminOrders, setAdminOrders] = useState<ZataxPaymentOrder[]>([]);
   const [adminEntitlements, setAdminEntitlements] = useState<ZataxPaidEntitlement[]>([]);
   const [firebaseAuditLogs, setFirebaseAuditLogs] = useState<ZataxAuditLogRecord[]>([]);
-  const [environmentMode, setEnvironmentMode] = useState<'SANDBOX' | 'LIVE'>('SANDBOX');
+  const [environmentMode, setEnvironmentMode] = useState<'SANDBOX' | 'LIVE'>('LIVE');
   const [isBackingUp, setIsBackingUp] = useState(false);
   const [lastBackupTimestamp, setLastBackupTimestamp] = useState<string | null>(null);
   const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
@@ -301,12 +297,18 @@ export default function App() {
 
   // 1. Multi-Entity Workspaces, Team Access & Submission Approval Queue
   const [entities, setEntities] = useState<BusinessEntityWorkspace[]>(() => {
+    const legacyDemoIds = new Set(['ent-ilitha-fintech', 'ent-kalahari-solar', 'ent-tablebay-freight']);
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
         const saved = window.localStorage.getItem('zatax_entities_v1');
         if (saved) {
           const parsed = JSON.parse(saved);
-          if (Array.isArray(parsed) && parsed.length > 0) return sanitizeForStorage(parsed);
+          if (Array.isArray(parsed)) {
+            const liveEntities = parsed.filter(
+              (ent: BusinessEntityWorkspace) => ent && !legacyDemoIds.has(ent.id)
+            );
+            if (liveEntities.length > 0) return sanitizeForStorage(liveEntities);
+          }
         }
       }
     } catch {
@@ -316,9 +318,11 @@ export default function App() {
   });
 
   const [activeEntityId, setActiveEntityId] = useState<string>(() => {
+    const legacyDemoIds = new Set(['ent-ilitha-fintech', 'ent-kalahari-solar', 'ent-tablebay-freight']);
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
-        return window.localStorage.getItem('zatax_active_entity_id_v1') || INITIAL_BUSINESS_ENTITIES[0].id;
+        const storedId = window.localStorage.getItem('zatax_active_entity_id_v1');
+        if (storedId && !legacyDemoIds.has(storedId)) return storedId;
       }
     } catch {
       // Fallback
@@ -327,17 +331,24 @@ export default function App() {
   });
 
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>(() => {
+    const legacyDemoMemberIds = new Set(['usr-admin-02', 'usr-acc-03', 'usr-aud-04', 'usr-cust-05']);
+    const legacyDemoNamePattern = /zenzile|khumalo|mokoena|naidoo|cengcani/i;
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
         const saved = window.localStorage.getItem('zatax_team_members_v1');
         if (saved) {
           const parsed = JSON.parse(saved);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            return parsed.map((m: TeamMember) => ({
-              ...m,
-              name: maskName(m.name),
-              email: maskEmail(m.email)
-            }));
+          if (Array.isArray(parsed)) {
+            const liveMembers = parsed.filter(
+              (m: TeamMember) => m && !legacyDemoMemberIds.has(m.id) && !legacyDemoNamePattern.test(m.name || '')
+            );
+            if (liveMembers.length > 0) {
+              return liveMembers.map((m: TeamMember) => ({
+                ...m,
+                name: maskName(m.name),
+                email: maskEmail(m.email)
+              }));
+            }
           }
         }
       }
@@ -348,9 +359,11 @@ export default function App() {
   });
 
   const [activeUserId, setActiveUserId] = useState<string>(() => {
+    const legacyDemoMemberIds = new Set(['usr-admin-02', 'usr-acc-03', 'usr-aud-04', 'usr-cust-05']);
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
-        return window.localStorage.getItem('zatax_active_user_id_v1') || INITIAL_TEAM_MEMBERS[0].id;
+        const storedUser = window.localStorage.getItem('zatax_active_user_id_v1');
+        if (storedUser && !legacyDemoMemberIds.has(storedUser)) return storedUser;
       }
     } catch {
       // Fallback
@@ -359,12 +372,18 @@ export default function App() {
   });
 
   const [submissionApprovals, setSubmissionApprovals] = useState<SubmissionApprovalRequest[]>(() => {
+    const legacyApprovalIds = new Set(['sub-apr-001', 'sub-apr-002']);
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
         const saved = window.localStorage.getItem('zatax_approvals_v1');
         if (saved) {
           const parsed = JSON.parse(saved);
-          if (Array.isArray(parsed)) return sanitizeForStorage(parsed);
+          if (Array.isArray(parsed)) {
+            const liveApprovals = parsed.filter(
+              (item: SubmissionApprovalRequest) => item && !legacyApprovalIds.has(item.id)
+            );
+            return sanitizeForStorage(liveApprovals);
+          }
         }
       }
     } catch {
@@ -653,8 +672,9 @@ export default function App() {
   useEffect(() => {
     if (accessGate.isAdmin) {
       setCurrentUserRole('Admin');
+      setEnvironmentMode('LIVE');
     } else {
-      setEnvironmentMode('SANDBOX');
+      setEnvironmentMode('LIVE');
       setIsSessionModalOpen(false);
       setIsInviteModalOpen(false);
     }
@@ -734,13 +754,13 @@ export default function App() {
       id: 'LOG-INIT-001',
       timestamp: new Date().toISOString(),
       userId: 'usr-owner-01',
-      userName: maskName('V. Zenzile'),
-      userEmail: 'v***@*****.co.za',
+      userName: maskName('Primary Owner'),
+      userEmail: 'o***@*****.co.za',
       userRole: 'Owner',
-      entityId: 'ent-ilitha-fintech',
-      entityName: 'Ilitha Fintech Operations (Pty) Ltd',
-      action: 'SYSTEM_BOOTSTRAP',
-      details: 'ZAtax Multi-Entity Compliance Advisor initialised. Directive8SafeRegister tracker active.'
+      entityId: 'ent-primary',
+      entityName: 'Primary Taxpayer Workspace',
+      action: 'LIVE_SYSTEM_READY',
+      details: 'ZAtax Live Compliance Advisor initialised in Live Secure Mode.'
     }
   ]);
 
@@ -849,7 +869,7 @@ export default function App() {
       token: generateTokenHex(32)
     };
     setSession(updatedSession);
-    addAuditLog('ROLE_SWITCH', `Simulated active role updated to ${newRole}. Scopes updated.`);
+    addAuditLog('ROLE_SWITCH', `Active role updated to ${newRole}. Scopes updated.`);
     showBanner(`🛡️ Switched active role to: ${newRole}`);
   };
 
@@ -1457,33 +1477,10 @@ export default function App() {
     showBanner(`💳 Audited & added ${formatZAR(finalTx.amount)} to ledger (${audit.overallRisk})!`);
   };
 
-  // Switch Sandbox | Live Display Mode (Admin-gated; never lodges with SARS eFiling)
-  const handleEnvironmentSwitch = (nextMode: 'SANDBOX' | 'LIVE') => {
-    if (nextMode === 'LIVE' && !accessGate.isAdmin) {
-      showBanner('⛔ Admin sign-in required to switch mode to LIVE. SARS eFiling remains disconnected.');
-      addAuditLog('BLOCKED_ENV_MODE_SWITCH', 'Blocked non-admin attempt to toggle SANDBOX | LIVE switch to LIVE.', 'warn');
-      return;
-    }
-    setEnvironmentMode(nextMode);
-    addAuditLog(
-      'ENVIRONMENT_MODE_CHANGED',
-      `Workspace mode toggled to ${nextMode}. Permanent SARS sandbox safeguard banner & eFiling block remain enforced.`,
-      'info'
-    );
-    if (firebaseUser?.emailVerified) {
-      void writeZataxAuditLog({
-        user: firebaseUser,
-        action: 'ENVIRONMENT_MODE_CHANGED',
-        details: `Admin toggled workspace indicator to ${nextMode} (SARS eFiling disconnected).`,
-        severity: 'info',
-        maskedRef: maskUidPrefix(firebaseUser.uid),
-      });
-    }
-    showBanner(
-      nextMode === 'LIVE'
-        ? 'Mode set to LIVE (Client Billing Active — SARS eFiling remains sandbox-disconnected until ISV accreditation).'
-        : 'Mode set to SANDBOX SIMULATION.'
-    );
+  // Live Secure Mode Lock (Sandbox/Demo disabled for Go Live)
+  const handleEnvironmentSwitch = (_nextMode: 'SANDBOX' | 'LIVE') => {
+    setEnvironmentMode('LIVE');
+    showBanner('LIVE SECURE MODE is active. Demo and Sandbox modes are turned off.');
   };
 
   // Admin Backup Now Handler (creates checksummed checkpoint in Audit Logs)
@@ -1548,11 +1545,10 @@ export default function App() {
     const timestamp = new Date().toISOString();
     const submissionRef = generateSubmissionRef('SARS-LEDGER');
     const headers = [
-      `# ${SANDBOX_SIMULATION_BADGE}`,
       `# ${SANDBOX_DRAFT_DISCLAIMER}`,
       `# ${SANDBOX_SYSTEM_SIM_DISCLAIMER}`,
       '# =====================================================================',
-      '# ZATAX GENERAL TAX COMPLIANCE LEDGER EXPORT (SIMULATED / DRAFT)',
+      '# ZATAX GENERAL TAX COMPLIANCE LEDGER EXPORT (LIVE WORKSPACE)',
       `# SUBMISSION REFERENCE: ${submissionRef}`,
       `# TAXPAYER: ${maskName(profile.name)} [Tax Ref: ${maskSarsTaxNumber(profile.sarsTaxNumber, false)}]`,
       `# EXPORT TIMESTAMP: ${timestamp}`,
@@ -1580,7 +1576,7 @@ export default function App() {
     ].join(','));
 
     const csvContent = redactPiiInText([...headers, ...rows, `# ${SANDBOX_EXPORT_FOOTER}`].join('\n'));
-    downloadBlobFile(`SANDBOX_ONLY_ZAtax_General_Ledger_${submissionRef}.csv`, csvContent, 'text/csv;charset=utf-8;');
+    downloadBlobFile(`ZAtax_General_Ledger_${submissionRef}.csv`, csvContent, 'text/csv;charset=utf-8;');
 
     addAuditLog('LEDGER_CSV_DOWNLOADED', `Exported full general tax ledger CSV (${transactions.length} records) by ${currentUserRole} (${maskName(session.userName)}). Reference: ${submissionRef}.`, 'info');
     showBanner(`📥 Downloaded General Tax Ledger CSV (${submissionRef})!`);
@@ -1588,39 +1584,21 @@ export default function App() {
 
   // Gamification stats
   const gamificationBadges = [
-    { id: 'b1', title: 'Customer ID Due Diligence', description: 'Internal Identity Verification Complete', unlocked: profile.ficaStatus === 'Verified', metric: '100%', xpValue: 250, iconType: 'shield' },
-    { id: 'b2', title: 'TAA Rule 7 Ready', description: 'Logbook Corroborated with Vault', unlocked: true, metric: '12,450 km', xpValue: 500, iconType: 'car' },
-    { id: 'b3', title: 'VAT201 Invoices', description: 'Compliant Tax Invoices Tracked', unlocked: invoices.length >= 3, metric: `${invoices.length} Invoices`, xpValue: 300, iconType: 'receipt' },
-    { id: 'b4', title: 'Section 7C Managed', description: 'Trust Loans Donated Under Exemption', unlocked: trustLoans.length > 0, metric: `${trustLoans.length} Loans`, xpValue: 400, iconType: 'coins' }
+    { id: 'b1', title: 'Customer ID Due Diligence', description: 'Internal Identity Verification Complete', unlocked: profile.ficaStatus === 'Verified', metric: `${profile.ficaProgress || 0}%`, xpValue: 250, iconType: 'shield' },
+    { id: 'b2', title: 'TAA Rule 7 Ready', description: 'Live Ledger & Audit Vault Active', unlocked: transactions.length > 0, metric: `${transactions.length} Entries`, xpValue: 500, iconType: 'car' },
+    { id: 'b3', title: 'VAT201 Invoices', description: 'Compliant Tax Invoices Tracked', unlocked: invoices.length >= 1, metric: `${invoices.length} Invoices`, xpValue: 300, iconType: 'receipt' },
+    { id: 'b4', title: 'Section 7C Managed', description: 'Trust Loans Tracked Under Exemption', unlocked: trustLoans.length > 0, metric: `${trustLoans.length} Loans`, xpValue: 400, iconType: 'coins' }
   ];
 
   const gamificationLeaderboard = [
-    { name: `${maskName(profile.name || 'Compliance Officer')} (You)`, xp: 1450, level: 'Tax Master', isUser: true },
-    { name: `${maskName('Khanyi M.')} (Accountant)`, xp: 1220, level: 'Simulated Tax Analyst', isUser: false },
-    { name: `${maskName('Z. Khumalo')} (Bookkeeper)`, xp: 890, level: 'Compliance Officer', isUser: false }
+    { name: `${maskName(profile.name || 'Primary Taxpayer')} (You)`, xp: transactions.length * 150 + invoices.length * 100, level: 'Live Compliance Workspace', isUser: true }
   ];
 
   return (
     <div className="min-h-screen bg-[#070b13] text-slate-100 font-sans antialiased flex flex-col" id="app-root">
-      
-      {/* PERMANENT GLOBAL SANDBOX SIMULATION BANNER (EVERY SCREEN, MOBILE & OVER ALL MODALS) */}
-      <div
-        id="global-sandbox-simulation-banner"
-        role="status"
-        aria-live="polite"
-        className="fixed top-0 left-0 right-0 z-[100] w-full bg-yellow-400 text-black border-b-2 border-black/30 px-2 sm:px-4 py-1.5 text-center text-[10px] sm:text-xs font-mono font-extrabold tracking-wide shadow-md leading-tight"
-      >
-        {SANDBOX_PERMANENT_TOP_BANNER}
-      </div>
-      <div
-        aria-hidden="true"
-        className="w-full px-2 sm:px-4 py-1.5 text-center text-[10px] sm:text-xs font-mono font-extrabold tracking-wide leading-tight opacity-0 pointer-events-none select-none print:hidden"
-      >
-        {SANDBOX_PERMANENT_TOP_BANNER}
-      </div>
 
       {/* 1. TOP STATUTORY & SESSION HEADER */}
-      <header className="border-b border-white/10 bg-[#0B0F19]/90 backdrop-blur sticky top-10 md:top-7 z-40 px-4 py-3 print:hidden">
+      <header className="border-b border-white/10 bg-[#0B0F19]/90 backdrop-blur sticky top-0 z-40 px-4 py-3 print:hidden">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
           
           {/* Brand Identity & Internal Compliance Tracker */}
@@ -1634,21 +1612,16 @@ export default function App() {
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-400/10 text-amber-300 border border-amber-400/20 font-semibold">
                   TAA Rule 7 • 2026/2027
                 </span>
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-300 border border-cyan-500/20 font-semibold hidden sm:inline-block">
-                  Candidate ISV Gateway • Sandbox Testing Mode
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 font-bold" id="global-live-secure-badge">
+                  {LIVE_SECURE_BADGE}
                 </span>
-                {isSandboxEnvironment() && (
-                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-200 border border-cyan-500/40 font-bold" id="global-sandbox-masked-badge">
-                    {SANDBOX_MASKED_BADGE}
-                  </span>
-                )}
               </div>
               <p className="text-[11px] text-slate-400 font-mono flex items-center gap-1.5">
-                <span>Internal Self-Assessment Register</span>
+                <span>Live Compliance Ledger</span>
                 <span className="text-slate-600">•</span>
-                <span className="text-cyan-400">Sandbox Test Ledger</span>
+                <span className="text-emerald-400">Secure Mode ON</span>
                 <span className="text-slate-600">•</span>
-                <span>Self-Assessment Checklist</span>
+                <span>{ZATAX_DISCLAIMER}</span>
               </p>
             </div>
           </div>
@@ -1672,17 +1645,6 @@ export default function App() {
                   </option>
                 ))}
               </select>
-            </div>
-
-            {/* Test Donation Amount (Sandbox Section 18A Reference) */}
-            <div
-              id="header-test-donation-amount"
-              className="bg-slate-900/80 border border-white/10 rounded-xl px-3 py-1.5 flex items-center gap-1.5"
-            >
-              <span className="text-[11px] text-slate-300 font-semibold">Test Donation Amount:</span>
-              <span className="text-xs font-bold font-mono tabular-nums text-emerald-400">
-                R5,000
-              </span>
             </div>
 
             {/* Active User & Role Switcher */}
@@ -1736,46 +1698,14 @@ export default function App() {
               </span>
             </div>
 
-            {/* SANDBOX | LIVE Switch at Top */}
+            {/* LIVE SECURE MODE Indicator (Sandbox/Demo OFF) */}
             <div
-              id="sandbox-live-switch"
-              role="group"
-              aria-label="Environment mode switch"
-              className="flex items-center bg-slate-900/90 border border-white/15 rounded-xl p-0.5 text-[11px] font-mono font-bold"
+              id="live-secure-mode-pill"
+              className="flex items-center gap-1.5 bg-emerald-500/15 border border-emerald-400/50 text-emerald-300 rounded-xl px-2.5 py-1.5 text-[11px] font-mono font-bold"
+              title="Sandbox & Demo modes are disabled. Secure Mode ON."
             >
-              <button
-                type="button"
-                id="env-switch-sandbox-btn"
-                onClick={() => handleEnvironmentSwitch('SANDBOX')}
-                className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
-                  environmentMode === 'SANDBOX'
-                    ? 'bg-amber-400 text-slate-950'
-                    : 'text-slate-300 hover:text-white'
-                }`}
-              >
-                SANDBOX
-              </button>
-              <button
-                type="button"
-                id="env-switch-live-btn"
-                onClick={() => handleEnvironmentSwitch('LIVE')}
-                disabled={!accessGate.isAdmin}
-                title={
-                  accessGate.isAdmin
-                    ? 'Toggle LIVE operational indicator (SARS eFiling stays disconnected)'
-                    : 'Admin login required to switch to LIVE'
-                }
-                className={`px-2.5 py-1 rounded-lg transition flex items-center gap-1 ${
-                  environmentMode === 'LIVE'
-                    ? 'bg-emerald-500 text-slate-950 cursor-pointer'
-                    : accessGate.isAdmin
-                    ? 'text-slate-300 hover:text-white cursor-pointer'
-                    : 'text-slate-500 cursor-not-allowed opacity-70'
-                }`}
-              >
-                {!accessGate.isAdmin && <Lock className="w-3 h-3" />}
-                <span>LIVE</span>
-              </button>
+              <span className="w-2 h-2 rounded-full bg-emerald-400" />
+              <span>{environmentMode === 'LIVE' ? 'LIVE · SECURE' : 'LIVE · SECURE'}</span>
             </div>
 
             {firebaseUser ? (
@@ -1789,7 +1719,7 @@ export default function App() {
                   onClick={async () => {
                     await logoutUser();
                     setCurrentUserRole('Owner');
-                    setEnvironmentMode('SANDBOX');
+                    setEnvironmentMode('LIVE');
                     showBanner('Signed out. Protected compliance tools and Filing Packs are now LOCKED.');
                   }}
                   className="text-[11px] font-semibold text-rose-300 hover:text-rose-200 flex items-center gap-1 ml-1 cursor-pointer"
@@ -2317,15 +2247,15 @@ export default function App() {
           </button>
 
           <button
-            onClick={() => setActiveTab('sandbox_hub')}
+            onClick={() => setActiveTab('gateway_hub')}
             className={`px-3 py-1.5 rounded-lg font-medium transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-              activeTab === 'sandbox_hub'
+              activeTab === 'gateway_hub'
                 ? 'bg-blue-400/20 text-blue-300 border border-blue-400/40 shadow-sm'
                 : 'text-slate-400 hover:text-white hover:bg-white/5'
             }`}
           >
             <Server className="w-3.5 h-3.5" />
-            <span>SARS Sandbox</span>
+            <span>SARS Gateway</span>
           </button>
 
           <button
@@ -2534,16 +2464,16 @@ export default function App() {
             />
 
             {!accessGate.unlocked && (
-              <div className="rounded-2xl border border-amber-500/30 bg-[#0D1527] p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+              <div className="rounded-2xl border border-emerald-500/30 bg-[#0D1527] p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
                 <div className="space-y-1">
-                  <div className="text-xs font-mono text-amber-300 font-bold">
-                    SANDBOX WORKSPACE ACTIVE · {ZATAX_DISCLAIMER}
+                  <div className="text-xs font-mono text-emerald-300 font-bold">
+                    LIVE SECURE WORKSPACE · {ZATAX_DISCLAIMER}
                   </div>
                   <h3 className="text-base font-bold text-white">
-                    Cloud Filing Pack Storage &amp; Admin Unlock Available via Capitec EFT (****5013)
+                    Cloud Filing Pack Storage &amp; Plan Activation Available via Capitec EFT (****5013)
                   </h3>
                   <p className="text-xs text-slate-300">
-                    Cockpit, SARS &amp; State Compliance, VAT201, and EMP501 sandbox schedules remain inspectable below for practitioner verification. Sign in to unlock cloud Firestore persistence.
+                    Sign in and activate a plan to persist live taxpayer records in Firestore and download verified Filing Packs.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2.5 shrink-0">
@@ -2598,14 +2528,14 @@ export default function App() {
 
               <div className="bg-[#0D1527] border border-white/10 rounded-2xl p-4 space-y-2">
                 <div className="flex items-center justify-between text-xs text-slate-400">
-                  <span>Audit-Ready Vault Distance</span>
+                  <span>Allowable Deductions</span>
                   <Car className="w-4 h-4 text-amber-400" />
                 </div>
                 <div className="text-xl font-bold font-mono text-amber-400">
-                  12,450 km
+                  {formatZAR(liveSnapshot.totalDeductions)}
                 </div>
                 <div className="text-[11px] text-slate-400 font-mono">
-                  Logbook #789 Corroborated
+                  {transactions.filter(t => t.isDeductible).length} Verified Deductible Entries
                 </div>
               </div>
 
@@ -2729,10 +2659,10 @@ export default function App() {
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-bold text-white">
-                    Same 6 Transactions (Anglo, Dell, Allan Gray, Vodacom, Uber, Woolworths) → 8 Statutory Views
+                    Unified Live Ledger ({transactions.length} Transactions) → 8 Statutory Views
                   </h3>
                   <p className="text-xs text-slate-400">
-                    Inspect how the single transaction ledger feeds every South African tax, accounting, fintech, and POPIA view.
+                    Inspect how your live transaction ledger feeds every South African tax, accounting, fintech, and POPIA view.
                   </p>
                 </div>
                 <button
@@ -2872,7 +2802,7 @@ export default function App() {
           />
         )}
 
-        {/* SANDBOX ACCESSIBLE VAT201 & EMP501 TABS FOR CROSS-TAB LEDGER RECONCILIATION */}
+        {/* LIVE VAT201 & EMP501 TABS FOR CROSS-TAB LEDGER RECONCILIATION */}
         {activeTab === 'emp501_reconciliation' && (
           <div className="space-y-6 animate-fadeIn">
             <Emp501InterimReconciliation
@@ -3266,8 +3196,8 @@ export default function App() {
 
         {/* 10B pricing moved above paywall gate so clients can pay via Capitec EFT */}
 
-        {/* 11. SARS SANDBOX READINESS HUB */}
-        {activeTab === 'sandbox_hub' && (
+        {/* 11. SARS GATEWAY READINESS HUB */}
+        {activeTab === 'gateway_hub' && (
           <div className="space-y-6 animate-fadeIn">
             <SarsSandboxReadinessHub
               profile={profile}
@@ -3288,7 +3218,7 @@ export default function App() {
               addAuditLog={addAuditLog}
               showBanner={showBanner}
               currentUserRole={currentUserRole}
-              gatewayMode="SANDBOX_SIMULATION"
+              gatewayMode="PRODUCTION_LIVE"
             />
           </div>
         )}
@@ -3452,7 +3382,7 @@ export default function App() {
       <footer className="border-t border-white/10 bg-[#0B0F19] px-4 py-4 text-center text-xs text-slate-500 font-mono">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
           <div>
-            Directive8SafeRegister Tracker • {maskName('S. Cengcani')} IP / Ilitha Fintech Operations (Pty) Ltd CIPC {maskCipcNumber('', false)} • Simulated System (Accreditations Pending Approval)
+            ZAtax Compliance Advisor · Live Secure Mode · POPIA §19 Protected · {ZATAX_DISCLAIMER}
           </div>
           <div className="text-[11px] text-slate-400">
             Rule 7 TAA (80-day limitation window) • SARS Source Code 4015 Audited • Real-Time Pre-Audit Active
@@ -3590,14 +3520,6 @@ export default function App() {
         currentUser={firebaseUser}
         showBanner={showBanner}
       />
-
-      {/* 8. PERMANENT SANDBOX PDF FOOTER ON EVERY PRINTED PAGE */}
-      <div
-        id="global-sandbox-pdf-footer"
-        className="hidden print:flex fixed bottom-0 left-0 right-0 z-[100] w-full bg-yellow-400 text-black border-t-2 border-black px-4 py-1.5 justify-center text-center text-[10px] font-mono font-extrabold"
-      >
-        {SANDBOX_PDF_PAGE_FOOTER}
-      </div>
 
     </div>
   );

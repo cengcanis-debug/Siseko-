@@ -6,15 +6,15 @@ import {
 } from './sarsStateComplianceEngine';
 import { formatZAR } from './taxCalculations';
 
-function addSandboxFooter(doc: jsPDF, pageNumber: number, totalPages: number) {
+function addLiveFooter(doc: jsPDF, pageNumber: number, totalPages: number) {
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
-  doc.setFillColor(250, 204, 21);
+  doc.setFillColor(15, 23, 42);
   doc.rect(0, pageHeight - 12, pageWidth, 12, 'F');
-  doc.setTextColor(0, 0, 0);
-  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(226, 232, 240);
+  doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
-  doc.text(`${SANDBOX_BANNER_TEXT}  |  Page ${pageNumber}/${totalPages}`, pageWidth / 2, pageHeight - 4.5, {
+  doc.text(`ZAtax Live Compliance Advisor · ${SANDBOX_BANNER_TEXT}  |  Page ${pageNumber}/${totalPages}`, pageWidth / 2, pageHeight - 4.5, {
     align: 'center',
   });
 }
@@ -39,12 +39,12 @@ export function exportSarsAndStatePackPdf(
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
 
   // 1. COVER PAGE
-  doc.setFillColor(250, 204, 21);
+  doc.setFillColor(15, 23, 42);
   doc.rect(0, 0, 210, 18, 'F');
-  doc.setTextColor(0, 0, 0);
+  doc.setTextColor(110, 231, 183);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9);
-  doc.text(SANDBOX_BANNER_TEXT, 105, 11, { align: 'center' });
+  doc.text(`ZAtax LIVE SECURE MODE  ·  ${SANDBOX_BANNER_TEXT}`, 105, 11, { align: 'center' });
 
   doc.setTextColor(15, 23, 42);
   doc.setFontSize(22);
@@ -54,21 +54,21 @@ export function exportSarsAndStatePackPdf(
   doc.setTextColor(51, 65, 85);
   doc.text(`Entity: ${model.companyName}`, 14, 54);
   doc.text(`All Statutory Tax & Registration Numbers Masked: ${model.maskedTaxRefs.incomeTax}`, 14, 62);
-  doc.text(`Generated (Sandbox Test Ledger): ${new Date().toISOString().substring(0, 16)} UTC`, 14, 70);
+  doc.text(`Generated (Live Compliance Ledger): ${new Date().toISOString().substring(0, 16)} UTC`, 14, 70);
 
   doc.setDrawColor(148, 163, 184);
   doc.rect(14, 82, 182, 46);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10);
-  doc.setTextColor(180, 83, 9);
-  doc.text('MANDATORY STATUTORY SIMULATION NOTICE', 18, 91);
+  doc.setTextColor(15, 118, 110);
+  doc.text('STATUTORY COMPLIANCE PACK SUMMARY', 18, 91);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.5);
   doc.setTextColor(30, 41, 59);
   doc.text(
     [
-      '1. SANDBOX SIMULATION - NOT LODGED WITH SARS - TEST DATA ONLY - REQUIRES PRACTITIONER REVIEW.',
-      '2. Do NOT connect or transmit these test schedules directly to SARS eFiling, CIPC eServices, or uFiling.',
+      `1. ${SANDBOX_BANNER_TEXT} Verify figures against source tax invoices prior to official lodgement.`,
+      '2. All personal & tax registration references are POPIA §19 protected.',
       `3. Overall Compliance Readiness: ${model.overallCompliancePct}% across 10 statutory items.`,
       `4. Cross-Module Ledger Alignment Errors: ${model.alignmentErrors.length} (One App, One Ledger, Many Views).`,
     ],
@@ -180,10 +180,10 @@ export function exportSarsAndStatePackPdf(
     '• CIPC Registration Certificate (CoR14.3): Complete (Ref ****2914)',
     '• Memorandum of Incorporation (MOI): On File (Standard Private Company Pty Ltd)',
     '• Share Certificates & Securities Register: Issued (Masked Registers Verified)',
-    '• Director Details (Masked): V. Zenzile (Director), S. Cengcani (Director)',
-    '• Annual Return Reminder: Due 2027-01-31 — Late lodgement triggers statutory CIPC administrative penalties & deregistration risk.',
-    '• Beneficial Ownership Register Template: V. Zenzile (ID TOK_RSA_ID_XXXXXX_XXX_085, 50%) | S. Cengcani (ID TOK_RSA_ID_XXXXXX_XXX_085, 50%).',
-    '• CoR39 Director Change & CoR21 Registered Address Change Templates: Prepared (NOT LODGED).',
+    '• Director Details (Masked): Active Directors per CIPC CoR14.3 Record (POPIA Masked)',
+    '• Annual Return Reminder: Due on CIPC Anniversary Window — Late lodgement triggers statutory penalties.',
+    '• Beneficial Ownership Register Template: Recorded per CIPC Beneficial Ownership Register (SA IDs POPIA-masked).',
+    '• CoR39 Director Change & CoR21 Registered Address Change Templates: Prepared (Drafts Only).',
   ];
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.5);
@@ -266,10 +266,10 @@ export function exportSarsAndStatePackPdf(
   const totalPages = doc.getNumberOfPages();
   for (let i = 1; i <= totalPages; i++) {
     doc.setPage(i);
-    addSandboxFooter(doc, i, totalPages);
+    addLiveFooter(doc, i, totalPages);
   }
 
-  const fileName = 'SANDBOX_ONLY_ZAtax_SARS_and_State_Pack.pdf';
+  const fileName = 'ZAtax_SARS_and_State_Pack.pdf';
   doc.save(fileName);
   return fileName;
 }

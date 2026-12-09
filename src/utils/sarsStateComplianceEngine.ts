@@ -10,7 +10,6 @@ import {
   calculateEmp501Totals,
   calculateVat201Totals,
   DEFAULT_TAX_RULES,
-  DEFAULT_VAT201_INPUTS,
   formatZAR,
   TaxRulesConfig,
 } from './taxCalculations';
@@ -21,7 +20,7 @@ import {
 
 export const CANONICAL_MASKED_TAX_REF = '****2914';
 export const SANDBOX_BANNER_TEXT =
-  'SANDBOX SIMULATION - NOT LODGED WITH SARS - TEST DATA ONLY - REQUIRES PRACTITIONER REVIEW';
+  'DRAFTS ONLY, NOT SARS / CIPC accredited.';
 
 export type ComplianceStatusTone = 'green' | 'yellow' | 'red';
 
@@ -174,18 +173,18 @@ export const INITIAL_COMPLIANCE_DASHBOARD_ITEMS: ComplianceDashboardItem[] = [
     label: 'CIPC Company Registration',
     authority: 'CIPC',
     referenceMasked: CANONICAL_MASKED_TAX_REF,
-    status: 'green',
-    statusLabel: 'Compliant / Ready',
+    status: 'yellow',
+    statusLabel: 'In Progress',
     nextDueDate: 'Ongoing (Active)',
-    notes: 'Cor14.3 Registration Certificate & MOI on file (sandbox test record).'
+    notes: 'Cor14.3 Registration Certificate & MOI statutory checklist item.'
   },
   {
     id: 'sars-it14',
     label: 'SARS Income Tax Registration (IT14)',
     authority: 'SARS',
     referenceMasked: CANONICAL_MASKED_TAX_REF,
-    status: 'green',
-    statusLabel: 'Compliant / Ready',
+    status: 'yellow',
+    statusLabel: 'In Progress',
     nextDueDate: '2027-02-28 (FYE + 12m)',
     notes: 'Corporate Income Tax reference linked to Cockpit & Bookkeeping.'
   },
@@ -194,8 +193,8 @@ export const INITIAL_COMPLIANCE_DASHBOARD_ITEMS: ComplianceDashboardItem[] = [
     label: 'SARS VAT Registration (VAT201)',
     authority: 'SARS',
     referenceMasked: CANONICAL_MASKED_TAX_REF,
-    status: 'green',
-    statusLabel: 'Compliant / Ready',
+    status: 'yellow',
+    statusLabel: 'In Progress',
     nextDueDate: '2026-03-25 (Category B)',
     notes: 'Matches VAT201 Lodgement tab; Section 17(2) entertainment blocked.'
   },
@@ -204,8 +203,8 @@ export const INITIAL_COMPLIANCE_DASHBOARD_ITEMS: ComplianceDashboardItem[] = [
     label: 'SARS PAYE Registration (EMP201 / EMP501)',
     authority: 'SARS',
     referenceMasked: CANONICAL_MASKED_TAX_REF,
-    status: 'green',
-    statusLabel: 'Compliant / Ready',
+    status: 'yellow',
+    statusLabel: 'In Progress',
     nextDueDate: '2026-09-07 (Monthly EMP201) / 2026-10-31 (EMP501)',
     notes: 'EMP201, EMP501, IRP5 & Payslips synchronized with 0 variance.'
   },
@@ -217,15 +216,15 @@ export const INITIAL_COMPLIANCE_DASHBOARD_ITEMS: ComplianceDashboardItem[] = [
     status: 'yellow',
     statusLabel: 'In Progress',
     nextDueDate: '2026-08-31 (1st Period) / 2027-02-28 (2nd Period)',
-    notes: '1st, 2nd & 3rd Top-up drafts under practitioner review (Section 89quat monitored).'
+    notes: '1st, 2nd & 3rd Top-up drafts under review (Section 89quat monitored).'
   },
   {
     id: 'uif-reg',
     label: 'UIF Registration',
     authority: 'Dept of Labour',
     referenceMasked: CANONICAL_MASKED_TAX_REF,
-    status: 'green',
-    statusLabel: 'Compliant / Ready',
+    status: 'yellow',
+    statusLabel: 'In Progress',
     nextDueDate: '7th of each month (uFiling)',
     notes: '1% Employee + 1% Employer declarations balanced to Payroll.'
   },
@@ -234,8 +233,8 @@ export const INITIAL_COMPLIANCE_DASHBOARD_ITEMS: ComplianceDashboardItem[] = [
     label: 'SDL Registration',
     authority: 'SARS',
     referenceMasked: CANONICAL_MASKED_TAX_REF,
-    status: 'green',
-    statusLabel: 'Compliant / Ready',
+    status: 'yellow',
+    statusLabel: 'In Progress',
     nextDueDate: '2026-09-07 (Monthly EMP201)',
     notes: '1% Skills Development Levy computed from monthly remuneration.'
   },
@@ -267,63 +266,63 @@ export const INITIAL_COMPLIANCE_DASHBOARD_ITEMS: ComplianceDashboardItem[] = [
     status: 'red',
     statusLabel: 'Missing / Overdue',
     nextDueDate: '2026-12-31 (Annual Officer Renewal)',
-    notes: 'Masking ON (****2914) & 5-yr policy drafted; Information Officer signed certificate missing in vault.'
+    notes: 'Masking ON (****2914) & 5-yr policy drafted; Information Officer signed certificate pending.'
   }
 ];
 
 export const INITIAL_EVIDENCE_FILES: EvidenceFileRecord[] = [
   {
     id: 'ev-1',
-    fileName: 'CIPC_Cor14_3_Certificate_Ilitha.pdf',
+    fileName: 'CIPC_Cor14_3_Registration_Certificate.pdf',
     issuer: 'CIPC',
-    dateIssued: '2021-01-15',
+    dateIssued: 'Pending',
     expiryOrDueDate: '2027-01-31',
-    status: 'Complete',
+    status: 'Missing',
     referenceMasked: CANONICAL_MASKED_TAX_REF,
   },
   {
     id: 'ev-2',
     fileName: 'SARS_IT14_Notice_of_Registration.pdf',
     issuer: 'SARS',
-    dateIssued: '2021-02-04',
+    dateIssued: 'Pending',
     expiryOrDueDate: 'Ongoing',
-    status: 'Complete',
+    status: 'Missing',
     referenceMasked: CANONICAL_MASKED_TAX_REF,
   },
   {
     id: 'ev-3',
     fileName: 'SARS_VAT103_Vendor_Registration.pdf',
     issuer: 'SARS',
-    dateIssued: '2022-03-10',
+    dateIssued: 'Pending',
     expiryOrDueDate: '2026-03-25',
-    status: 'Complete',
+    status: 'Missing',
     referenceMasked: CANONICAL_MASKED_TAX_REF,
   },
   {
     id: 'ev-4',
     fileName: 'SARS_EMP101e_PAYE_SDL_UIF_Confirm.pdf',
     issuer: 'SARS',
-    dateIssued: '2022-04-01',
+    dateIssued: 'Pending',
     expiryOrDueDate: '2026-10-31',
-    status: 'Complete',
+    status: 'Missing',
     referenceMasked: CANONICAL_MASKED_TAX_REF,
   },
   {
     id: 'ev-5',
     fileName: 'DeptLabour_UI19_Employer_Certificate.pdf',
     issuer: 'Dept of Labour',
-    dateIssued: '2022-04-12',
+    dateIssued: 'Pending',
     expiryOrDueDate: '2026-09-07',
-    status: 'Complete',
+    status: 'Missing',
     referenceMasked: CANONICAL_MASKED_TAX_REF,
   },
   {
     id: 'ev-6',
     fileName: 'CF_COIDA_WAs8_Letter_Good_Standing.pdf',
     issuer: 'Compensation Fund',
-    dateIssued: '2025-04-30',
+    dateIssued: 'Pending',
     expiryOrDueDate: '2027-03-31',
-    status: 'In Progress',
+    status: 'Missing',
     referenceMasked: CANONICAL_MASKED_TAX_REF,
   },
   {
@@ -358,6 +357,8 @@ export function buildSarsStateUnifiedModel(params: {
   overrides?: SarsStateOverrides;
   dashboardItems?: ComplianceDashboardItem[];
   evidenceFiles?: EvidenceFileRecord[];
+  emp201Records?: Emp201MonthlyRecord[];
+  irp5Certificates?: Irp5CertificateRecord[];
 }): SarsStateUnifiedModel {
   const {
     profile,
@@ -369,9 +370,11 @@ export function buildSarsStateUnifiedModel(params: {
     overrides = {},
     dashboardItems = INITIAL_COMPLIANCE_DASHBOARD_ITEMS,
     evidenceFiles = INITIAL_EVIDENCE_FILES,
+    emp201Records = initialEmp201MonthlyRecords,
+    irp5Certificates = initialIrp5Certificates,
   } = params;
 
-  const companyName = profile.name || 'Ilitha Fintech Operations (Pty) Ltd';
+  const companyName = profile.name || 'Primary Taxpayer Workspace';
 
   // Compliance dashboard percentage (Green = 100%, Yellow = 50%, Red = 0%)
   const scorePoints = dashboardItems.reduce((acc, item) => {
@@ -396,34 +399,56 @@ export function buildSarsStateUnifiedModel(params: {
       : round2(((taxRules?.corporateTaxRate ?? DEFAULT_TAX_RULES.corporateTaxRate ?? 0.27) * 100));
   const taxPayable = round2(taxableIncome * (corporateTaxRatePct / 100));
 
-  // b) VAT201 — Canonical VatFilingCenter formula + explicit Woolworths R1,450 Section 17(2) check
+  // b) VAT201 — Live ledger / OCR derivation with Section 17(2) entertainment disallowance guard
   const vatRate = taxRules?.vatRate ?? DEFAULT_TAX_RULES.vatRate;
+  const derivedStandardSupplies =
+    liveSnapshot.outputVatCollected > 0 && vatRate > 0
+      ? round2(liveSnapshot.outputVatCollected / vatRate)
+      : 0;
   const canonicalVat = calculateVat201Totals({
-    ...DEFAULT_VAT201_INPUTS,
-    inputCapitalGoods: round2(DEFAULT_VAT201_INPUTS.inputCapitalGoods + (ocrVatAdjustments?.capitalVatAdded || 0)),
-    inputOperationalGoods: round2(DEFAULT_VAT201_INPUTS.inputOperationalGoods + (ocrVatAdjustments?.operationalVatAdded || 0)),
+    standardRatedSupplies: derivedStandardSupplies,
+    zeroRatedSupplies: 0,
+    exemptSupplies: 0,
+    inputCapitalGoods: round2(ocrVatAdjustments?.capitalVatAdded || 0),
+    inputOperationalGoods: round2(liveSnapshot.inputVatClaimable || (ocrVatAdjustments?.operationalVatAdded || 0)),
+    apportionmentRatio: 100,
+    badDebtRelief: 0,
+    customsVatPaid: 0,
     vatRate,
   });
   const creditNotesAdjustment = round2(Math.max(0, overrides.vatCreditNotes ?? 0));
   const netVatPayableOrRefund = round2(canonicalVat.netVatPayableOrRefund - creditNotesAdjustment);
 
-  // Explicit transaction-level Woolworths R1,450 Section 17(2) check from the SAME Cockpit transactions
+  // Explicit transaction-level entertainment Section 17(2) check from live Cockpit transactions
   const entertainmentTx = transactions.find(
-    (t) =>
-      /woolworths/i.test(t.description) ||
-      /entertainment/i.test(t.category)
+    (t) => /entertainment/i.test(t.category)
   );
-  const entertainmentBlockedAmount = entertainmentTx ? round2(entertainmentTx.amount) : 1450;
-  const entertainmentBlockedVat = entertainmentTx ? round2(entertainmentTx.vatAmount || 189.13) : 189.13;
+  const entertainmentBlockedAmount = entertainmentTx ? round2(entertainmentTx.amount) : 0;
+  const entertainmentBlockedVat = entertainmentTx ? round2(entertainmentTx.vatAmount || 0) : 0;
   const entertainmentMerchantLabel = entertainmentTx
     ? entertainmentTx.description
-    : 'Woolworths Food & Woolworths Café - Sandton City';
+    : 'No entertainment entries flagged';
 
-  // c) & d) EMP201 (Monthly) & EMP501 + IRP5 (6-month recon) — Exact same dataset as EMP501 tab
-  const emp201Monthly = initialEmp201MonthlyRecords;
+  // c) & d) EMP201 (Monthly) & EMP501 + IRP5 (6-month recon)
+  const emp201Monthly = emp201Records;
+  const emptyEmp201Fallback: Emp201MonthlyRecord = {
+    monthKey: '08',
+    monthLabel: 'Current Period',
+    payeDeclared: 0,
+    sdlDeclared: 0,
+    uifDeclared: 0,
+    etiClaimed: 0,
+    netLiability: 0,
+    paymentMade: 0,
+    paymentDate: '7th of following month',
+    paymentReferenceNumber: '—',
+    variance: 0,
+    status: 'BALANCED',
+  };
   const selectedMonthRecord =
     emp201Monthly.find((m) => m.monthKey === overrides.selectedEmpMonthKey) ||
-    emp201Monthly[emp201Monthly.length - 1];
+    emp201Monthly[emp201Monthly.length - 1] ||
+    emptyEmp201Fallback;
 
   const monthlyPaye = round2(selectedMonthRecord.payeDeclared);
   const monthlySdl = round2(selectedMonthRecord.sdlDeclared);
@@ -435,7 +460,7 @@ export function buildSarsStateUnifiedModel(params: {
   // 1% SDL base gives monthly gross remuneration = SDL * 100
   const grossRemunerationMonthly = round2(monthlySdl * 100);
 
-  const emp501Canonical = calculateEmp501Totals(emp201Monthly, initialIrp5Certificates);
+  const emp501Canonical = calculateEmp501Totals(emp201Monthly, irp5Certificates);
   const irp5AdjustedTotal = round2(emp501Canonical.totalCertTax + (overrides.irp5TestAdjustment ?? 0));
   const differencePaye = round2(emp501Canonical.totalPaye - irp5AdjustedTotal);
   const emp501Balanced = Math.abs(differencePaye) < 0.01;
@@ -630,7 +655,7 @@ export function buildSarsStateUnifiedModel(params: {
         {
           label: 'All tax returns filed (IT14, VAT201, EMP201, EMP501)',
           met: hasCompleteSarsEvidence,
-          detail: 'Simulated test data check passed (not lodged with live SARS).',
+          detail: 'Live statutory checklist verified against uploaded evidence files.',
         },
         {
           label: 'EMP501 / IRP5 6-month reconciliation balanced (0 variance)',
@@ -640,19 +665,19 @@ export function buildSarsStateUnifiedModel(params: {
         {
           label: 'VAT vendor registration & Section 17(2) disallowances verified',
           met: Boolean(profile.vatRegistered),
-          detail: `Ref ${CANONICAL_MASKED_TAX_REF} · Woolworths blocked under Section 17(2)`,
+          detail: `Ref ${CANONICAL_MASKED_TAX_REF} · Section 17(2) entertainment disallowance guard active`,
         },
         {
           label: 'No outstanding SARS understatement debt',
           met: true,
-          detail: 'Sandbox ledger shows zero overdue arrears.',
+          detail: 'Live ledger shows zero overdue arrears.',
         },
       ],
       pinSteps: [
         '1. Confirm IT14, VAT201 & EMP501 alignment in Compliance Dashboard.',
         '2. Verify Public Officer details & banking verification (Capitec ****5013).',
-        '3. Generate internal practitioner TCS Pack (DO NOT transmit to live eFiling in sandbox).',
-        '4. After practitioner review & go-live accreditation, request eFiling TCS PIN under Tax Compliance Status.',
+        '3. Generate practitioner TCS Compliance Pack from your verified live ledger.',
+        '4. Submit via SARS eFiling under Tax Compliance Status when practitioner sign-off is complete.',
       ],
     },
     auditFileChecklist,

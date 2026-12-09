@@ -64,35 +64,7 @@ export const PboDonationsSection18A: React.FC<PboDonationsSection18AProps> = ({
   checkPermission,
   profile
 }) => {
-  const isSandbox = isSandboxEnvironment();
-  const [donations, setDonations] = useState<DonationRecord[]>([
-    {
-      id: 'pbo-1',
-      pboName: 'Gift of the Givers Foundation',
-      pboNumber: 'PBO-TOK-5432',
-      certificateNumber: 'IT3D-2026-GG-849102',
-      date: '2026-04-12',
-      amount: 45000,
-      natureOfDonation: 'cash',
-      it3dVerified: true,
-      donorName: maskName(profile?.name || 'Ilitha Fintech'),
-      donorTaxRef: maskSarsTaxNumber(profile?.sarsTaxNumber, false),
-      submittingEntity: 'Gift of the Givers Trust'
-    },
-    {
-      id: 'pbo-2',
-      pboName: 'Nelson Mandela Children\'s Fund',
-      pboNumber: 'PBO-TOK-1890',
-      certificateNumber: 'IT3D-2026-NMCF-301984',
-      date: '2026-07-20',
-      amount: 25000,
-      natureOfDonation: 'cash',
-      it3dVerified: true,
-      donorName: maskName(profile?.name || 'Ilitha Fintech'),
-      donorTaxRef: maskSarsTaxNumber(profile?.sarsTaxNumber, false),
-      submittingEntity: 'NMCF Financial Administration'
-    }
-  ]);
+  const [donations, setDonations] = useState<DonationRecord[]>([]);
 
   // Modal forms
   const [showAddModal, setShowAddModal] = useState(false);
@@ -200,23 +172,22 @@ export const PboDonationsSection18A: React.FC<PboDonationsSection18AProps> = ({
     }
 
     const timestamp = new Date().toISOString();
-    const submissionRef = generateSubmissionRef('SIM-S18A');
-    const taxpayerName = maskName(profile?.name || 'Ilitha Fintech');
+    const submissionRef = generateSubmissionRef('S18A');
+    const taxpayerName = maskName(profile?.name || 'Taxpayer Account');
     const taxNumber = maskSarsTaxNumber(profile?.sarsTaxNumber, false);
 
     const headers = [
-      ...(isSandbox ? [`# ${SANDBOX_SIMULATION_BADGE}`, `# ${SANDBOX_DRAFT_DISCLAIMER}`] : []),
       '# =====================================================================',
       '# REPUBLIC OF SOUTH AFRICA - SECTION 18A PBO SCHEDULE (POPIA MASKED)',
       `# SUBMISSION REFERENCE: ${submissionRef}`,
-      `# TAXPAYER CLASSIFICATION: Registered Donor Cohort [Tax Ref: ${taxNumber}]`,
+      `# TAXPAYER CLASSIFICATION: ${taxpayerName} [Tax Ref: ${taxNumber}]`,
       `# EXPORT TIMESTAMP: ${timestamp}`,
       `# TAXABLE INCOME ASSESSED: ${taxableIncome}`,
       `# TOTAL PBO DONATIONS CLAIMED: ${totalDonations}`,
       `# SECTION 18A 10% DEDUCTION CAP: ${section18aCap}`,
       `# ALLOWABLE CURRENT YEAR DEDUCTION: ${allowableDeduction}`,
       `# CARRIED-FORWARD DONATION TO NEXT TAX YEAR: ${excessCarriedForward}`,
-      `# DISCLAIMER: ${SANDBOX_SYSTEM_SIM_DISCLAIMER}`,
+      `# NOTICE: ${SANDBOX_DRAFT_DISCLAIMER}`,
       '# =====================================================================',
       '',
       'RECORD_ID,PBO_NAME,PBO_NUMBER,IT3D_CERTIFICATE_NO,DONATION_DATE,AMOUNT_ZAR,NATURE_OF_DONATION,IT3D_VERIFIED,DONOR_CLASSIFICATION,DONOR_TAX_REF'
@@ -235,9 +206,9 @@ export const PboDonationsSection18A: React.FC<PboDonationsSection18AProps> = ({
       `"${maskSarsTaxNumber(d.donorTaxRef || taxNumber, false)}"`
     ].join(','));
 
-    const csvContent = redactPiiInText([...headers, ...rows, ...(isSandbox ? ['', `# ${SANDBOX_EXPORT_FOOTER}`] : [])].join('\n'));
+    const csvContent = redactPiiInText([...headers, ...rows].join('\n'));
     downloadBlobFile(
-      `${isSandbox ? 'SANDBOX_ONLY_' : ''}Section18A_Schedule_${submissionRef}.csv`,
+      `Section18A_Schedule_${submissionRef}.csv`,
       csvContent,
       'text/csv;charset=utf-8;'
     );

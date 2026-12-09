@@ -97,7 +97,7 @@ export const SarsStateComplianceHub: React.FC<SarsStateComplianceHubProps> = ({
     selectedEmpMonthKey: '08',
   });
 
-  // Sub-panel interactive template states (Draft / Test Only — Never Lodged)
+  // Sub-panel interactive template states (Draft Preparation)
   const [contractType, setContractType] = useState<'permanent' | 'fixed_term'>('permanent');
   const [cipcFormType, setCipcFormType] = useState<'cor39_director' | 'cor21_address'>('cor39_director');
   const [newEvidenceName, setNewEvidenceName] = useState('');
@@ -158,7 +158,7 @@ export const SarsStateComplianceHub: React.FC<SarsStateComplianceHubProps> = ({
     );
   };
 
-  const handleAddDemoEvidence = (e: React.FormEvent) => {
+  const handleAddEvidenceRecord = (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = newEvidenceName.trim();
     if (!cleaned) return;
@@ -166,15 +166,15 @@ export const SarsStateComplianceHub: React.FC<SarsStateComplianceHubProps> = ({
       id: `ev-${Date.now()}`,
       fileName: cleaned,
       issuer: newEvidenceIssuer,
-      dateIssued: '2026-12-01',
+      dateIssued: new Date().toISOString().split('T')[0],
       expiryOrDueDate: newEvidenceDue || '2027-03-31',
       status: 'Complete',
       referenceMasked: CANONICAL_MASKED_TAX_REF,
     };
     setEvidenceFiles((prev) => [item, ...prev]);
     setNewEvidenceName('');
-    addAuditLog('STATE_EVIDENCE_ADDED', `Added sandbox evidence record ${cleaned} (${newEvidenceIssuer}, Ref ${CANONICAL_MASKED_TAX_REF}).`);
-    showBanner(`Added demo evidence file: ${cleaned}`);
+    addAuditLog('STATE_EVIDENCE_ADDED', `Added evidence record ${cleaned} (${newEvidenceIssuer}, Ref ${CANONICAL_MASKED_TAX_REF}).`);
+    showBanner(`Added evidence file: ${cleaned}`);
   };
 
   const handleResetAlignment = () => {
@@ -197,9 +197,9 @@ export const SarsStateComplianceHub: React.FC<SarsStateComplianceHubProps> = ({
     const fileName = exportSarsAndStatePackPdf(model, evidenceFiles);
     addAuditLog(
       'SARS_STATE_PACK_EXPORTED',
-      `Exported ${fileName} for ${model.companyName} (${CANONICAL_MASKED_TAX_REF}) by ${currentUserRole}. SANDBOX SIMULATION - NOT LODGED WITH SARS.`
+      `Exported ${fileName} for ${model.companyName} (${CANONICAL_MASKED_TAX_REF}) by ${currentUserRole}.`
     );
-    showBanner(`Downloaded ${fileName} (Sandbox Draft Pack — Not Lodged With SARS)`);
+    showBanner(`Downloaded ${fileName}`);
   };
 
   return (
@@ -330,7 +330,7 @@ export const SarsStateComplianceHub: React.FC<SarsStateComplianceHubProps> = ({
                 Statutory Compliance Checklist (10 Registrations &amp; Filings)
               </h3>
               <p className="text-xs text-slate-400">
-                Click any item status button to simulate audit progress in sandbox test mode. Tax numbers masked as {CANONICAL_MASKED_TAX_REF}.
+                Click any item status button to update compliance progress. Tax numbers masked as {CANONICAL_MASKED_TAX_REF}.
               </p>
             </div>
             <div className="text-right">
@@ -364,7 +364,7 @@ export const SarsStateComplianceHub: React.FC<SarsStateComplianceHubProps> = ({
                       <button
                         type="button"
                         onClick={() => cycleDashboardStatus(item.id)}
-                        title="Click to cycle sandbox status (Compliant / In Progress / Missing)"
+                        title="Click to cycle status (Compliant / In Progress / Missing)"
                         className={`px-2.5 py-1 rounded text-xs font-bold cursor-pointer ${
                           item.status === 'green'
                             ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
@@ -739,7 +739,7 @@ export const SarsStateComplianceHub: React.FC<SarsStateComplianceHubProps> = ({
                 ))}
               </ul>
               <div className="border-t border-white/10 pt-2 space-y-1">
-                <div className="text-xs font-semibold text-amber-300">PIN Request Steps (Sandbox Guide Only)</div>
+                <div className="text-xs font-semibold text-amber-300">PIN Request Steps (eFiling Guide)</div>
                 {model.tcs.pinSteps.map((step) => (
                   <p key={step} className="text-[11px] text-slate-400">{step}</p>
                 ))}
@@ -784,10 +784,10 @@ export const SarsStateComplianceHub: React.FC<SarsStateComplianceHubProps> = ({
             </h3>
             <ul className="space-y-2 text-xs">
               {[
-                { label: 'CIPC Registration Certificate (CoR14.3)', val: `Ref ${CANONICAL_MASKED_TAX_REF} · Complete`, ok: true },
-                { label: 'Memorandum of Incorporation (MOI)', val: 'Standard (Pty) Ltd MOI · On File', ok: true },
-                { label: 'Share Certificates & Securities Register', val: 'Issued (100 Ordinary Shares)', ok: true },
-                { label: 'Director Details (POPIA Masked)', val: 'V. Zenzile & S. Cengcani', ok: true },
+                { label: 'CIPC Registration Certificate (CoR14.3)', val: `Ref ${CANONICAL_MASKED_TAX_REF} · ${profile.registrationNumber ? 'On File' : 'Pending'}` },
+                { label: 'Memorandum of Incorporation (MOI)', val: 'Standard (Pty) Ltd MOI · Template Ready' },
+                { label: 'Share Certificates & Securities Register', val: 'Issued Register Checklist' },
+                { label: 'Director Details (POPIA Masked)', val: profile.directorsList && profile.directorsList.length > 0 ? profile.directorsList.map(d => d.fullName).join(' & ') : 'Pending Profile Entry' },
               ].map((item) => (
                 <li key={item.label} className="flex justify-between items-center py-1.5 border-b border-white/5">
                   <span className="text-slate-200">{item.label}</span>
@@ -817,18 +817,24 @@ export const SarsStateComplianceHub: React.FC<SarsStateComplianceHubProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/5 font-mono tabular-nums">
-                <tr>
-                  <td className="py-2 text-white">V. Zenzile</td>
-                  <td className="py-2 text-slate-300">TOK_RSA_ID_XXXXXX_XXX_085</td>
-                  <td className="py-2 text-right text-emerald-300">50.00%</td>
-                  <td className="py-2 text-right text-slate-400">2021-01-15</td>
-                </tr>
-                <tr>
-                  <td className="py-2 text-white">S. Cengcani</td>
-                  <td className="py-2 text-slate-300">TOK_RSA_ID_XXXXXX_XXX_085</td>
-                  <td className="py-2 text-right text-emerald-300">50.00%</td>
-                  <td className="py-2 text-right text-slate-400">2021-01-15</td>
-                </tr>
+                {profile.directorsList && profile.directorsList.length > 0 ? (
+                  profile.directorsList.map((dir, idx) => (
+                    <tr key={`${dir.idNumber}-${idx}`}>
+                      <td className="py-2 text-white">{dir.fullName}</td>
+                      <td className="py-2 text-slate-300">{dir.idNumber ? `****${dir.idNumber.slice(-4)}` : '****MASKED'}</td>
+                      <td className="py-2 text-right text-emerald-300">
+                        {`${(100 / Math.max(1, profile.directorsList!.length)).toFixed(2)}%`}
+                      </td>
+                      <td className="py-2 text-right text-slate-400">Current</td>
+                    </tr>
+                  ))
+                ) : (
+                  <tr>
+                    <td colSpan={4} className="py-3 text-slate-400 text-center font-sans">
+                      No directors saved yet. Add directors in your Taxpayer Profile to populate this register.
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
 
@@ -860,7 +866,7 @@ export const SarsStateComplianceHub: React.FC<SarsStateComplianceHubProps> = ({
                     : 'Form CoR21.1 — Notice of Change of Registered Office (Template Only — Not Lodged)'}
                 </div>
                 <p>
-                  Entity: {model.companyName} · CIPC Ref {CANONICAL_MASKED_TAX_REF} · Jurisdiction: Sandton, Johannesburg · Status: Internal Draft Pending Director Signatures.
+                  Entity: {model.companyName} · CIPC Ref {CANONICAL_MASKED_TAX_REF} · Jurisdiction: Republic of South Africa · Status: Draft Pending Director Signatures.
                 </p>
               </div>
             </div>
@@ -980,7 +986,7 @@ export const SarsStateComplianceHub: React.FC<SarsStateComplianceHubProps> = ({
               </div>
             </div>
             <div className="rounded bg-amber-500/10 border border-amber-400/30 p-3 text-xs text-amber-200">
-              W.As.8 Letter of Good Standing renewal: Pending ROE filing window (31 March). Do not lodge live ROE in sandbox.
+              W.As.8 Letter of Good Standing renewal: Pending ROE filing window (31 March).
             </div>
           </div>
 
@@ -1051,20 +1057,20 @@ export const SarsStateComplianceHub: React.FC<SarsStateComplianceHubProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-white/10 pb-3">
             <div>
               <h3 className="text-sm font-bold text-white">
-                Statutory Evidence Files Checklist (Demo / Placeholder Mode Supported)
+                Statutory Evidence Files Checklist
               </h3>
               <p className="text-xs text-slate-400">
-                No real upload required — add demo file entries or click status to toggle Complete / In Progress / Missing.
+                Record supporting evidence entries or click status to toggle Complete / In Progress / Missing.
               </p>
             </div>
           </div>
 
-          <form onSubmit={handleAddDemoEvidence} className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 text-xs">
+          <form onSubmit={handleAddEvidenceRecord} className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 text-xs">
             <input
               type="text"
               value={newEvidenceName}
               onChange={(e) => setNewEvidenceName(e.target.value)}
-              placeholder="Demo file name (e.g. SARS_TCS_Pin_Draft.pdf)"
+              placeholder="Document file name (e.g. SARS_TCS_Pin.pdf)"
               className="sm:col-span-2 bg-[#070b13] border border-white/15 rounded-lg px-3 py-2 text-white"
             />
             <select
@@ -1139,8 +1145,8 @@ export const SarsStateComplianceHub: React.FC<SarsStateComplianceHubProps> = ({
         </div>
       )}
 
-      {/* SANDBOX NON-LODGEMENT CONFIRMATION STRIP */}
-      <div className="rounded-lg border border-amber-400/30 bg-amber-500/10 px-4 py-2.5 text-center text-xs font-mono font-bold text-amber-200">
+      {/* STATUTORY DRAFT NOTICE STRIP */}
+      <div className="rounded-lg border border-white/10 bg-slate-900/60 px-4 py-2.5 text-center text-xs font-mono font-semibold text-slate-300">
         {SANDBOX_BANNER_TEXT}
       </div>
     </div>

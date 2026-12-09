@@ -154,10 +154,10 @@ export const createInitialBackendValidationErrors = (): BackendValidationError[]
     errorMessage: "National Treasury CSD REST API upstream gateway timed out while verifying Director PERSAL record.",
     failedField: 'directors[1].persalNumber',
     payloadSnippet: JSON.stringify({
-      directorId: maskID('TOK_RSA_ID_XXXXXX_XXX_083'),
-      directorName: maskName('N. Khumalo'),
-      persalNumber: maskPersal('TOK_PERSAL_XXXX_104'),
-      organOfState: "Gauteng Department of Infrastructure Development",
+      directorId: maskID('TOK_RSA_ID_XXXXXX_XXX_000'),
+      directorName: maskName('Authorised Director'),
+      persalNumber: maskPersal('TOK_PERSAL_XXXX_000'),
+      organOfState: "Provincial Department of Infrastructure",
       hasSec30WrittenApproval: true
     }, null, 2),
     severity: 'MEDIUM',
@@ -365,12 +365,11 @@ export const BackendValidationErrorTracker: React.FC<BackendValidationErrorTrack
     }
 
     const ref = generateSubmissionRef('SARS-ERRORS');
-    const isSandbox = isSandboxEnvironment();
     const headers = [
-      ...(isSandbox ? [`# ${SANDBOX_SIMULATION_BADGE}`] : []),
+      `# ${SANDBOX_SIMULATION_BADGE}`,
       '# =====================================================================',
-      '# REPUBLIC OF SOUTH AFRICA • SIMULATED DIAGNOSTIC DIAGNOSTICS REPORT',
-      '# SENTINEL BACKEND VALIDATION FAULT AUDIT REPORT (SIMULATION)',
+      '# REPUBLIC OF SOUTH AFRICA • VALIDATION DIAGNOSTICS REPORT',
+      '# SENTINEL BACKEND VALIDATION FAULT AUDIT REPORT',
       `# REFERENCE: ${ref}`,
       `# EXPORT TIMESTAMP: ${new Date().toISOString()}`,
       `# TOTAL ERRORS: ${errors.length}`,
@@ -393,8 +392,7 @@ export const BackendValidationErrorTracker: React.FC<BackendValidationErrorTrack
     ]);
 
     const csvContent = redactPiiInText([...headers, ...rows.map(r => r.join(','))].join('\n'));
-    const filePrefix = isSandbox ? SANDBOX_FILE_PREFIX : '';
-    downloadBlobFile(`${filePrefix}sars_sentinel_validation_errors_${ref}.csv`, csvContent, 'text/csv;charset=utf-8;');
+    downloadBlobFile(`sars_sentinel_validation_errors_${ref}.csv`, csvContent, 'text/csv;charset=utf-8;');
     addAuditLog('VALIDATION_ERRORS_EXPORTED', `Exported Sentinel validation error diagnostics (${ref}, ${errors.length} records).`, 'info');
     showBanner(`📊 Downloaded validation error report as CSV (${ref})!`);
   };

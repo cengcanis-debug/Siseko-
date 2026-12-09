@@ -18,7 +18,7 @@ import { RoleType, UserTaxProfile } from '../types';
 import { validateSouthAfricanId } from '../utils/sarsIt3dParser';
 import { maskID, maskSarsTaxNumber, maskName, redactPiiInText } from '../lib/poipaMask';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
-import { isSandboxEnvironment, SANDBOX_SIMULATION_BADGE, SANDBOX_SYSTEM_SIM_DISCLAIMER, SANDBOX_EXPORT_FOOTER } from '../utils/envConfig';
+import { LIVE_SECURE_BADGE, LIVE_COMPLIANCE_DISCLAIMER, LIVE_EXPORT_FOOTER } from '../utils/envConfig';
 
 interface EtiEmployee {
   id: string;
@@ -146,17 +146,17 @@ export const EtiCalculatorPanel: React.FC<EtiCalculatorPanelProps> = ({
       return;
     }
 
-    const isSandbox = isSandboxEnvironment();
     const timestamp = new Date().toISOString();
-    const submissionRef = generateSubmissionRef('SIM-ETI');
-    const companyName = maskName(profile?.name || 'Sandton Entity');
+    const submissionRef = generateSubmissionRef('ETI');
+    const companyName = maskName(profile?.name || 'Employer Entity');
     const taxNumber = maskSarsTaxNumber(profile?.sarsTaxNumber, false);
 
     const headers = [
-      ...(isSandbox ? [`# ${SANDBOX_SIMULATION_BADGE}`, `# ${SANDBOX_SYSTEM_SIM_DISCLAIMER}`] : []),
+      `# ${LIVE_SECURE_BADGE}`,
+      `# ${LIVE_COMPLIANCE_DISCLAIMER}`,
       '# =====================================================================',
       '# REPUBLIC OF SOUTH AFRICA - EMPLOYMENT TAX INCENTIVE ACT NO 26 OF 2013',
-      '# MONTHLY EMP201 / EMP501 ETI SUBSIDY SCHEDULE (CODE 4118 - SIMULATED)',
+      '# MONTHLY EMP201 / EMP501 ETI SUBSIDY SCHEDULE (CODE 4118)',
       `# SUBMISSION REFERENCE: ${submissionRef}`,
       `# EMPLOYER ENTITY: ${companyName} [PAYE/Tax Ref: ${taxNumber}]`,
       `# EXPORT TIMESTAMP: ${timestamp}`,
@@ -183,9 +183,9 @@ export const EtiCalculatorPanel: React.FC<EtiCalculatorPanelProps> = ({
       ].join(',');
     });
 
-    const csvContent = redactPiiInText([...headers, ...rows, ...(isSandbox ? ['', `# ${SANDBOX_EXPORT_FOOTER}`] : [])].join('\n'));
+    const csvContent = redactPiiInText([...headers, ...rows, '', `# ${LIVE_EXPORT_FOOTER}`].join('\n'));
     downloadBlobFile(
-      `${isSandbox ? 'SANDBOX_ONLY_' : ''}ETI_EMP201_Schedule_${submissionRef}.csv`,
+      `ETI_EMP201_Schedule_${submissionRef}.csv`,
       csvContent,
       'text/csv;charset=utf-8;'
     );

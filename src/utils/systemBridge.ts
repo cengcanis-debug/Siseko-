@@ -6,12 +6,9 @@
  */
 
 import {
-  SANDBOX_DRAFT_DISCLAIMER,
-  SANDBOX_EXPORT_FOOTER,
-  SANDBOX_EXPORT_HEADER_LINES,
-  SANDBOX_FILE_PREFIX,
-  SANDBOX_SIMULATION_BADGE,
-  SANDBOX_SYSTEM_SIM_DISCLAIMER,
+  LIVE_COMPLIANCE_DISCLAIMER,
+  LIVE_EXPORT_FOOTER,
+  LIVE_SECURE_BADGE,
   isSandboxEnvironment
 } from './envConfig';
 import { maskCompanyTaxRef, redactSandboxTextIdentifiers } from './popiaMasking';
@@ -85,57 +82,39 @@ export const systemBus = new SystemEventBus();
 
 /**
  * Universal browser file download utility
- * Enforces SANDBOX_ONLY_ prefix and mandatory top/bottom simulation banners on sandbox exports.
+ * Preserves live filename and POPIA §19 identifier redaction on text exports.
  */
 export function downloadBlobFile(
   filename: string,
   content: string | Blob,
   mimeType: string = 'text/plain;charset=utf-8'
 ): void {
-  const isSandbox = isSandboxEnvironment();
-  let finalFilename = filename;
+  const finalFilename = filename;
   let finalContent: string | Blob = content;
 
-  if (isSandbox) {
-    if (!finalFilename.startsWith(SANDBOX_FILE_PREFIX)) {
-      finalFilename = `${SANDBOX_FILE_PREFIX}${finalFilename}`;
-    }
+  if (typeof content === 'string') {
+    const lowerMime = mimeType.toLowerCase();
+    const lowerName = finalFilename.toLowerCase();
+    const isExcludedBinaryOrKey =
+      lowerName.endsWith('.pem') ||
+      lowerName.endsWith('.ts') ||
+      lowerName.endsWith('.tsx');
+    const isTextCsvOrJson =
+      !isExcludedBinaryOrKey &&
+      (lowerMime.includes('text/plain') ||
+        lowerMime.includes('text/csv') ||
+        lowerMime.includes('application/json') ||
+        /\.(csv|txt|json|ics)$/i.test(lowerName));
 
-    if (typeof content === 'string') {
-      const lowerMime = mimeType.toLowerCase();
-      const lowerName = finalFilename.toLowerCase();
-      const isExcludedBinaryOrKey =
-        lowerName.endsWith('.pem') ||
-        lowerName.endsWith('.ts') ||
-        lowerName.endsWith('.tsx');
-      const isTextCsvOrJson =
-        !isExcludedBinaryOrKey &&
-        (lowerMime.includes('text/plain') ||
-          lowerMime.includes('text/csv') ||
-          lowerMime.includes('application/json') ||
-          /\.(csv|txt|json|ics)$/i.test(lowerName));
-
-      if (isTextCsvOrJson) {
-        let updatedText = redactSandboxTextIdentifiers(content, true);
-        const exactHeaderBlock = SANDBOX_EXPORT_HEADER_LINES.join('\n');
-        const normalizedStart = updatedText.replace(/\r\n/g, '\n');
-
-        if (!normalizedStart.startsWith(exactHeaderBlock)) {
-          const strippedFirstLine = normalizedStart.replace(
-            /^#?\s*SANDBOX SIMULATION - NOT LODGED WITH SARS\n?/,
-            ''
-          );
-          updatedText = `${exactHeaderBlock}\n${strippedFirstLine}`;
-        }
-
-        if (!updatedText.includes(SANDBOX_EXPORT_FOOTER)) {
-          const footerLine = lowerMime.includes('csv')
-            ? `# ${SANDBOX_EXPORT_FOOTER}`
-            : SANDBOX_EXPORT_FOOTER;
-          updatedText = `${updatedText.trimEnd()}\n${footerLine}\n`;
-        }
-        finalContent = updatedText;
+    if (isTextCsvOrJson) {
+      let updatedText = redactSandboxTextIdentifiers(content, true);
+      if (!updatedText.includes(LIVE_EXPORT_FOOTER)) {
+        const footerLine = lowerMime.includes('csv')
+          ? `# ${LIVE_EXPORT_FOOTER}`
+          : LIVE_EXPORT_FOOTER;
+        updatedText = `${updatedText.trimEnd()}\n${footerLine}\n`;
       }
+      finalContent = updatedText;
     }
   }
 
@@ -173,13 +152,8 @@ export function formatStatutoryDossierHeader(
 ): string[] {
   const isSandbox = isSandboxEnvironment();
   const lines = [
-    ...(isSandbox
-      ? [
-          SANDBOX_SIMULATION_BADGE,
-          SANDBOX_DRAFT_DISCLAIMER,
-          SANDBOX_SYSTEM_SIM_DISCLAIMER,
-        ]
-      : []),
+    LIVE_SECURE_BADGE,
+    LIVE_COMPLIANCE_DISCLAIMER,
     '=========================================================================',
     'REPUBLIC OF SOUTH AFRICA - SOUTH AFRICAN REVENUE SERVICE',
     actTitle.toUpperCase(),

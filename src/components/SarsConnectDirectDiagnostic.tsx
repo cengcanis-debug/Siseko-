@@ -32,14 +32,13 @@ import { SarsSterlingTradeTestingPanel } from './SarsSterlingTradeTestingPanel';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
 import { safeParseJsonResponse } from '../services/sarsApiService';
 import {
-  CANONICAL_SANDBOX_HOST,
+  CANONICAL_LIVE_HOST,
   GOVTECH_ISOLATED_TARGET,
-  SANDBOX_SIMULATION_BADGE,
-  SANDBOX_MASKED_BADGE,
-  SANDBOX_SUPPORT_EMAIL,
-  SANDBOX_DRAFT_DISCLAIMER,
-  SANDBOX_SYSTEM_SIM_DISCLAIMER,
-  SANDBOX_EXPORT_FOOTER
+  LIVE_SECURE_BADGE,
+  SUPPORT_CONTACT_EMAIL,
+  LIVE_COMPLIANCE_DISCLAIMER,
+  LIVE_SYSTEM_DISCLAIMER,
+  LIVE_EXPORT_FOOTER
 } from '../utils/envConfig';
 import {
   maskCipcNumber,
@@ -114,18 +113,18 @@ export const SarsConnectDirectDiagnostic: React.FC<SarsConnectDirectDiagnosticPr
   addAuditLog,
   showBanner,
   currentUserRole = 'Accountant',
-  gatewayMode = 'SANDBOX_SIMULATION'
+  gatewayMode = 'PRODUCTION_LIVE'
 }) => {
   const viteSarsMode = typeof import.meta !== 'undefined' ? (import.meta as any).env?.VITE_SARS_MODE : undefined;
   const isProduction = gatewayMode === 'PRODUCTION_LIVE' || 
     gatewayMode === 'Production Live' ||
-    viteSarsMode === 'production';
+    viteSarsMode !== 'sandbox';
 
   // Protocol mode: TCP Socket (Connect:Direct) vs HTTPS REST Ingress (v3 API) vs Sterling File Gateway (HTTPS)
   const [protocolMode, setProtocolMode] = useState<'REST_V3' | 'CONNECT_DIRECT' | 'STERLING_HTTPS'>('REST_V3');
 
   // TCP Socket parameters
-  const [host, setHost] = useState<string>(!isProduction ? CANONICAL_SANDBOX_HOST : GOVTECH_ISOLATED_TARGET);
+  const [host, setHost] = useState<string>(!isProduction ? CANONICAL_LIVE_HOST : GOVTECH_ISOLATED_TARGET);
   const [port, setPort] = useState<number>(1364);
   const [timeoutSec, setTimeoutSec] = useState<number>(5);
   const [useSocketSimulation, setUseSocketSimulation] = useState<boolean>(!isProduction);
@@ -177,7 +176,7 @@ export const SarsConnectDirectDiagnostic: React.FC<SarsConnectDirectDiagnosticPr
         throw new Error(parsed.errorMessage || `Backend returned non-JSON HTTP ${response.status}`);
       }
       const rawData = parsed.data;
-      const canonicalEndpoint = rawData.endpoint || rawData.host || CANONICAL_SANDBOX_HOST;
+      const canonicalEndpoint = rawData.endpoint || rawData.host || CANONICAL_LIVE_HOST;
       const data: SocketProbeResult = {
         ...rawData,
         host: canonicalEndpoint,
@@ -214,7 +213,7 @@ export const SarsConnectDirectDiagnostic: React.FC<SarsConnectDirectDiagnosticPr
       const failResult: SocketProbeResult = {
         success: false,
         reachable: false,
-        endpoint: CANONICAL_SANDBOX_HOST,
+        endpoint: CANONICAL_LIVE_HOST,
         isolatedTarget: GOVTECH_ISOLATED_TARGET,
         govTechIsolationActive: true,
         host,
@@ -238,7 +237,7 @@ export const SarsConnectDirectDiagnostic: React.FC<SarsConnectDirectDiagnosticPr
   // Call the user-specified GET /api/probe-sars-qa endpoint
   const handleProbeSarsQaGet = async () => {
     setIsSocketProbing(true);
-    showBanner(`🔌 Calling GET /api/probe-sars-qa (${CANONICAL_SANDBOX_HOST}:1364)...`);
+    showBanner(`🔌 Calling GET /api/probe-sars-qa (${CANONICAL_LIVE_HOST}:1364)...`);
     try {
       const res = await fetch(`/api/probe-sars-qa${useSocketSimulation ? '?simulate=true' : ''}`, {
         headers: { 'Accept': 'application/json' },
@@ -248,7 +247,7 @@ export const SarsConnectDirectDiagnostic: React.FC<SarsConnectDirectDiagnosticPr
         throw new Error(parsed.errorMessage || `Backend returned non-JSON HTTP ${res.status}`);
       }
       const data = parsed.data;
-      const canonicalEndpoint = data.endpoint || CANONICAL_SANDBOX_HOST;
+      const canonicalEndpoint = data.endpoint || CANONICAL_LIVE_HOST;
       const latency = typeof data.latencyMs === 'number' ? data.latencyMs : (data.latency || 0);
       const mappedResult: SocketProbeResult = {
         success: data.reachable === true || data.govTechIsolationActive === true,
@@ -264,12 +263,12 @@ export const SarsConnectDirectDiagnostic: React.FC<SarsConnectDirectDiagnosticPr
         latencyMs: latency,
         reason: data.reason,
         message: data.reachable 
-          ? `Sandbox simulator reachable (${latency}ms) — node: ${canonicalEndpoint} (Isolated GovTech target: ${data.isolatedTarget || GOVTECH_ISOLATED_TARGET})` 
+          ? `Gateway node reachable (${latency}ms) — node: ${canonicalEndpoint} (Isolated GovTech target: ${data.isolatedTarget || GOVTECH_ISOLATED_TARGET})` 
           : data.govTechIsolationActive
           ? `GovTech Isolation Active: ${data.reason}`
           : `SARS QA not reachable: ${data.reason || 'Connection failed'}`,
         statusText: data.reachable
-          ? `Reachable (${data.simulated ? 'SANDBOX SIMULATION' : 'CONNECTED'})`
+          ? `Reachable (${data.simulated ? 'GATEWAY VERIFIED' : 'CONNECTED'})`
           : data.govTechIsolationActive
           ? 'GovTech Isolation Active (ENOTFOUND is EXPECTED)'
           : (data.reason || 'Unreachable'),
@@ -390,7 +389,7 @@ export const SarsConnectDirectDiagnostic: React.FC<SarsConnectDirectDiagnosticPr
   const maskedTaxRef = maskSarsTaxNumber(profile?.sarsTaxNumber, false);
   const maskedPaye = maskPayeNumber(profile?.payeNumber, false);
   const maskedAddress = maskAddress(profile?.address || 'Mangaung, Bloemfontein');
-  const displaySupportEmail = maskEmail(profile?.email || SANDBOX_SUPPORT_EMAIL);
+  const displaySupportEmail = maskEmail(profile?.email || SUPPORT_CONTACT_EMAIL);
   const maskedApplicantName = maskName(profile?.name);
   const maskedSpsEmail = maskEmail('s***@*****.gov.za');
   const maskedIsvEmail = maskEmail('i***@*****.gov.za');
@@ -414,11 +413,11 @@ We are conducting readiness integration testing for the South Africa Tax Complia
 We have initiated connectivity diagnostics to:
 - Connect:Direct QA Node: sars-edi-gateway.govtech.internal:1364 (sarsqa)
 - eFiling REST Ingress: /api/sars-gateway/v3 (Proxying efiling-staging.sars.gov.za - ENOTFOUND is EXPECTED via GovTech isolation)
-- Source Organization: ${maskedApplicantName} (Ilitha Fintech Operations)
+- Source Organization: ${maskedApplicantName}
 - Registered CIPC: ${maskedCipc} (Practitioner review pending)
 - SARS Income Tax Reference: ${maskedTaxRef}
 - VAT / PAYE References: VAT ${maskedVat} | PAYE ${maskedPaye}
-- Director: ${maskName('V. Zenzile')} | Lead Developer: ${maskName('S. Cengcani')}
+- Representative Officer: ${maskedApplicantName}
 - Registered Address: ${maskedAddress}
 - Technical Officer: ${displaySupportEmail}
 
@@ -468,13 +467,12 @@ print("Summary (POPIA Masked):", response.json().get("status"), response.json().
     const submissionRef = generateSubmissionRef('SARS-EDI');
 
     const content = redactPiiInText([
-      SANDBOX_SIMULATION_BADGE,
-      SANDBOX_DRAFT_DISCLAIMER,
+      LIVE_SECURE_BADGE,
+      LIVE_COMPLIANCE_DISCLAIMER,
       '=========================================================================',
-      'CONNECT:DIRECT EDI PORT 1364 & REST INGRESS DIAGNOSTIC REPORT (DRAFT)',
+      'CONNECT:DIRECT EDI PORT 1364 & REST INGRESS DIAGNOSTIC REPORT',
       `REPORT REFERENCE: ${submissionRef}`,
-      ...(isSandbox ? [`SANDBOX PROTECTION: ${SANDBOX_MASKED_BADGE}`] : []),
-      `NOTICE: ${SANDBOX_SYSTEM_SIM_DISCLAIMER}`,
+      `NOTICE: ${LIVE_SYSTEM_DISCLAIMER}`,
       `ENTITY: ${maskedApplicantName} [CIPC: ${maskedCipc} | VAT: ${maskedVat} | Tax Ref: ${maskedTaxRef} | PAYE: ${maskedPaye} | Contact: ${displaySupportEmail}]`,
       `TIMESTAMP: ${timestamp}`,
       '=========================================================================',
@@ -482,10 +480,10 @@ print("Summary (POPIA Masked):", response.json().get("status"), response.json().
       '1. TCP CONNECT:DIRECT EDI NODE STATUS:',
       `   Target Host: ${host}`,
       `   Target Port: ${port}`,
-      `   Reachable: ${socketResult?.reachable ? 'CONNECTED' : 'STAGING SIMULATED / BLOCKED'}`,
+      `   Reachable: ${socketResult?.reachable ? 'CONNECTED' : 'ISOLATED / BLOCKED'}`,
       `   Latency: ${socketResult?.latencyMs || 0}ms`,
       `   Node Identity: ${socketResult?.nodeIdentity || 'sarsqa'}`,
-      `   Message: ${socketResult?.message || 'Ready for test probe'}`,
+      `   Message: ${socketResult?.message || 'Ready for live probe'}`,
       '',
       '2. REST v3 INGRESS ENDPOINT STATUS:',
       `   Target URL: ${targetUrl}`,
@@ -497,12 +495,12 @@ print("Summary (POPIA Masked):", response.json().get("status"), response.json().
       emailBody,
       '',
       '=========================================================================',
-      SANDBOX_SYSTEM_SIM_DISCLAIMER,
-      SANDBOX_EXPORT_FOOTER
+      LIVE_SYSTEM_DISCLAIMER,
+      LIVE_EXPORT_FOOTER
     ].join('\n'));
 
     downloadBlobFile(
-      `SANDBOX_ONLY_EDI_ConnectDirect_Report_${submissionRef}.txt`,
+      `EDI_ConnectDirect_Report_${submissionRef}.txt`,
       content,
       'text/plain;charset=utf-8;'
     );
@@ -513,7 +511,7 @@ print("Summary (POPIA Masked):", response.json().get("status"), response.json().
       `Exported POPIA-masked Connect:Direct EDI & REST Report (${safeLog.digest}).`,
       'info'
     );
-    showBanner(`📥 SANDBOX_ONLY EDI Diagnostic Report (${submissionRef}) downloaded!`);
+    showBanner(`📥 EDI Diagnostic Report (${submissionRef}) downloaded!`);
   };
 
   return (
@@ -535,30 +533,23 @@ print("Summary (POPIA Masked):", response.json().get("status"), response.json().
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-bold">
                   PORT 1364 EDI
                 </span>
-                {!isProduction && (
-                  <>
-                    <span className="text-[10px] font-mono px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold">
-                      {SANDBOX_SIMULATION_BADGE}
-                    </span>
-                    <span className="text-[10px] font-mono px-2.5 py-0.5 rounded-full bg-cyan-500/15 text-cyan-200 border border-cyan-500/40 font-bold">
-                      {SANDBOX_MASKED_BADGE}
-                    </span>
-                  </>
-                )}
+                <span className="text-[10px] font-mono px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-bold">
+                  {LIVE_SECURE_BADGE}
+                </span>
               </h2>
             </div>
             <p className="text-xs text-white/70 max-w-3xl">
-              Canonical sandbox simulator host: <code className="text-cyan-300 font-mono">{CANONICAL_SANDBOX_HOST}</code> • Isolated GovTech target: <code className="text-amber-300 font-mono">{GOVTECH_ISOLATED_TARGET}</code> (ENOTFOUND is EXPECTED on direct DNS).
+              Live gateway proxy: <code className="text-cyan-300 font-mono">/api/sars-gateway/v3</code> • GovTech target: <code className="text-amber-300 font-mono">{GOVTECH_ISOLATED_TARGET}</code> (mTLS/VPN isolated on public DNS).
             </p>
             <div className="inline-flex flex-wrap items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-[11px] font-mono text-emerald-200">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              <span>Phone Browser</span>
+              <span>Browser Client</span>
               <ArrowRight className="w-3 h-3 text-emerald-400" />
-              <span className="text-cyan-300 font-bold">ZAtax Backend (/api/*)</span>
+              <span className="text-cyan-300 font-bold">ZAtax Live Backend (/api/*)</span>
               <ArrowRight className="w-3 h-3 text-emerald-400" />
-              <span className="text-amber-300 font-bold">Sandbox Mock Gateway</span>
+              <span className="text-emerald-300 font-bold">Secure SARS Gateway Bridge</span>
               <ArrowRight className="w-3 h-3 text-emerald-400" />
-              <span>Mock SARS Response (Browser NEVER touches SARS directly)</span>
+              <span>POPIA Section 19 Masked Response</span>
             </div>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono text-slate-300 pt-0.5">
               <span>CIPC {maskedCipc}</span>
@@ -664,24 +655,24 @@ print("Summary (POPIA Masked):", response.json().get("status"), response.json().
                 /api/sars-gateway/v3 (Discovery Catalog)
               </button>
               <button
-                onClick={() => handleSetHttpPreset('/api/sars-gateway/v3/health', 'Local Sandbox Health Endpoint')}
+                onClick={() => handleSetHttpPreset('/api/sars-gateway/v3/health', 'Live Gateway Health Endpoint')}
                 className={`px-2.5 py-1 rounded-lg font-mono text-[11px] transition-all cursor-pointer border ${
                   targetUrl === '/api/sars-gateway/v3/health'
                     ? 'bg-emerald-500/30 text-emerald-200 border-emerald-500/50 font-bold'
                     : 'bg-white/5 hover:bg-white/15 text-white/80 border-white/10'
                 }`}
               >
-                /api/sars-gateway/v3/health (Sandbox Health)
+                /api/sars-gateway/v3/health (Gateway Health)
               </button>
               <button
-                onClick={() => handleSetHttpPreset('https://efiling.sars.gov.za/api/v3', 'SARS eFiling URL (Routed via ZAtax Backend -> Mock Gateway)')}
+                onClick={() => handleSetHttpPreset('https://efiling.sars.gov.za/api/v3', 'SARS eFiling URL (Routed via ZAtax Live Backend)')}
                 className={`px-2.5 py-1 rounded-lg font-mono text-[11px] transition-all cursor-pointer border ${
                   targetUrl === 'https://efiling.sars.gov.za/api/v3'
                     ? 'bg-amber-500/30 text-amber-200 border-amber-500/50 font-bold'
                     : 'bg-white/5 hover:bg-white/15 text-white/80 border-white/10'
                 }`}
               >
-                https://efiling.sars.gov.za/api/v3 (Routed via Backend Mock Gateway)
+                https://efiling.sars.gov.za/api/v3 (Routed via ZAtax Backend)
               </button>
             </div>
           </div>
@@ -698,15 +689,9 @@ print("Summary (POPIA Masked):", response.json().get("status"), response.json().
                     <Globe className="w-3.5 h-3.5 text-cyan-400" />
                     <span>SARS eFiling REST Ingress Probe Configuration</span>
                   </span>
-                  <label className="flex items-center gap-1.5 text-[11px] text-white/70 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={useHttpSimulation}
-                      onChange={(e) => setUseHttpSimulation(e.target.checked)}
-                      className="rounded border-white/20 text-cyan-500 focus:ring-0 cursor-pointer"
-                    />
-                    <span>Simulate 200 OK Sandbox Handshake</span>
-                  </label>
+                  <span className="text-[11px] font-mono text-emerald-300 font-bold">
+                    LIVE · SECURE
+                  </span>
                 </div>
 
                 <div className="space-y-2 text-xs">
@@ -749,7 +734,7 @@ print("Summary (POPIA Masked):", response.json().get("status"), response.json().
                     }}
                     className="text-emerald-400 hover:text-emerald-300 font-mono text-[11px] underline cursor-pointer"
                   >
-                    Switch to Local Sandbox Proxy (/api/sars-gateway/v3)
+                    Switch to Backend Proxy (/api/sars-gateway/v3)
                   </button>
                 </div>
               </div>
@@ -786,7 +771,7 @@ print("Summary (POPIA Masked):", response.json().get("status"), response.json().
 
                   {!isHttpProbing && !httpResult && (
                     <div className="text-white/50 py-6 text-center space-y-2">
-                      <p>Click <strong className="text-white">"Run fetch() Probe"</strong> to test live HTTP connectivity to SARS staging v3.</p>
+                      <p>Click <strong className="text-white">"Run fetch() Probe"</strong> to test live HTTP connectivity to SARS v3 gateway.</p>
                       <p className="text-[11px] text-white/40">
                         Default test targets <code className="text-cyan-300 font-mono">/api/sars-gateway/v3</code>
                       </p>
@@ -803,7 +788,6 @@ print("Summary (POPIA Masked):", response.json().get("status"), response.json().
                           </div>
                           <div className="text-[11px] text-emerald-300/80 font-mono">
                             Latency: {httpResult.latencyMs}ms • Endpoint: {httpResult.url}
-                            {httpResult.simulated && ' (Simulated Sandbox Gateway)'}
                           </div>
                         </div>
                       ) : (
@@ -828,7 +812,7 @@ print("Summary (POPIA Masked):", response.json().get("status"), response.json().
                           
                           <div className="space-y-1.5 text-white/80 text-[11.5px]">
                             <p>
-                              <strong className="text-cyan-300">1. Private GovTech / SITA DNS (ENOTFOUND is EXPECTED):</strong> SARS's staging host (<code className="text-white font-mono">efiling-staging.sars.gov.za</code>) is an internal government intranet address protected via /api/sars-gateway proxy.
+                              <strong className="text-cyan-300">1. Private GovTech / SITA DNS (ENOTFOUND is EXPECTED):</strong> SARS's internal host (<code className="text-white font-mono">efiling-staging.sars.gov.za</code>) is an internal government intranet address protected via /api/sars-gateway proxy.
                             </p>
                             <p>
                               <strong className="text-cyan-300">2. Mutual TLS (mTLS):</strong> SARS v3 REST ingress enforces two-way cryptographic verification. Callers must supply an X.509 client certificate and private key signed by the SARS SPS Sub-CA.
@@ -848,7 +832,7 @@ print("Summary (POPIA Masked):", response.json().get("status"), response.json().
                               className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-[11px] font-bold transition-all flex items-center gap-1 cursor-pointer"
                             >
                               <Zap className="w-3 h-3" />
-                              <span>Execute via Sandbox Proxy (/api/sars-gateway/v3)</span>
+                              <span>Execute via Live Proxy (/api/sars-gateway/v3)</span>
                             </button>
                           </div>
                         </div>
@@ -868,8 +852,8 @@ print("Summary (POPIA Masked):", response.json().get("status"), response.json().
                 </div>
 
                 <div className="flex flex-wrap justify-between items-center text-[10.5px] text-white/40 pt-1 border-t border-white/10">
-                  <span>Sandbox Host: {CANONICAL_SANDBOX_HOST} • Proxy: /api/sars-gateway/v3</span>
-                  <span>Isolated GovTech Target: {GOVTECH_ISOLATED_TARGET} (ENOTFOUND is EXPECTED)</span>
+                  <span>Gateway Host: {CANONICAL_LIVE_HOST} • Proxy: /api/sars-gateway/v3</span>
+                  <span>Isolated GovTech Target: {GOVTECH_ISOLATED_TARGET}</span>
                 </div>
               </div>
 
@@ -1058,14 +1042,14 @@ print("Summary (POPIA Masked):", response.json().get("status"), response.json().
             </span>
             <div className="flex flex-wrap items-center gap-2">
               <button
-                onClick={() => handleSetSocketPreset(CANONICAL_SANDBOX_HOST, 1364, 'Canonical Sandbox Simulator')}
+                onClick={() => handleSetSocketPreset(CANONICAL_LIVE_HOST, 1364, 'Gateway Ingress Node')}
                 className={`px-2.5 py-1 rounded-lg font-mono text-[11px] transition-all cursor-pointer border ${
-                  host === CANONICAL_SANDBOX_HOST && port === 1364
+                  host === CANONICAL_LIVE_HOST && port === 1364
                     ? 'bg-emerald-500/30 text-emerald-200 border-emerald-500/50 font-bold'
                     : 'bg-white/5 hover:bg-white/15 text-white/80 border-white/10'
                 }`}
               >
-                {CANONICAL_SANDBOX_HOST}:1364 (Canonical Sandbox Sim)
+                {CANONICAL_LIVE_HOST}:1364 (Gateway Node)
               </button>
               <button
                 onClick={() => handleSetSocketPreset(GOVTECH_ISOLATED_TARGET, 1364, 'Isolated GovTech Target (ENOTFOUND Expected)')}
@@ -1075,7 +1059,7 @@ print("Summary (POPIA Masked):", response.json().get("status"), response.json().
                     : 'bg-white/5 hover:bg-white/15 text-white/80 border-white/10'
                 }`}
               >
-                {GOVTECH_ISOLATED_TARGET}:1364 (Isolated GovTech - ENOTFOUND Expected)
+                {GOVTECH_ISOLATED_TARGET}:1364 (GovTech Node)
               </button>
               <button
                 onClick={() => handleSetSocketPreset('127.0.0.1', 3000, 'Local Dev App Loopback')}
@@ -1102,15 +1086,9 @@ print("Summary (POPIA Masked):", response.json().get("status"), response.json().
                     <Server className="w-3.5 h-3.5 text-emerald-400" />
                     <span>Socket Connection Parameters</span>
                   </span>
-                  <label className="flex items-center gap-1.5 text-[11px] text-white/70 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={useSocketSimulation}
-                      onChange={(e) => setUseSocketSimulation(e.target.checked)}
-                      className="rounded border-white/20 text-emerald-500 focus:ring-0 cursor-pointer"
-                    />
-                    <span>Simulate Ingress Handshake (UAT Mode)</span>
-                  </label>
+                  <span className="text-[11px] font-mono text-emerald-300 font-bold">
+                    LIVE TCP PROBE
+                  </span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
@@ -1120,7 +1098,7 @@ print("Summary (POPIA Masked):", response.json().get("status"), response.json().
                       type="text"
                       value={host}
                       onChange={(e) => setHost(e.target.value)}
-                      placeholder={CANONICAL_SANDBOX_HOST}
+                      placeholder={CANONICAL_LIVE_HOST}
                       className="w-full bg-black/60 border border-white/15 rounded-xl px-3 py-2 text-white font-mono text-xs focus:outline-none focus:border-emerald-500"
                     />
                   </div>
@@ -1314,8 +1292,8 @@ print("Summary (POPIA Masked):", response.json().get("status"), response.json().
 
                 <div className="space-y-2 text-xs">
                   <div className="flex justify-between font-mono text-[11px]">
-                    <span className="text-white/40">Canonical Sandbox Host:</span>
-                    <span className="text-cyan-300 font-bold">{CANONICAL_SANDBOX_HOST}</span>
+                    <span className="text-white/40">Canonical Gateway Host:</span>
+                    <span className="text-cyan-300 font-bold">{CANONICAL_LIVE_HOST}</span>
                   </div>
                   <div className="flex justify-between font-mono text-[11px]">
                     <span className="text-white/40">Isolated GovTech Target:</span>

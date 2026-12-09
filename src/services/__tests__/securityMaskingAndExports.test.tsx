@@ -37,10 +37,10 @@ describe('Security Fix: Masking Tokens/PINs and Locking Exports to Admin', () =>
     expect(html).not.toContain('Export Rules');
     expect(html).not.toContain('Export Dossier');
 
-    // Required 4 operational controls must be present
-    expect(html).toContain('sandbox-live-switch');
-    expect(html).toContain('SANDBOX');
-    expect(html).toContain('LIVE');
+    // Required live operational controls & security assertions
+    expect(html).toContain('live-secure-mode-pill');
+    expect(html).toContain('LIVE · SECURE');
+    expect(html).toContain('Secure Mode ON');
     expect(html).toContain('header-backup-now-btn');
     expect(html).toContain('Backup Now');
     expect(html).toContain('nav-audit-log-btn');
@@ -48,8 +48,10 @@ describe('Security Fix: Masking Tokens/PINs and Locking Exports to Admin', () =>
     expect(html).toContain('header-invite-client-btn');
     expect(html).toContain('Invite Client (Read-Only, 24h expiry)');
 
-    // Required yellow SARS simulation banner remains intact
-    expect(html).toContain('SANDBOX SIMULATION - NOT LODGED WITH SARS - TEST DATA ONLY - REQUIRES PRACTITIONER REVIEW');
+    // Sandbox & Test Data Only banners must be removed in Go Live mode
+    expect(html).not.toContain('SANDBOX SIMULATION - NOT LODGED WITH SARS - TEST DATA ONLY - REQUIRES PRACTITIONER REVIEW');
+    expect(html).not.toContain('SANDBOX SIMULATION');
+    expect(html).not.toContain('TEST DATA ONLY');
   });
 
   it('SessionSecurityModal never exposes raw token when logged out or on initial Admin render', () => {
@@ -110,7 +112,7 @@ describe('Security Fix: Masking Tokens/PINs and Locking Exports to Admin', () =>
         inviteCode: secretCode,
         inviteUrl: `https://siseko.vercel.app/?invite=${secretCode}`,
         clientEmailMasked: 'c***@client.co.za',
-        entityName: 'Ilitha Fintech Operations (Pty) Ltd',
+        entityName: 'Test Client Entity (Pty) Ltd',
         createdAt: new Date().toISOString(),
         expiresAt: new Date(Date.now() + 24 * 3600_000).toISOString(),
         status: 'ACTIVE' as const,
@@ -121,7 +123,7 @@ describe('Security Fix: Masking Tokens/PINs and Locking Exports to Admin', () =>
       <ClientInviteModal
         isOpen={true}
         isAdmin={false}
-        entityName="Ilitha Fintech Operations (Pty) Ltd"
+        entityName="Test Client Entity (Pty) Ltd"
         invites={invites}
         onClose={noop}
         onCreateInvite={noop}
@@ -136,7 +138,7 @@ describe('Security Fix: Masking Tokens/PINs and Locking Exports to Admin', () =>
       <ClientInviteModal
         isOpen={true}
         isAdmin={true}
-        entityName="Ilitha Fintech Operations (Pty) Ltd"
+        entityName="Test Client Entity (Pty) Ltd"
         invites={invites}
         onClose={noop}
         onCreateInvite={noop}

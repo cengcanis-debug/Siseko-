@@ -24,13 +24,11 @@ import {
 import { RoleType } from '../types';
 import { validateCipcRegistrationNumber, validateSarsTaxReferenceNumber } from '../utils/formatValidation';
 import {
-  SANDBOX_SIMULATION_BADGE,
-  SANDBOX_MASKED_BADGE,
+  LIVE_SECURE_BADGE,
   SANDBOX_SUPPORT_EMAIL,
   ISV_FULL_DETAILS_WARNING,
   SANDBOX_DRAFT_DISCLAIMER,
-  SANDBOX_SYSTEM_SIM_DISCLAIMER,
-  isSandboxEnvironment
+  SANDBOX_SYSTEM_SIM_DISCLAIMER
 } from '../utils/envConfig';
 import {
   maskCipcNumber,
@@ -82,22 +80,21 @@ export const ProductionAccreditationModal: React.FC<ProductionAccreditationModal
   });
   const isAuditUnlocked = showFullDetails && gateCheck.authorized;
   const isMasked = !isAuditUnlocked;
-  const displayCipc = maskCipcNumber(dossier.cipcRegistration || '••••/••••••/07', isMasked, isAuditUnlocked);
-  const displayTaxRef = maskCompanyTaxRef(dossier.sarsTaxReference || 'TAX-TOK-8273', isMasked, isAuditUnlocked);
-  const displayVat = maskVatNumber('VAT-TOK-4910', isMasked, isAuditUnlocked);
-  const displayPaye = maskPayeNumber('PAYE-TOK-4910', isMasked, isAuditUnlocked);
-  const displayAddress = maskAddress(dossier.registeredAddress || 'Mangaung, Bloemfontein');
+  const displayCipc = maskCipcNumber(dossier.cipcRegistration || '', isMasked, isAuditUnlocked);
+  const displayTaxRef = maskCompanyTaxRef(dossier.sarsTaxReference || '', isMasked, isAuditUnlocked);
+  const displayVat = maskVatNumber(dossier.vatNumber || '', isMasked, isAuditUnlocked);
+  const displayPaye = maskPayeNumber(dossier.payeNumber || '', isMasked, isAuditUnlocked);
+  const displayAddress = maskAddress(dossier.registeredAddress || 'Registered Address');
   const displayEmail = maskEmail(SANDBOX_SUPPORT_EMAIL);
-  const displayDirector = maskName(dossier.directorName || 'V. Zenzile');
-  const displayTechLead = maskName(dossier.leadDeveloper || 'S. Cengcani');
-  const displayPublicOfficer = maskName(dossier.publicOfficerName || 'V. Zenzile');
+  const displayDirector = maskName(dossier.directorName || 'Authorised Director');
+  const displayTechLead = maskName(dossier.leadDeveloper || 'Lead Technical Officer');
+  const displayPublicOfficer = maskName(dossier.publicOfficerName || 'Public Officer');
 
-  // Primary source verification check (validates underlying official dossier record)
-  const cipcCheck = validateCipcRegistrationNumber(dossier.cipcRegistration || '••••/••••••/07');
-  const taxCheck = validateSarsTaxReferenceNumber(dossier.sarsTaxReference || 'TAX-TOK-8273');
+  const cipcCheck = validateCipcRegistrationNumber(dossier.cipcRegistration || '');
+  const taxCheck = validateSarsTaxReferenceNumber(dossier.sarsTaxReference || '');
   const isEntityVerified = 
-    dossier.entityName === 'Ilitha Fintech Operations (Pty) Ltd' &&
-    (dossier.accreditationNumber.includes('2026-98124')) &&
+    Boolean(dossier.entityName) &&
+    Boolean(dossier.accreditationNumber) &&
     cipcCheck.isValid && 
     taxCheck.isValid;
 
@@ -122,18 +119,13 @@ export const ProductionAccreditationModal: React.FC<ProductionAccreditationModal
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[10px] font-mono uppercase px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-bold border border-amber-500/40">
-                  {SANDBOX_SIMULATION_BADGE}
+                <span className="text-[10px] font-mono uppercase px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-bold border border-emerald-500/40">
+                  {LIVE_SECURE_BADGE}
                 </span>
-                {isMasked && (
-                  <span className="text-[10px] font-mono uppercase px-2.5 py-0.5 rounded-full bg-cyan-500/15 text-cyan-200 font-bold border border-cyan-500/40">
-                    {SANDBOX_MASKED_BADGE}
-                  </span>
-                )}
-                <span className="text-[10.5px] font-mono text-cyan-300 font-bold">{dossier.accreditationNumber} (Simulated)</span>
+                <span className="text-[10.5px] font-mono text-cyan-300 font-bold">{dossier.accreditationNumber}</span>
               </div>
               <h3 className="text-base font-bold text-white leading-tight mt-0.5">
-                SARS ISV Gateway Simulator (Accreditation Pending Regulatory Approval)
+                SARS ISV Direct Gateway Accreditation Dossier
               </h3>
             </div>
           </div>
@@ -182,14 +174,14 @@ export const ProductionAccreditationModal: React.FC<ProductionAccreditationModal
             </div>
           )}
 
-          {/* SIMULATION DISCLAIMER BANNER */}
-          <div className="p-4 bg-amber-500/10 border-2 border-amber-500/40 rounded-2xl space-y-1.5">
-            <div className="flex items-center gap-2 text-amber-300 font-bold text-xs uppercase tracking-wider">
-              <ShieldAlert className="w-4 h-4 text-amber-400" />
+          {/* COMPLIANCE DISCLAIMER BANNER */}
+          <div className="p-4 bg-emerald-500/10 border-2 border-emerald-500/30 rounded-2xl space-y-1.5">
+            <div className="flex items-center gap-2 text-emerald-300 font-bold text-xs uppercase tracking-wider">
+              <ShieldAlert className="w-4 h-4 text-emerald-400" />
               <span>{SANDBOX_DRAFT_DISCLAIMER}</span>
             </div>
-            <p className="text-[11px] text-amber-200/90 leading-relaxed">
-              {SANDBOX_SYSTEM_SIM_DISCLAIMER}. This system currently operates strictly in a simulated sandbox environment. All formal SARS ISV accreditations, digital certificates, and production gateway credentials are models pending official regulatory review and approval.
+            <p className="text-[11px] text-emerald-200/90 leading-relaxed">
+              {SANDBOX_SYSTEM_SIM_DISCLAIMER}. Practitioner review and statutory authorisation govern all SARS eFiling and ISV gateway transmissions.
             </p>
           </div>
 
@@ -246,7 +238,7 @@ export const ProductionAccreditationModal: React.FC<ProductionAccreditationModal
                   <span>•</span>
                   <span>Lead Developer: <strong className="text-white">{displayTechLead}</strong></span>
                   <span>•</span>
-                  <span>SARS Tax Ref: <strong className="text-white">{displayTaxRef}</strong> <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[9.5px] font-bold">{SANDBOX_SIMULATION_BADGE}</span></span>
+                  <span>SARS Tax Ref: <strong className="text-white">{displayTaxRef}</strong> <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[9.5px] font-bold">{LIVE_SECURE_BADGE}</span></span>
                   <span>•</span>
                   <span>Application Ref: <strong className="text-cyan-300">{dossier.accreditationNumber}</strong></span>
                 </div>

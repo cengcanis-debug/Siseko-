@@ -100,7 +100,7 @@ export function TaxOverviewScreen() {
         <div>
           <h3 className="text-base font-bold text-white flex items-center gap-2">
             <Smartphone className="w-5 h-5 text-indigo-400" />
-            Mobile SDK Sandbox & Responsiveness Diagnostics
+            Mobile SDK & Responsiveness Diagnostics
           </h3>
           <p className="text-xs text-white/50">
             Mobile-first testing with live viewport overlay and cross-platform native SDK wrappers

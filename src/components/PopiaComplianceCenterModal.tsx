@@ -35,7 +35,7 @@ import {
   redactPiiInText,
   verifyUnmaskedAccess
 } from '../lib/poipaMask';
-import { SANDBOX_MASKED_BADGE, SANDBOX_SUPPORT_EMAIL, isSandboxEnvironment } from '../utils/envConfig';
+import { LIVE_EXPORT_FOOTER, LIVE_SECURE_BADGE, SUPPORT_CONTACT_EMAIL, isSandboxEnvironment } from '../utils/envConfig';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
 
 interface PopiaComplianceCenterModalProps {
@@ -106,25 +106,24 @@ export const PopiaComplianceCenterModal: React.FC<PopiaComplianceCenterModalProp
       return;
     }
     const dsarReference = generateSubmissionRef('DSAR');
+    const entityLabel = profile.name || 'Taxpayer Entity';
     const dsarData = {
-      simulation: isSandbox,
-      simulationNotice: isSandbox ? 'SANDBOX SIMULATION - NOT LODGED WITH SARS' : undefined,
-      disclaimer: 'System-generated simulation - requires practitioner review',
+      environment: 'LIVE_SECURE',
       reference: dsarReference,
       statute: 'Protection of Personal Information Act No. 4 of 2013 (Section 23)',
       generatedAt: new Date().toISOString(),
       responsibleParty: {
-        legalName: 'Ilitha Fintech Operations (Pty) Ltd',
-        cipcRegistration: maskCipcNumber(profile.registrationNumber || '••••/••••••/07', isSandbox),
-        taxReferenceNumber: maskCompanyTaxRef(profile.sarsTaxNumber || 'TAX-TOK-8273', isSandbox),
-        supportEmail: maskEmail(profile.email || SANDBOX_SUPPORT_EMAIL),
-        informationOfficer: `${maskName('V. Zenzile')} (Regulator Ref: IR-POPIA-ZA-2026-98124)`
+        legalName: entityLabel,
+        cipcRegistration: maskCipcNumber(profile.registrationNumber || '••••/••••••/07', false),
+        taxReferenceNumber: maskCompanyTaxRef(profile.sarsTaxNumber || '', false),
+        supportEmail: maskEmail(profile.email || SUPPORT_CONTACT_EMAIL),
+        informationOfficer: `${maskName(profile.name || 'Information Officer')}`
       },
       dataSubject: {
         dataSubjectRepresentative: maskName(profile.name),
-        maskedEmail: maskEmail(profile.email || SANDBOX_SUPPORT_EMAIL),
-        maskedIdNumber: maskSAId(profile.idNumber || 'TOK_RSA_ID_XXXXXX_XXX_085'),
-        maskedTaxReference: maskSarsTaxNumber(profile.sarsTaxNumber || 'TAX-TOK-8273'),
+        maskedEmail: maskEmail(profile.email || SUPPORT_CONTACT_EMAIL),
+        maskedIdNumber: maskSAId(profile.idNumber || ''),
+        maskedTaxReference: maskSarsTaxNumber(profile.sarsTaxNumber || ''),
         entityType: profile.entityType,
         vatVendor: profile.vatRegistered ? 'Yes (15%)' : 'No'
       },
@@ -137,11 +136,11 @@ export const PopiaComplianceCenterModal: React.FC<PopiaComplianceCenterModalProp
         'South African Revenue Service (SARS) eFiling Ingress',
         'National Treasury Central Supplier Database (CSD)'
       ],
-      footer: 'File Name Prefix: SANDBOX_ONLY_'
+      footer: LIVE_EXPORT_FOOTER
     };
 
     downloadBlobFile(
-      `${isSandbox ? 'SANDBOX_ONLY_' : ''}POPIA_Section23_DSAR_Export_${dsarReference}.json`,
+      `POPIA_Section23_DSAR_Export_${dsarReference}.json`,
       redactPiiInText(JSON.stringify(dsarData, null, 2)),
       'application/json'
     );
@@ -165,11 +164,9 @@ export const PopiaComplianceCenterModal: React.FC<PopiaComplianceCenterModalProp
                   POPIA STATUTORY GOVERNANCE & PRIVACY CENTER
                 </span>
                 <span className="text-[10.5px] font-mono text-cyan-300 font-bold">Act No. 4 of 2013</span>
-                {isSandbox && (
-                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-200 border border-cyan-500/40 font-bold">
-                    {SANDBOX_MASKED_BADGE}
-                  </span>
-                )}
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-200 border border-emerald-500/40 font-bold">
+                  {LIVE_SECURE_BADGE}
+                </span>
               </div>
               <h3 className="text-base font-bold text-white leading-tight mt-0.5">
                 POPIA Section 18/19 Statutory Safeguards & Storage Sanitizer
@@ -251,7 +248,7 @@ export const PopiaComplianceCenterModal: React.FC<PopiaComplianceCenterModalProp
                   <span>Mandatory Statutory Notification under Section 18 of POPIA</span>
                 </div>
                 <p className="text-xs text-white/80 leading-relaxed">
-                  You are hereby informed that your personal information is collected and processed by <strong>Ilitha Fintech Operations (Pty) Ltd</strong> (CIPC: {maskCipcNumber(profile.registrationNumber || '••••/••••••/07', isSandbox)}) strictly for lawful South African tax compliance calculations, SARS eFiling lodgements, and statutory audit readiness.
+                  You are hereby informed that your personal information is collected and processed by <strong>{profile.name || 'Taxpayer Entity'}</strong> (CIPC: {maskCipcNumber(profile.registrationNumber || '••••/••••••/07', false)}) strictly for lawful South African tax compliance calculations, SARS eFiling lodgements, and statutory audit readiness.
                 </p>
               </div>
 
@@ -259,9 +256,9 @@ export const PopiaComplianceCenterModal: React.FC<PopiaComplianceCenterModalProp
                 <div className="bg-black/30 p-4 rounded-xl border border-white/5 space-y-1.5">
                   <span className="text-[10px] font-mono text-cyan-400 font-bold uppercase">1. Responsible Party & Information Officer</span>
                   <p className="text-slate-300">
-                    <strong>Ilitha Fintech Operations (Pty) Ltd</strong><br />
-                    Information Officer: {maskName('V. Zenzile')} (Registered with Information Regulator Ref: IR-POPIA-ZA-2026-98124)<br />
-                    Office: {maskCompanyAddress(profile.address || 'Mangaung, Bloemfontein', isSandbox)} • Contact: {maskEmail(profile.email || SANDBOX_SUPPORT_EMAIL)}
+                    <strong>{profile.name || 'Taxpayer Entity'}</strong><br />
+                    Information Officer: {maskName(profile.name || 'Information Officer')}<br />
+                    Office: {maskCompanyAddress(profile.address || 'South Africa', false)} • Contact: {maskEmail(profile.email || SUPPORT_CONTACT_EMAIL)}
                   </p>
                 </div>
 
@@ -421,9 +418,9 @@ export const PopiaComplianceCenterModal: React.FC<PopiaComplianceCenterModalProp
 
                   {[
                     { field: 'Legal Representative', masked: maskName(profile.name), auditValue: maskName(profile.name, { lockedDetailAuthorized: isRevealed, authContext: { isAuthenticated: true, legalPaywallAccepted, reason: unlockReason } }) },
-                    { field: 'National ID Token', masked: maskSAId(profile.idNumber || 'TOK_RSA_ID_XXXXXX_XXX_085'), auditValue: maskSAId(profile.idNumber || 'TOK_RSA_ID_XXXXXX_XXX_085') },
-                    { field: 'Primary Email', masked: maskEmail(profile.email || SANDBOX_SUPPORT_EMAIL), auditValue: maskEmail(profile.email || SANDBOX_SUPPORT_EMAIL) },
-                    { field: 'SARS Tax Reference', masked: maskSarsTaxNumber(profile.sarsTaxNumber || 'TAX-TOK-8273', false), auditValue: maskSarsTaxNumber(profile.sarsTaxNumber || 'TAX-TOK-8273', true) },
+                    { field: 'National ID Token', masked: maskSAId(profile.idNumber || ''), auditValue: maskSAId(profile.idNumber || '') },
+                    { field: 'Primary Email', masked: maskEmail(profile.email || SUPPORT_CONTACT_EMAIL), auditValue: maskEmail(profile.email || SUPPORT_CONTACT_EMAIL) },
+                    { field: 'SARS Tax Reference', masked: maskSarsTaxNumber(profile.sarsTaxNumber || '', false), auditValue: maskSarsTaxNumber(profile.sarsTaxNumber || '', true) },
                     { field: 'Primary Business Bank', masked: maskBankAccount('BANK-TOK-5013', false), auditValue: `${maskBankAccount('BANK-TOK-5013', true)} · Capitec Bank` }
                   ].map((row, idx) => (
                     <div key={idx} className="grid grid-cols-3 p-3 bg-black/40 rounded-xl border border-white/5 items-center font-mono text-xs">

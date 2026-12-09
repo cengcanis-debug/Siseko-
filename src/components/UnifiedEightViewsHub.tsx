@@ -19,10 +19,10 @@ import { formatZAR, TaxRulesConfig } from '../utils/taxCalculations';
 import { initialTransactions } from '../data/mockData';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
 import {
-  CANONICAL_SANDBOX_HOST,
+  CANONICAL_LIVE_HOST,
   GOVTECH_ISOLATED_TARGET,
-  SANDBOX_MASKED_BADGE,
-  SANDBOX_SIMULATION_BADGE,
+  LIVE_MASKED_BADGE,
+  LIVE_SECURE_BADGE,
   isSandboxEnvironment,
 } from '../utils/envConfig';
 import {
@@ -197,16 +197,16 @@ export const UnifiedEightViewsHub: React.FC<UnifiedEightViewsHubProps> = ({
     );
 
     const csv = redactPiiInText([
-      `# ENTITY: ${maskName(profile.name)} | VAT ${maskVatNumber(profile.vatNumber || 'VAT-TOK-4910', false)} | Tax Ref ${maskSarsTaxNumber(profile.sarsTaxNumber || 'TAX-TOK-8273', false)} | CIPC ${maskCipcNumber(profile.registrationNumber || 'CIPC-TOK-7498', false)}`,
-      `# SCOPE: ${scopeMode === 'core6' ? '6 Core Transactions' : `All ${scopedTransactions.length} Transactions`} | Reference: ${ref}`,
+      `# ENTITY: ${maskName(profile.name)} | VAT ${maskVatNumber(profile.vatNumber || '', false)} | Tax Ref ${maskSarsTaxNumber(profile.sarsTaxNumber || '', false)} | CIPC ${maskCipcNumber(profile.registrationNumber || '', false)}`,
+      `# SCOPE: ${scopedTransactions.length} Live Transactions | Reference: ${ref}`,
       '',
       headers.join(','),
       ...rows,
     ].join('\n'));
 
-    downloadBlobFile(`SANDBOX_ONLY_Unified_8Views_Matrix_${ref}.csv`, csv, 'text/csv;charset=utf-8;');
+    downloadBlobFile(`Unified_8Views_Matrix_${ref}.csv`, csv, 'text/csv;charset=utf-8;');
     addAuditLog('UNIFIED_8VIEWS_EXPORT', `Exported 8-View matrix CSV (${model.coreTransactions.length} transactions, ${ref}).`, 'info');
-    showBanner(`Downloaded SANDBOX_ONLY_Unified_8Views_Matrix_${ref}.csv`);
+    showBanner(`Downloaded Unified_8Views_Matrix_${ref}.csv`);
   };
 
   const handleExportTrialBalanceCsv = () => {
@@ -232,12 +232,12 @@ export const UnifiedEightViewsHub: React.FC<UnifiedEightViewsHubProps> = ({
     );
 
     downloadBlobFile(
-      `SANDBOX_ONLY_Trial_Balance_${ref}.csv`,
+      `Trial_Balance_${ref}.csv`,
       redactPiiInText([header, ...lines].join('\n')),
       'text/csv;charset=utf-8;'
     );
     addAuditLog('TRIAL_BALANCE_EXPORTED', `Exported Trial Balance CSV (${ref}) totaling R${model.trialBalanceTotalDebit.toFixed(2)}.`, 'info');
-    showBanner(`Downloaded SANDBOX_ONLY_Trial_Balance_${ref}.csv`);
+    showBanner(`Downloaded Trial_Balance_${ref}.csv`);
   };
 
   const handleExportAuditLetterTxt = () => {
@@ -247,9 +247,9 @@ export const UnifiedEightViewsHub: React.FC<UnifiedEightViewsHubProps> = ({
     }
     const ref = generateSubmissionRef('SARS-LTR');
     const body = redactPiiInText([
-      'DRAFT RESPONSE TO SARS VERIFICATION / ITA34 ADJUSTMENT NOTICE',
+      'RESPONSE TO SARS VERIFICATION / ITA34 ADJUSTMENT NOTICE (DRAFT)',
       `Reference: ${ref}`,
-      `Taxpayer: ${maskName(profile.name)} (Tax Ref ${maskSarsTaxNumber(profile.sarsTaxNumber || 'TAX-TOK-8273', false)})`,
+      `Taxpayer: ${maskName(profile.name)} (Tax Ref ${maskSarsTaxNumber(profile.sarsTaxNumber || '', false)})`,
       `Scope: ${model.coreTransactions.length} Source Transactions`,
       '',
       ...model.perTransactionMatrix.map(
@@ -259,9 +259,9 @@ export const UnifiedEightViewsHub: React.FC<UnifiedEightViewsHubProps> = ({
       'Statutory Basis: Income Tax Act 58 of 1962 S11(a), S11(e), S11F, S23(c); VAT Act 89 of 1991 S17 & S20; TAA Rule 7.',
     ].join('\n'));
 
-    downloadBlobFile(`SANDBOX_ONLY_SARS_Audit_Letter_Draft_${ref}.txt`, body, 'text/plain;charset=utf-8;');
-    addAuditLog('SARS_AUDIT_LETTER_EXPORTED', `Exported draft SARS Verification Letter (${ref}).`, 'info');
-    showBanner(`Downloaded SANDBOX_ONLY_SARS_Audit_Letter_Draft_${ref}.txt`);
+    downloadBlobFile(`SARS_Audit_Letter_Draft_${ref}.txt`, body, 'text/plain;charset=utf-8;');
+    addAuditLog('SARS_AUDIT_LETTER_EXPORTED', `Exported SARS Verification Letter draft (${ref}).`, 'info');
+    showBanner(`Downloaded SARS_Audit_Letter_Draft_${ref}.txt`);
   };
 
   return (
@@ -271,16 +271,16 @@ export const UnifiedEightViewsHub: React.FC<UnifiedEightViewsHubProps> = ({
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1.5">
             <div className="text-xs text-slate-400 font-mono flex flex-wrap items-center gap-2">
-              <span className="text-amber-300 font-semibold">{SANDBOX_SIMULATION_BADGE}</span>
+              <span className="text-emerald-300 font-semibold">LIVE · SECURE</span>
               <span aria-hidden="true">/</span>
-              <span className="text-cyan-300">{SANDBOX_MASKED_BADGE}</span>
+              <span className="text-cyan-300">POPIA §19 MASKED</span>
               <span aria-hidden="true">/</span>
-              <span>VAT {maskVatNumber(profile.vatNumber || 'VAT-TOK-4910', false)}</span>
+              <span>VAT {maskVatNumber(profile.vatNumber || '', false)}</span>
               <span aria-hidden="true">·</span>
-              <span>Tax Ref {maskSarsTaxNumber(profile.sarsTaxNumber || 'TAX-TOK-8273', false)}</span>
+              <span>Tax Ref {maskSarsTaxNumber(profile.sarsTaxNumber || '', false)}</span>
             </div>
             <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
-              Same 6 Transactions Across 8 Statutory &amp; Operational Views
+              Live Transactions Across 8 Statutory &amp; Operational Views
             </h2>
             <p className="text-sm text-slate-300 max-w-3xl">
               One immutable ledger source derives VAT201, EMP201/EMP501, IRP6 Provisional, IT14 Company Tax,
@@ -591,14 +591,14 @@ export const UnifiedEightViewsHub: React.FC<UnifiedEightViewsHubProps> = ({
                   <div className="text-lg font-bold font-mono tabular-nums text-rose-400 mt-1">
                     +{formatZAR(model.companyTaxReconciliation.nonDeductibleAddBacks)}
                   </div>
-                  <div className="text-[11px] text-slate-400 mt-0.5">Woolworths S23(c) + 20% Vodacom</div>
+                  <div className="text-[11px] text-slate-400 mt-0.5">Section 23(c) &amp; Mixed-Use Disallowances</div>
                 </div>
                 <div className="bg-[#070b13] border border-white/10 rounded-lg p-3.5">
                   <div className="text-xs text-slate-400">Capex &amp; S11F Allowances</div>
                   <div className="text-lg font-bold font-mono tabular-nums text-emerald-400 mt-1">
                     -{formatZAR(model.companyTaxReconciliation.capitalAndRetirementAllowances)}
                   </div>
-                  <div className="text-[11px] text-slate-400 mt-0.5">Dell S11(e)/12B + Allan Gray</div>
+                  <div className="text-[11px] text-slate-400 mt-0.5">Section 11(e)/12B &amp; Retirement S11F</div>
                 </div>
                 <div className="bg-[#070b13] border border-white/10 rounded-lg p-3.5">
                   <div className="text-xs text-slate-400">IT14 Tax (27% vs S12E SBC)</div>
@@ -719,9 +719,9 @@ export const UnifiedEightViewsHub: React.FC<UnifiedEightViewsHubProps> = ({
                   <div className="text-[11px] text-slate-400 mt-0.5">Mixed-use MCC flagged</div>
                 </div>
                 <div className="bg-[#070b13] border border-white/10 rounded-lg p-3.5">
-                  <div className="text-xs text-slate-400">Canonical Sandbox Host</div>
+                  <div className="text-xs text-slate-400">Canonical Live Host</div>
                   <div className="text-xs font-bold font-mono text-cyan-300 mt-1 break-all">
-                    {CANONICAL_SANDBOX_HOST}
+                    {CANONICAL_LIVE_HOST}
                   </div>
                   <div className="text-[11px] text-slate-400 mt-0.5">
                     Isolated: {GOVTECH_ISOLATED_TARGET}

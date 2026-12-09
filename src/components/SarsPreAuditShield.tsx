@@ -42,7 +42,7 @@ import { formatZAR, generateLiveTaxSnapshot } from '../utils/taxCalculations';
 import { ImmediatePreAuditModal } from './ImmediatePreAuditModal';
 import { downloadBlobFile } from '../utils/systemBridge';
 import { maskSarsTaxNumber, maskName, redactPiiInText } from '../lib/poipaMask';
-import { isSandboxEnvironment, SANDBOX_SIMULATION_BADGE, SANDBOX_DRAFT_DISCLAIMER, SANDBOX_SYSTEM_SIM_DISCLAIMER, SANDBOX_EXPORT_FOOTER } from '../utils/envConfig';
+import { LIVE_SECURE_BADGE, LIVE_COMPLIANCE_DISCLAIMER, LIVE_EXPORT_FOOTER } from '../utils/envConfig';
 import {
   suggestCategoryForPendingTransaction,
   batchSuggestCategories
@@ -304,19 +304,18 @@ export const SarsPreAuditShield: React.FC<SarsPreAuditShieldProps> = ({
       showBanner(`⛔ Access Denied: Role ${currentUserRole} is not authorized to download ledger defense packs. Requires Owner, Accountant, or Auditor.`);
       return;
     }
-    const isSandbox = isSandboxEnvironment();
     const timestamp = new Date().toISOString();
-    const submissionRef = `SIM-DEFENSE-${Date.now().toString(36).toUpperCase()}`;
+    const submissionRef = `DEFENSE-${Date.now().toString(36).toUpperCase()}`;
     const headerLines = [
-      ...(isSandbox ? [`# ${SANDBOX_SIMULATION_BADGE}`, `# ${SANDBOX_DRAFT_DISCLAIMER}`] : []),
+      `# ${LIVE_SECURE_BADGE}`,
+      `# ${LIVE_COMPLIANCE_DISCLAIMER}`,
       '# =====================================================================',
-      '# SARS PRE-AUDIT DEFENSE DOSSIER (SIMULATED / DRAFT)',
+      '# SARS PRE-AUDIT DEFENSE DOSSIER',
       `# SUBMISSION REFERENCE: ${submissionRef}`,
       `# EXPORT TIMESTAMP: ${timestamp}`,
       `# TAXPAYER: ${maskName(profile.name)} (Tax Ref: ${maskSarsTaxNumber(profile.sarsTaxNumber, false)})`,
       `# PRE-AUDIT EXPOSURE ASSESSED: ${formatZAR(auditSummary.totalNetSarsExposureZAR)}`,
       `# COMPLIANCE RATIO: ${auditSummary.cleanTransactionsCount}/${transactions.length} (${Math.round((auditSummary.cleanTransactionsCount / Math.max(1, transactions.length)) * 100)}%)`,
-      `# DISCLAIMER: ${SANDBOX_SYSTEM_SIM_DISCLAIMER}`,
       '# =====================================================================',
       '',
       'TRANSACTION_ID,DATE,DESCRIPTION,AMOUNT_ZAR,CATEGORY,DEDUCTIBLE_PCT,SARS_SECTION,STATUS,AUDIT_VERDICT'
@@ -337,18 +336,18 @@ export const SarsPreAuditShield: React.FC<SarsPreAuditShieldProps> = ({
       ].join(',');
     });
 
-    const csvContent = redactPiiInText([...headerLines, ...dataLines, ...(isSandbox ? ['', `# ${SANDBOX_EXPORT_FOOTER}`] : [])].join('\n'));
+    const csvContent = redactPiiInText([...headerLines, ...dataLines, '', `# ${LIVE_EXPORT_FOOTER}`].join('\n'));
     downloadBlobFile(
-      `${isSandbox ? 'SANDBOX_ONLY_' : ''}PreAudit_Defense_Draft_${submissionRef}.csv`,
+      `PreAudit_Defense_Schedule_${submissionRef}.csv`,
       csvContent,
       'text/csv;charset=utf-8;'
     );
 
     addAuditLog(
       'PRE_AUDIT_DOSSIER_DOWNLOADED',
-      `Generated & downloaded simulated Pre-Audit Defense Draft (${submissionRef}) covering ${transactions.length} ledger transactions. Exposure assessed: ${formatZAR(auditSummary.totalNetSarsExposureZAR)}.`
+      `Generated & downloaded Pre-Audit Defense Schedule (${submissionRef}) covering ${transactions.length} ledger transactions. Exposure assessed: ${formatZAR(auditSummary.totalNetSarsExposureZAR)}.`
     );
-    showBanner(`📄 Downloaded Simulated Pre-Audit Defense File (${submissionRef}).`);
+    showBanner(`📄 Downloaded Pre-Audit Defense Schedule (${submissionRef}).`);
   };
 
   return (

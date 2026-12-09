@@ -15,11 +15,9 @@ import { DEFAULT_TAX_RULES, TaxRulesConfig } from '../utils/taxCalculations';
 import { downloadBlobFile, generateSubmissionRef } from '../utils/systemBridge';
 import { maskSarsTaxNumber, maskName, redactPiiInText } from '../lib/poipaMask';
 import {
-  isSandboxEnvironment,
-  SANDBOX_SIMULATION_BADGE,
-  SANDBOX_DRAFT_DISCLAIMER,
-  SANDBOX_SYSTEM_SIM_DISCLAIMER,
-  SANDBOX_EXPORT_FOOTER
+  LIVE_SECURE_BADGE,
+  LIVE_COMPLIANCE_DISCLAIMER,
+  LIVE_EXPORT_FOOTER
 } from '../utils/envConfig';
 
 interface SbcAdvisoryWizardProps {
@@ -77,55 +75,54 @@ export const SbcAdvisoryWizard: React.FC<SbcAdvisoryWizardProps> = ({
   };
 
   const handleDownloadSbcBrief = () => {
-    const isSandbox = isSandboxEnvironment();
     const timestamp = new Date().toISOString();
-    const submissionRef = generateSubmissionRef('SIM-SBC');
-    const taxpayerName = maskName(profile.profile?.name || 'Sandton Entity');
+    const submissionRef = generateSubmissionRef('SBC');
+    const taxpayerName = maskName(profile.profile?.name || 'Taxpayer Entity');
     const taxNumber = maskSarsTaxNumber(profile.profile?.sarsTaxNumber, false);
 
     const content = [
-      ...(isSandbox ? [`# ${SANDBOX_SIMULATION_BADGE}`, `# ${SANDBOX_DRAFT_DISCLAIMER}`] : []),
+      `# ${LIVE_SECURE_BADGE}`,
+      `# ${LIVE_COMPLIANCE_DISCLAIMER}`,
       '# =====================================================================',
       '# REPUBLIC OF SOUTH AFRICA - INCOME TAX ACT 58 OF 1962',
-      '# SECTION 12E SMALL BUSINESS CORPORATION (SBC) SIMULATION BRIEF (DRAFT)',
+      '# SECTION 12E SMALL BUSINESS CORPORATION (SBC) ASSESSMENT BRIEF',
       `# REFERENCE: ${submissionRef}`,
       `# TAXPAYER ENTITY: ${taxpayerName} [Tax Ref: ${taxNumber}]`,
       `# DATE: ${timestamp}`,
       `# GROSS INCOME ASSESSED: ${formatZAR(sbcGrossIncome)}`,
       '# =====================================================================',
       '',
-      '1. SIMULATED ELIGIBILITY CHECK (§12E(4)):',
-      `- Turnover Test (Cap <= R20,000,000): ${qualifiesUnderCap ? 'QUALIFIES IN SIMULATION' : 'DISQUALIFIED'} (${formatZAR(sbcGrossIncome)})`,
-      `- Shareholder Test (Natural Persons Only): ${qualifiesShareholders ? 'QUALIFIES IN SIMULATION' : 'DISQUALIFIED'}`,
-      `- Passive & Investment Income Ratio (<= 20%): ${qualifiesPassive ? 'QUALIFIES IN SIMULATION' : 'DISQUALIFIED'} (${passiveIncomeRatio}%)`,
-      `- Personal Service Provider Exemption (>= 3 Full-Time Employees): ${qualifiesService ? 'QUALIFIES IN SIMULATION' : 'DISQUALIFIED'} (${fullTimeEmployees} Employees)`,
-      `- Simulated Section 12E Status: ${isEligible ? 'SIMULATED / DRAFT - ELIGIBLE' : 'INELIGIBLE'}`,
+      '1. ELIGIBILITY CHECK (§12E(4)):',
+      `- Turnover Test (Cap <= R20,000,000): ${qualifiesUnderCap ? 'QUALIFIES' : 'DISQUALIFIED'} (${formatZAR(sbcGrossIncome)})`,
+      `- Shareholder Test (Natural Persons Only): ${qualifiesShareholders ? 'QUALIFIES' : 'DISQUALIFIED'}`,
+      `- Passive & Investment Income Ratio (<= 20%): ${qualifiesPassive ? 'QUALIFIES' : 'DISQUALIFIED'} (${passiveIncomeRatio}%)`,
+      `- Personal Service Provider Exemption (>= 3 Full-Time Employees): ${qualifiesService ? 'QUALIFIES' : 'DISQUALIFIED'} (${fullTimeEmployees} Employees)`,
+      `- Section 12E Status: ${isEligible ? 'ELIGIBLE' : 'INELIGIBLE'}`,
       '',
       '2. PROGRESSIVE CORPORATE TAX CALCULATION:',
-      `- Standard Corporate Tax (Flat 27%): ${formatZAR(standardCorporateTax)}`,
+      `- Standard Corporate Tax (Flat ${corporatePctText}): ${formatZAR(standardCorporateTax)}`,
       `- Section 12E Progressive Sliding Scale Tax: ${formatZAR(sbcTaxValue)}`,
       `- Net Annual Retained Working Capital: ${formatZAR(sbcNetSavings)}`,
       '',
-      '3. ACCELERATED DEPRECIATION ALLOWANCES MODELLED:',
+      '3. ACCELERATED DEPRECIATION ALLOWANCES:',
       `- Section 12E(1): 100% Upfront Write-Off on Manufacturing Plant & Machinery in Year 1.`,
       `- Section 12E(1A): Accelerated 50% (Year 1) / 30% (Year 2) / 20% (Year 3) write-off on other qualifying capital assets.`,
       '',
       '=====================================================================',
-      SANDBOX_SYSTEM_SIM_DISCLAIMER,
-      SANDBOX_EXPORT_FOOTER
+      LIVE_EXPORT_FOOTER
     ].join('\n');
 
     downloadBlobFile(
-      `${isSandbox ? 'SANDBOX_ONLY_' : ''}Section12E_SBC_Draft_${submissionRef}.txt`,
+      `Section12E_SBC_Brief_${submissionRef}.txt`,
       redactPiiInText(content),
       'text/plain;charset=utf-8;'
     );
 
     if (addAuditLog) {
-      addAuditLog('SBC_ADVISORY_BRIEF_DOWNLOADED', `Exported simulated Section 12E SBC Draft Brief (${submissionRef}) modeling ${formatZAR(sbcNetSavings)} in corporate tax.`);
+      addAuditLog('SBC_ADVISORY_BRIEF_DOWNLOADED', `Exported Section 12E SBC Brief (${submissionRef}) modeling ${formatZAR(sbcNetSavings)} in corporate tax.`);
     }
     if (showBanner) {
-      showBanner(`📥 Simulated Section 12E SBC Brief (${submissionRef}) downloaded!`);
+      showBanner(`📥 Section 12E SBC Brief (${submissionRef}) downloaded!`);
     }
   };
 

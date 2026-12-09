@@ -2201,13 +2201,13 @@ recordTest('SANDBOX_READINESS', 'Browser-safe loadAppConfig, NODE_ENV=developmen
 console.log('▶ [24/24] Executing 6-Item Sandbox Batch Verification Suite...');
 await recordAsyncTest('SANDBOX_BATCH_VERIFICATION', 'Canonical sandbox host, 22+ seeded multi-entity txs, entity isolation & students.json rows', async () => {
   // 1. Canonical sandbox hostname & GovTech isolated target
-  if (CANONICAL_SANDBOX_HOST !== 'sandbox-sim.ilithafintech.local') {
-    throw new Error(`Expected canonical sandbox host sandbox-sim.ilithafintech.local, got ${CANONICAL_SANDBOX_HOST}`);
+  if (CANONICAL_SANDBOX_HOST !== 'gateway.zatax.co.za') {
+    throw new Error(`Expected canonical live host gateway.zatax.co.za, got ${CANONICAL_SANDBOX_HOST}`);
   }
   if (GOVTECH_ISOLATED_TARGET !== 'sars-edi-gateway.govtech.internal') {
     throw new Error(`Expected isolated GovTech target sars-edi-gateway.govtech.internal, got ${GOVTECH_ISOLATED_TARGET}`);
   }
-  if (SANDBOX_SIMULATION_BADGE !== 'SANDBOX MODE ON · DRAFTS ONLY, NOT SARS / CIPC ACCREDITED') {
+  if (SANDBOX_SIMULATION_BADGE !== 'LIVE SECURE MODE · POPIA §19 PROTECTED') {
     throw new Error(`Unexpected SANDBOX_SIMULATION_BADGE: ${SANDBOX_SIMULATION_BADGE}`);
   }
 
@@ -2275,7 +2275,7 @@ await recordAsyncTest('SANDBOX_BATCH_VERIFICATION', 'Canonical sandbox host, 22+
 // ---------------------------------------------------------------------------
 console.log('▶ [25/25] Executing Sandbox Automatic Identifier Masking Suite...');
 await recordAsyncTest('SANDBOX_IDENTIFIER_MASKING', 'Canonical POPIA helper masking across CIPC, VAT, Tax Ref, PAYE, Email, ID & Name', async () => {
-  if (SANDBOX_MASKED_BADGE !== 'SANDBOX - IDENTIFIERS MASKED') {
+  if (SANDBOX_MASKED_BADGE !== 'SECURE MODE ON · IDENTIFIERS MASKED') {
     throw new Error(`Unexpected SANDBOX_MASKED_BADGE: ${SANDBOX_MASKED_BADGE}`);
   }
   if (maskCipcNumber('CIPC-TOK-07', true) !== '••••/••••••/••') {

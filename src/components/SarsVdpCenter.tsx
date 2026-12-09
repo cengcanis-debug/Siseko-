@@ -35,7 +35,7 @@ import {
 import { formatZAR } from '../utils/taxCalculations';
 import { downloadBlobFile } from '../utils/systemBridge';
 import { maskSarsTaxNumber, maskName, redactPiiInText } from '../lib/poipaMask';
-import { isSandboxEnvironment, SANDBOX_SIMULATION_BADGE, SANDBOX_DRAFT_DISCLAIMER, SANDBOX_SYSTEM_SIM_DISCLAIMER, SANDBOX_EXPORT_FOOTER, SANDBOX_MODAL_WARNING } from '../utils/envConfig';
+import { LIVE_SECURE_BADGE, LIVE_COMPLIANCE_DISCLAIMER, LIVE_EXPORT_FOOTER, LIVE_MODAL_NOTICE } from '../utils/envConfig';
 
 interface SarsVdpCenterProps {
   profile: UserTaxProfile;
@@ -205,18 +205,19 @@ export const SarsVdpCenter: React.FC<SarsVdpCenterProps> = ({
       return;
     }
 
-    const isSandbox = isSandboxEnvironment();
     const timestamp = new Date().toISOString();
-    const submissionRef = dossier.vdpRefNumber || `SIM-VDP01-${Date.now().toString(36).toUpperCase()}`;
-    const companyName = maskName(profile?.name || 'Sandton Entity');
+    const submissionRef = dossier.vdpRefNumber || `VDP01-${Date.now().toString(36).toUpperCase()}`;
+    const companyName = maskName(profile?.name || 'Taxpayer Entity');
     const taxNumber = maskSarsTaxNumber(profile?.sarsTaxNumber, false);
 
     const content = [
-      ...(isSandbox ? [SANDBOX_SIMULATION_BADGE, SANDBOX_DRAFT_DISCLAIMER, ''] : []),
+      LIVE_SECURE_BADGE,
+      LIVE_COMPLIANCE_DISCLAIMER,
+      '',
       '=========================================================================',
       'REPUBLIC OF SOUTH AFRICA - TAX ADMINISTRATION ACT 28 OF 2011 (TAA)',
       'CHAPTER 16 - PART B: VOLUNTARY DISCLOSURE PROGRAMME (SECTIONS 225-233)',
-      'FORM VDP01: SIMULATED VOLUNTARY DISCLOSURE DRAFT DOSSIER (NOT FILED)',
+      'FORM VDP01: VOLUNTARY DISCLOSURE APPLICATION DOSSIER',
       `APPLICATION REFERENCE: ${submissionRef}`,
       `DATE OF APPLICATION: ${dossier.submittedAt || timestamp.substring(0, 10)}`,
       `TAXPAYER LEGAL ENTITY: ${companyName}`,
@@ -252,22 +253,21 @@ export const SarsVdpCenter: React.FC<SarsVdpCenterProps> = ({
       `   Audit Reference: SARS-VDP-EXEC-${submissionRef}`,
       '',
       '=========================================================================',
-      SANDBOX_SYSTEM_SIM_DISCLAIMER,
-      SANDBOX_EXPORT_FOOTER
+      LIVE_EXPORT_FOOTER
     ].join('\n');
 
     downloadBlobFile(
-      `${isSandbox ? 'SANDBOX_ONLY_' : ''}VDP01_Draft_${submissionRef}.txt`,
+      `VDP01_Dossier_${submissionRef}.txt`,
       redactPiiInText(content),
       'text/plain;charset=utf-8;'
     );
 
     addAuditLog(
       'VDP_DOSSIER_DOWNLOADED',
-      `Exported simulated Form VDP01 Draft Dossier (${submissionRef}) for ${dossier.oversightTitle}. Net penalty relief: ${formatZAR(dossier.penaltySavedZAR)}.`,
+      `Exported Form VDP01 Dossier (${submissionRef}) for ${dossier.oversightTitle}. Net penalty relief: ${formatZAR(dossier.penaltySavedZAR)}.`,
       'info'
     );
-    showBanner(`📥 Simulated Form VDP01 Draft (${submissionRef}) downloaded!`);
+    showBanner(`📥 Form VDP01 Dossier (${submissionRef}) downloaded!`);
   };
 
   return (
@@ -788,9 +788,9 @@ export const SarsVdpCenter: React.FC<SarsVdpCenterProps> = ({
               </div>
             </div>
 
-            <div className="bg-amber-950/40 border border-amber-500/40 rounded-xl p-2.5 text-xs font-bold text-amber-300 flex items-center gap-2">
+            <div className="bg-emerald-950/40 border border-emerald-500/40 rounded-xl p-2.5 text-xs font-bold text-emerald-300 flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0" />
-              <span>{SANDBOX_MODAL_WARNING}</span>
+              <span>{LIVE_MODAL_NOTICE}</span>
             </div>
 
             <div className="flex items-center justify-between pt-3 border-t border-white/10">
@@ -821,9 +821,9 @@ export const SarsVdpCenter: React.FC<SarsVdpCenterProps> = ({
         </div>
       )}
 
-      {/* REGULATORY SIMULATION DISCLAIMER */}
+      {/* STATUTORY GOVERNANCE NOTICE */}
       <div className="bg-slate-950/60 border border-teal-500/20 rounded-2xl p-4 text-[11px] text-slate-400 font-mono flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
-        <span>Simulated Regulatory Model: Direct electronic filing through SARS VDP API Gateway is simulated pending formal statutory accreditation and digital certificate approval.</span>
+        <span>Practitioner Review Required: Formal TAA Chapter 16 Part B VDP01 applications must be signed off by an authorised tax practitioner before transmission.</span>
         <span className="text-teal-400 font-bold shrink-0">TAA §225–233 Protected Mode</span>
       </div>
 

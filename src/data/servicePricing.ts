@@ -118,7 +118,7 @@ export const SAVED_SERVICE_PLANS: SavedServicePlan[] = [
       'Unlimited Multi-Company Consolidation (up to 999 entities)',
       'SARS High-Wealth Asset Registry (>R50m cost basis)',
       'Section 42 / 44 / 45 / 46 / 47 Group Restructuring Suite',
-      'Tax Professional Connect (§240) & Dedicated SITA Sandbox',
+      'Tax Professional Connect (§240) & Dedicated SITA GovTech',
     ],
   },
 ];

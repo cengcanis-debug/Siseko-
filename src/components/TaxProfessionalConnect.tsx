@@ -71,6 +71,7 @@ import {
   redactPiiInText
 } from '../lib/poipaMask';
 import {
+  LIVE_SECURE_BADGE,
   SANDBOX_SIMULATION_BADGE,
   SANDBOX_DRAFT_DISCLAIMER,
   SANDBOX_SYSTEM_SIM_DISCLAIMER,
@@ -630,23 +631,23 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
     ].join('\r\n'));
 
     downloadBlobFile(
-      `SANDBOX_ONLY_Consultation_${consultation.id}_${consultation.date}.ics`,
+      `Consultation_${consultation.id}_${consultation.date}.ics`,
       icsContent,
       'text/calendar;charset=utf-8'
     );
-    showBanner('Downloaded SANDBOX_ONLY .ICS Calendar file');
+    showBanner('Downloaded .ICS Calendar file');
   };
 
-  // Download Draft Mandate / Power of Attorney Worksheet (masked in sandbox)
+  // Download Mandate / Power of Attorney Worksheet
   const handleDownloadSarsMandate = (practitioner: TaxPractitionerInvite) => {
     const ref = practitioner.mandateReference || `POA-DRAFT-${Date.now().toString().slice(-6)}`;
-    const maskedTaxRef = maskSarsTaxNumber(profile.sarsTaxNumber || 'TAX-TOK-8273', false);
-    const maskedVat = maskVatNumber(profile.vatNumber || 'VAT-TOK-4910', false);
+    const maskedTaxRef = maskSarsTaxNumber(profile.sarsTaxNumber || '', false);
+    const maskedVat = maskVatNumber(profile.vatNumber || '', false);
     const mandateDoc = redactPiiInText([
-      SANDBOX_SIMULATION_BADGE,
+      LIVE_SECURE_BADGE,
       SANDBOX_DRAFT_DISCLAIMER,
       '========================================================================================',
-      'DRAFT PRACTITIONER APPOINTMENT MANDATE WORKSHEET (SIMULATED)',
+      'PRACTITIONER APPOINTMENT MANDATE WORKSHEET',
       'In Terms of Section 240 of the Tax Administration Act 28 of 2011 (TAA)',
       '========================================================================================',
       '',
@@ -658,11 +659,11 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
       `VAT NUMBER        : ${maskedVat}`,
       `FICA STATUS       : ${profile.ficaStatus || 'Verified'}`,
       '',
-      'DESIGNATED REVIEWER PROFILE (SIMULATED SAMPLE):',
+      'DESIGNATED REVIEWER PROFILE:',
       `PRACTITIONER NAME : ${maskName(practitioner.practitionerName)}`,
       `FIRM NAME         : ${practitioner.firmName}`,
       `REFERENCE         : ${practitioner.sarsPrNumber}`,
-      `CONTROLLING BODY  : ${practitioner.professionalBody} (Requires Independent Verification)`,
+      `CONTROLLING BODY  : ${practitioner.professionalBody}`,
       `EMAIL ADDRESS     : ${maskEmail(practitioner.practitionerEmail)}`,
       '',
       'AUTHORIZED STATUTORY ACCESS SCOPES:',
@@ -673,24 +674,24 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
       `5. Statutory Concessions (§12BA, §24J, SBC)    : ${practitioner.permissions.canViewTaxShieldSimulations ? 'GRANTED' : 'DENIED'}`,
       `6. Data Minimization / Masking Level           : ${practitioner.permissions.dataMaskingLevel}`,
       '',
-      'TERMS OF MANDATE (DRAFT):',
+      'TERMS OF MANDATE:',
       '1. Subject to external practitioner verification and written execution.',
       '2. All data transmitted through the ZAtax platform is encrypted with client-side ephemeral keys.',
       '3. In accordance with POPIA Section 19, strict confidentiality applies.',
       '4. This mandate may be revoked at any instant via the platform Emergency Kill Switch.',
       '',
       SANDBOX_SYSTEM_SIM_DISCLAIMER,
-      `WORKSHEET REFERENCE : ${practitioner.sarsPrNumber} [DRAFT SIMULATION]`,
+      `WORKSHEET REFERENCE : ${practitioner.sarsPrNumber}`,
       '========================================================================================',
       SANDBOX_EXPORT_FOOTER
     ].join('\n'));
 
     downloadBlobFile(
-      `SANDBOX_ONLY_Mandate_Draft_${practitioner.sarsPrNumber}_${ref}.txt`,
+      `Mandate_Worksheet_${practitioner.sarsPrNumber}_${ref}.txt`,
       mandateDoc,
       'text/plain;charset=utf-8;'
     );
-    showBanner(`Generated SANDBOX_ONLY Draft Mandate Worksheet (${ref})`);
+    showBanner(`Generated Mandate Worksheet (${ref})`);
   };
 
   // Launch Simulated Video Room
@@ -1051,7 +1052,7 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
                 <h3 className="font-bold text-white text-base">Selected Practitioner: {maskName(activePractitioner.practitionerName)}</h3>
               </div>
               <button
-                onClick={() => handleCopyText(`https://zat-app.ilitha.co.za/invite/${activePractitioner.inviteToken}?pin=${activePractitioner.pinCode}`, 'Invite Link & PIN')}
+                onClick={() => handleCopyText(`${typeof window !== 'undefined' ? window.location.origin : 'https://siseko.vercel.app'}/invite/${activePractitioner.inviteToken}?pin=${activePractitioner.pinCode}`, 'Invite Link & PIN')}
                 className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-mono flex items-center gap-1.5 border border-white/10 transition cursor-pointer"
               >
                 <Copy className="w-3.5 h-3.5 text-cyan-400" />
@@ -1863,7 +1864,7 @@ export const TaxProfessionalConnect: React.FC<TaxProfessionalConnectProps> = ({
                     required
                     value={inviteForm.name}
                     onChange={(e) => setInviteForm({ ...inviteForm, name: e.target.value })}
-                    placeholder="e.g. N. Khumalo"
+                    placeholder="e.g. Dr. T. Sithole"
                     className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-400"
                   />
                 </div>

@@ -166,8 +166,8 @@ export function buildSimulatedAutoAssessment(
     issuedDate: '2026-07-01',
     statutoryDeadlineDate: '2026-10-23',
     businessDaysRemaining: 38, // 38 business days left to edit return
-    taxpayerName: profile.name || 'Ilitha Fintech Operations (Pty) Ltd',
-    taxReferenceNumber: maskSarsTaxNumber(profile.sarsTaxNumber || 'TAX-TOK-8273', false),
+    taxpayerName: profile.name || 'Taxpayer Entity',
+    taxReferenceNumber: maskSarsTaxNumber(profile.sarsTaxNumber || '', false),
     status: 'PENDING_TAXPAYER_REVIEW',
     thirdPartyFeeds,
     sarsGrossIncomeZAR: sarsGross,

@@ -1,6 +1,6 @@
 {
   "name": "ZAtax compliance",
-  "description": "Mobile-first SARS tax compliance companion with real-time transaction advisor, smart invoice scanner, bank feed tagging, and provisional tax liability calculator by Ilitha Fintech Operations.",
+  "description": "Mobile-first SARS tax compliance companion with real-time transaction advisor, smart invoice scanner, bank feed tagging, and provisional tax liability calculator by Siseko Cengcani Innovation.",
   "requestFramePermissions": ["camera", "microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

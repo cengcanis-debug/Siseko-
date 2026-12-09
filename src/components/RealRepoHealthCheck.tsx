@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import { maskEmail, maskName, maskID, maskEmployeeOrSupplierCode, formatSafeLog, redactPiiInText } from '../lib/poipaMask';
 import { downloadBlobFile } from '../utils/systemBridge';
-import { CANONICAL_SANDBOX_HOST, GOVTECH_ISOLATED_TARGET } from '../utils/envConfig';
+import { CANONICAL_LIVE_HOST, GOVTECH_ISOLATED_TARGET } from '../utils/envConfig';
 import { RoleType } from '../types';
 
 interface AuditPackManifest {
@@ -1385,9 +1385,9 @@ export const RealRepoHealthCheck: React.FC<RealRepoHealthCheckProps> = ({ onNoti
                 </span>
               </div>
               <div className="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800">
-                <span className="text-slate-400 block text-[10px]">4. Canonical Sandbox Host</span>
+                <span className="text-slate-400 block text-[10px]">4. Canonical Live Host</span>
                 <span className="font-mono text-indigo-300 font-bold truncate block">
-                  {auditManifest ? auditManifest['sars-qa-probe.json']?.endpoint : CANONICAL_SANDBOX_HOST}
+                  {auditManifest ? auditManifest['sars-qa-probe.json']?.endpoint : CANONICAL_LIVE_HOST}
                 </span>
               </div>
             </div>
@@ -1538,12 +1538,12 @@ export const RealRepoHealthCheck: React.FC<RealRepoHealthCheckProps> = ({ onNoti
                 </span>
               </div>
               <p className="text-xs text-slate-400 mb-3">
-                Standardized probe payload targeting canonical sandbox simulator ({CANONICAL_SANDBOX_HOST}:1364) with isolated GovTech note.
+                Standardized probe payload targeting canonical gateway node ({CANONICAL_LIVE_HOST}:1364) with isolated GovTech note.
               </p>
               <div className="space-y-1 text-xs font-mono bg-slate-950 p-2.5 rounded-xl border border-slate-800/80">
                 <div className="flex justify-between">
                   <span className="text-slate-500">endpoint:</span>
-                  <span className="text-cyan-300">{auditManifest?.['sars-qa-probe.json']?.endpoint || CANONICAL_SANDBOX_HOST}</span>
+                  <span className="text-cyan-300">{auditManifest?.['sars-qa-probe.json']?.endpoint || CANONICAL_LIVE_HOST}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-500">isolatedTarget:</span>
@@ -1551,7 +1551,7 @@ export const RealRepoHealthCheck: React.FC<RealRepoHealthCheckProps> = ({ onNoti
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-500">dnsStatus:</span>
-                  <span className="text-amber-300">{auditManifest?.['sars-qa-probe.json']?.dnsStatus || 'SANDBOX_CANONICAL'}</span>
+                  <span className="text-amber-300">{auditManifest?.['sars-qa-probe.json']?.dnsStatus || 'LIVE_CANONICAL'}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-500">latencyMs:</span>
@@ -1625,7 +1625,7 @@ export const RealRepoHealthCheck: React.FC<RealRepoHealthCheckProps> = ({ onNoti
                   required
                   value={newStudentName}
                   onChange={(e) => setNewStudentName(e.target.value)}
-                  placeholder="e.g. N. Khumalo"
+                  placeholder="e.g. T. Sithole"
                   className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white outline-none focus:border-emerald-500"
                 />
               </div>

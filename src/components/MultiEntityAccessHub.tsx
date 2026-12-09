@@ -566,7 +566,7 @@ export const MultiEntityAccessHub: React.FC<MultiEntityAccessHubProps> = ({
     const rows = filteredAuditLogs.map(l =>
       `"${l.timestamp}","${maskName(l.userName)}","${l.userRole}","${l.entityName || 'Account Global'}","${l.action}","${redactPiiInText(l.details).replace(/"/g, '""')}"`
     );
-    downloadBlobFile(`${isSandbox ? 'SANDBOX_ONLY_' : ''}ZAtax_MultiEntity_Audit_${ref}.csv`, redactPiiInText([header, ...rows].join('\n')), 'text/csv;charset=utf-8;');
+    downloadBlobFile(`ZAtax_MultiEntity_Audit_${ref}.csv`, redactPiiInText([header, ...rows].join('\n')), 'text/csv;charset=utf-8;');
     addAuditLog('AUDIT_LOG_EXPORTED', `Exported ${filteredAuditLogs.length} audit events (${ref}).`);
     showBanner(`Downloaded Multi-Entity Audit Log CSV (${ref}).`);
   };
@@ -601,7 +601,7 @@ export const MultiEntityAccessHub: React.FC<MultiEntityAccessHubProps> = ({
       ].join(',');
     });
 
-    downloadBlobFile(`${isSandbox ? 'SANDBOX_ONLY_' : ''}ZAtax_Consolidated_Entities_${ref}.csv`, redactPiiInText([...headers, ...rows].join('\n')), 'text/csv;charset=utf-8;');
+    downloadBlobFile(`ZAtax_Consolidated_Entities_${ref}.csv`, redactPiiInText([...headers, ...rows].join('\n')), 'text/csv;charset=utf-8;');
     addAuditLog('CONSOLIDATED_ENTITIES_EXPORTED', `Exported consolidated tax position across ${authorizedList.length} authorized entities (${ref}).`);
     showBanner(`Downloaded Consolidated Multi-Entity CSV (${authorizedList.length} entities).`);
   };
@@ -615,11 +615,9 @@ export const MultiEntityAccessHub: React.FC<MultiEntityAccessHubProps> = ({
             <h2 className="text-lg font-bold text-white tracking-tight">
               Multi-Entity Management & Team Access Control
             </h2>
-            {isSandbox && (
-              <span className="text-[10px] font-mono px-2.5 py-0.5 rounded-full bg-cyan-500/20 text-cyan-200 border border-cyan-500/40 font-bold" data-testid="sandbox-masked-badge">
-                {SANDBOX_MASKED_BADGE}
-              </span>
-            )}
+            <span className="text-[10px] font-mono px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200 border border-emerald-500/40 font-bold" data-testid="live-secure-badge">
+              {SANDBOX_MASKED_BADGE}
+            </span>
           </div>
           <p className="text-xs text-slate-400">
             Signed in as <strong className="text-white">{maskName(activeUser?.name)}</strong>
@@ -867,10 +865,10 @@ export const MultiEntityAccessHub: React.FC<MultiEntityAccessHubProps> = ({
                                   <span>VAT {maskVatNumber(ent.profile.vatNumber, false)}</span>
                                 </>
                               )}
-                              {(ent.profile.payeNumber || ent.id === 'ent-ilitha-fintech') && (
+                              {ent.profile.payeNumber && (
                                 <>
                                   <span>·</span>
-                                  <span>PAYE {maskPayeNumber(ent.profile.payeNumber || 'PAYE-TOK-4910', false)}</span>
+                                  <span>PAYE {maskPayeNumber(ent.profile.payeNumber, false)}</span>
                                 </>
                               )}
                             </div>

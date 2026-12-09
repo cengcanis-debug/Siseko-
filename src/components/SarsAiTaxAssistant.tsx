@@ -33,7 +33,7 @@ import { UserTaxProfile, RoleType, ChatMessage, TaxTopicPrompt, AppToolRecommend
 import { formatZAR } from '../utils/taxCalculations';
 import { downloadBlobFile } from '../utils/systemBridge';
 import { maskSarsTaxNumber, maskVatNumber, maskName, redactPiiInText } from '../lib/poipaMask';
-import { isSandboxEnvironment, SANDBOX_SIMULATION_BADGE, SANDBOX_DRAFT_DISCLAIMER, SANDBOX_SYSTEM_SIM_DISCLAIMER, SANDBOX_EXPORT_FOOTER } from '../utils/envConfig';
+import { LIVE_SECURE_BADGE, SANDBOX_DRAFT_DISCLAIMER, SANDBOX_SYSTEM_SIM_DISCLAIMER, SANDBOX_EXPORT_FOOTER } from '../utils/envConfig';
 
 interface SarsAiTaxAssistantProps {
   profile: UserTaxProfile;
@@ -144,9 +144,9 @@ export const SarsAiTaxAssistant: React.FC<SarsAiTaxAssistantProps> = ({
   showBanner,
   addAuditLog,
   onNavigateTab,
-  liveGrossIncome = 650000,
-  liveDeductions = 4500,
-  liveNetLiability = 121475
+  liveGrossIncome = 0,
+  liveDeductions = 0,
+  liveNetLiability = 0
 }) => {
   const [messages, setMessages] = useState<ChatMessage[]>([INITIAL_GREETING]);
   const [inputText, setInputText] = useState('');
@@ -291,12 +291,13 @@ export const SarsAiTaxAssistant: React.FC<SarsAiTaxAssistantProps> = ({
   };
 
   const handleExportTranscript = () => {
-    const isSandbox = isSandboxEnvironment();
     const transcript = [
-      ...(isSandbox ? [SANDBOX_SIMULATION_BADGE, SANDBOX_DRAFT_DISCLAIMER, ''] : []),
+      LIVE_SECURE_BADGE,
+      SANDBOX_DRAFT_DISCLAIMER,
+      '',
       '=========================================================================',
       'REPUBLIC OF SOUTH AFRICA - TAX COMPLIANCE ADVISOR',
-      'AI ADVISORY CHAT TRANSCRIPT (SIMULATED / DRAFT)',
+      'AI ADVISORY CHAT TRANSCRIPT',
       '=========================================================================',
       `TAXPAYER LEGAL ENTITY : ${maskName(profile.name)}`,
       `ENTITY CLASSIFICATION : ${profile.entityType}`,
@@ -316,12 +317,12 @@ export const SarsAiTaxAssistant: React.FC<SarsAiTaxAssistantProps> = ({
     ].join('\n');
 
     downloadBlobFile(
-      `${isSandbox ? 'SANDBOX_ONLY_' : ''}AI_Tax_Transcript_${Date.now()}.txt`,
+      `AI_Tax_Transcript_${Date.now()}.txt`,
       redactPiiInText(transcript),
       'text/plain;charset=utf-8;'
     );
-    addAuditLog('AI_CHAT_TRANSCRIPT_EXPORTED', 'Downloaded simulated AI tax consultation transcript.');
-    showBanner('📥 Exported AI Tax Advisory transcript (Draft)!');
+    addAuditLog('AI_CHAT_TRANSCRIPT_EXPORTED', 'Downloaded AI tax consultation transcript.');
+    showBanner('📥 Exported AI Tax Advisory transcript!');
   };
 
   const handleClearChat = () => {
